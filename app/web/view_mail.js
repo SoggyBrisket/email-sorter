@@ -101,17 +101,48 @@ async function postReply(payload, opts = {}) {
   document.body.append(box);
   const draw = st => { line.innerHTML = ''; (st.events || []).forEach(e => line.append(h('div', {}, `+${e.at}s  ${e.step}`))); if (st.state === 'queued') line.append(h('div', {}, `+${st.elapsed}s  waiting for the add-on…`)); };
   (async () => {
-  for (let i = 0; i < 90; i++) {
-    await new Promise(res => setTimeout(res, i < 10 ? 500 : 1500));
-    if (!box.isConnected) return;
+  // Send now: the add-on prepares the message in Betterbird and stops; opts.onReview shows Betterbird's own message and asks you.
+  let until = Date.now() + 150000, i = 0, asked = false;
+  while (Date.now() < until) {
+    await new Promise(res => setTimeout(res, i++ < 10 ? 500 : 1500));
     const st = await api('reply/status?id=' + encodeURIComponent(r.id)).catch(() => null); if (!st) return;
-    draw(st);
-    if (st.state === 'done') { toast(st.message || 'Done'); setTimeout(() => box.remove(), 15000); try { await opts.onDone?.(st); } catch (e) {} return; }
+    if (box.isConnected) draw(st);
+    if (st.state === 'review' && !st.decision && !asked) { asked = true; try { await opts.onReview?.(r.id, st); } catch (e) { toast(e.message, true); } until = Date.now() + 120000; continue; }
+    if (st.state === 'review') { until = Math.max(until, Date.now() + 60000); continue; }
+    if (st.state === 'done') { toast(st.message || 'Done', !/^(Sent|Opened|Cancelled)/.test(st.message || '')); setTimeout(() => box.remove(), 15000); try { await opts.onDone?.(st); } catch (e) {} return; }
     if (st.state === 'failed' || st.state === 'gone') { toast(st.message, true); try { opts.onFail?.(st); } catch (e) {} return; }
   }
-  toast('Betterbird has not picked it up. Is it running with the add-on?', true);
+  toast('Betterbird has not answered. Is it running with the add-on?', true);
   })();
   return r;
+}
+
+/* The last question before anything is sent: Betterbird's own message, read back from its compose window, exactly as it would go out.
+   Resolves once you have answered (send, cancel, or check it in Betterbird). Closing this window counts as cancel. */
+function reviewSend(id, st) {
+  const p = st.preview || {}, list = a => (a || []).join(', ');
+  const row = (k, v, bad) => v ? h('div', {}, h('b', {}, k + ': '), bad ? h('span', { style: 'color:var(--bad)' }, v) : v) : null;
+  const frame = h('iframe', { sandbox: '', referrerpolicy: 'no-referrer', title: 'The message as Betterbird has it', style: 'width:100%;height:300px;border:1px solid var(--rule);border-radius:6px;background:#fff' });
+  frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
+    '<style>body{font:14px/1.5 system-ui,sans-serif;margin:12px;color:#111}blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:10px;color:#555}</style>' +
+    (p.html || '<pre style="white-space:pre-wrap;font:inherit">' + esc(p.text || '') + '</pre>');
+  return new Promise(resolve => {
+    let answered = false;
+    const answer = action => async () => { answered = true; await api('reply/decide', { body: { id, action } }); resolve(action); };
+    const body = h('div', { class: 'col' },
+      p.blocked ? h('div', { class: 'alert lv3', style: 'border-radius:6px' }, h('b', {}, 'Not sent. '), 'The message in Betterbird did not pass the checks:')
+        : h('div', { class: 'small muted' }, 'This is the message Betterbird has ready, read back from its compose window. It is sent exactly like this when you press Send. It cannot be recalled.'),
+      (p.problems || []).length ? h('ul', { style: 'margin:0;color:' + (p.blocked ? 'var(--bad)' : 'var(--warn)') }, p.problems.map(x => h('li', {}, x))) : null,
+      row('From', p.from || "Betterbird's default address"), row('To', list(p.to)), row('Cc', list(p.cc)), row('Bcc', list(p.bcc)),
+      row('Subject', p.subject || '(no subject)', !p.subject),
+      (p.attachments || []).length ? row('Attachments', p.attachments.map(a => a.name + (a.size ? ` (${fileSize(a.size)})` : '')).join(', ')) : null,
+      frame);
+    const buttons = p.blocked
+      ? [{ label: 'Discard it in Betterbird', run: answer('cancel') }, { label: 'Show it in Betterbird', cls: 'primary', run: answer('keep') }]
+      : [{ label: 'Cancel', run: answer('cancel') }, { label: 'Check it in Betterbird', run: answer('keep') }, { label: 'Send', cls: 'primary', run: answer('send') }];
+    modal(p.blocked ? 'Not sent' : 'Send this?', body, buttons, true, { stack: true, sticky: true,
+      onclose: () => { if (!answered) { answered = true; api('reply/decide', { body: { id, action: 'cancel' } }).catch(() => {}).finally(() => resolve('cancel')); } } });
+  });
 }
 
 /* Small rich-text box for replies: bold, italic, underline, lists, quote, link. Only plain formatting is kept (the app cleans it again

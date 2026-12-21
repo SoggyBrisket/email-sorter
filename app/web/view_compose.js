@@ -160,7 +160,7 @@ async function composer(o) {
   const notes = () => {
     const bb = S.st.betterbird || {};
     noteBox.textContent = bb.connected && !bb.compose_ready
-      ? `The Email Sorter add-on in Betterbird${bb.addon ? ' (' + bb.addon + ')' : ''} is too old. Open in Betterbird and Send now stay blocked until you install add-on ${bb.addon_needed || '1.11.0'} or newer (Settings > Betterbird > Download the add-on).` : '';
+      ? `The Email Sorter add-on in Betterbird${bb.addon ? ' (' + bb.addon + ')' : ''} is too old. Open in Betterbird and Send now stay blocked until you install add-on ${bb.addon_needed || '1.12.0'} or newer (Settings > Betterbird > Download the add-on).` : '';
   };
 
   // ----- saving drafts -----
@@ -201,34 +201,30 @@ async function composer(o) {
   };
   const endpoint = kind === 'new' ? 'compose' : 'reply';
   const removeDraft = async () => { if (draftId) { try { await api('drafts/' + draftId, { method: 'DELETE' }); } catch (e) {} draftId = 0; refreshDrafts(); } };
-  function confirmSend() {
+  // Send now: Betterbird prepares the message (without sending) and the app shows Betterbird's own copy as the last question (reviewSend).
+  // This window stays open until it is sent, so after Cancel you can keep editing.
+  let sending = false;
+  async function confirmSend() {
     check(true);
-    const recipients = kind === 'forward' || kind === 'new' ? toIn.list().join(', ') : kind === 'replyAll' ? [replyTo, ...(m.reply_all_to || [])].join(', ') : replyTo;
-    const pv = h('div', { class: 'preview-text rte-prev' }); pv.innerHTML = combinedHtml();
-    modal('Send this now?', h('div', { class: 'col' },
-      h('div', {}, h('b', {}, 'From: '), from.value || "Betterbird's default address"),
-      recipients ? h('div', {}, h('b', {}, 'To: '), recipients) : null,
-      ccIn.list().length ? h('div', {}, h('b', {}, 'Cc: '), ccIn.list().join(', ')) : null,
-      bccIn.list().length ? h('div', {}, h('b', {}, 'Bcc: '), bccIn.list().join(', ')) : null,
-      h('div', {}, h('b', {}, 'Subject: '), kind === 'new' && !subjIn.value.trim() ? h('span', { style: 'color:var(--bad)' }, '(no subject)') : subjNow()),
-      files.length ? h('div', {}, h('b', {}, 'Attachments: '), files.map(f => `${f.name} (${fileSize(f.size)})`).join(', ')) : null,
-      pv, h('div', { class: 'small muted' }, 'It is sent at once from Betterbird and cannot be recalled. Betterbird checks its own recipient list first: if it would go to anyone not listed here, it is not sent and the message opens in Betterbird instead.')),
-      [{ label: 'Back' }, { label: 'Send', cls: 'primary', run: async () => {
-        try { await save(false); } catch (e) { /* a full drafts list must not stop sending */ }
-        await postReply(payload(true), { endpoint, onDone: removeDraft });
-        finished = true; M.close();
-      } }], true, { stack: true });
+    if (sending) return toast('Already preparing this message in Betterbird…');
+    sending = true;
+    try { await save(false); } catch (e) { /* a full drafts list must not stop sending */ }
+    try {
+      await postReply(payload(true), { endpoint, onReview: reviewSend,
+        onDone: async st => { sending = false; if (/^Sent/.test(st.message || '')) { await removeDraft(); finished = true; M.close(); } },
+        onFail: () => { sending = false; } });
+    } catch (e) { sending = false; throw e; }
   }
   function sendNow() {
     check(true);
     if (!R().allow_send) {
       modal('Turn on "Send now"?', h('div', { class: 'col' },
-        h('div', {}, 'Send now sends the message straight from Betterbird without opening a compose window. It is off until you turn it on, because a sent email cannot be recalled.'),
-        h('div', { class: 'small muted' }, 'It needs two switches: this one in the app, and "Let the app send replies without opening a window" in the add-on options (Betterbird > Add-ons > Email Sorter sync > Options, add-on 1.3 or newer). If the add-on one is off, the message just opens in Betterbird as usual. You still get a confirmation before anything is sent.')),
-        [{ label: 'Back' }, { label: 'Turn on Send now', cls: 'primary', run: async () => { await api('settings', { body: { reply: { allow_send: true } } }); await refresh(false); toast('Send now is on. You can turn it off in Settings > Writing mail.'); setTimeout(confirmSend, 0); } }], true, { stack: true });
+        h('div', {}, 'Send now has Betterbird prepare the message, shows you Betterbird\'s own copy, and sends it when you confirm. It is off until you turn it on, because a sent email cannot be recalled.'),
+        h('div', { class: 'small muted' }, 'It needs two switches: this one in the app, and "Let the app send replies without opening a window" in the add-on options (Betterbird > Add-ons > Email Sorter sync > Options, add-on 1.3 or newer). If the add-on one is off, the message just opens in Betterbird as usual.')),
+        [{ label: 'Back' }, { label: 'Turn on Send now', cls: 'primary', run: async () => { await api('settings', { body: { reply: { allow_send: true } } }); await refresh(false); toast('Send now is on. You can turn it off in Settings > Writing mail.'); setTimeout(guard(confirmSend), 0); } }], true, { stack: true });
       return;
     }
-    confirmSend();
+    return confirmSend();
   }
   function discard() {
     modal('Discard this message?', h('div', {}, draftId ? 'The message and its saved draft are deleted from this app. Nothing was sent.' : 'The message is thrown away. Nothing was saved or sent.'),
@@ -265,7 +261,7 @@ async function composer(o) {
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'small', onclick: () => fileIn.click() }, '📎 Attach files…'), fileIn, attachBox),
     reply ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fix my text:'), aiBtn('Polish', 'polish'), aiBtn('Shorter', 'shorter'), aiBtn('More formal', 'formal'), aiBtn('Friendlier', 'friendly')) : null,
     statusLine, noteBox,
-    h('div', { class: 'small muted' }, 'Open in Betterbird puts it in a compose window there so you can check it and press Send. Send now sends it straight from Betterbird after one more confirmation' + (R().allow_send ? '.' : ' (it is off until you turn it on).') + ' ',
+    h('div', { class: 'small muted' }, 'Open in Betterbird puts it in a compose window there so you can check it and press Send. Send now has Betterbird prepare it, shows you Betterbird\'s own copy, and sends only when you confirm that' + (R().allow_send ? '.' : ' (it is off until you turn it on).') + ' ',
       h('a', { href: '#', onclick: e => { e.preventDefault(); check(false); if (files.length) toast('Your default mail app cannot take the attachments from here. Use Open in Betterbird for those.', true); window.open(mailto(), '_self'); } }, 'Use my default mail app instead'), '.'));
   col.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); col.classList.add('drop-on'); } });
   col.addEventListener('dragleave', e => { if (e.target === col) col.classList.remove('drop-on'); });
@@ -276,7 +272,7 @@ async function composer(o) {
      { label: 'Close', run: () => { if (!guardClose()) return false; } },
      { label: 'Save draft', keep: true, run: async () => { if (empty()) throw new Error('There is nothing to save yet.'); check(false); await save(false); toast('Draft saved'); } },
      { label: 'Open in Betterbird', run: async () => { check(false); await postReply(payload(false), { endpoint }); finished = true; } },
-     { label: 'Send now…', cls: 'primary', run: () => { sendNow(); return false; } }],
+     { label: 'Send now…', cls: 'primary', run: async () => { await sendNow(); return false; } }],
     true, { sticky: true, guardClose, onclose: () => { clearInterval(timer); if (!finished && dirty() && !empty() && !files.length && !storedFiles) save(true).catch(() => {}); } });
   const foot = M.box.querySelector('footer'); foot.prepend(status); status.style.marginRight = 'auto';   // the draft status sits left of the buttons
   saved = snapshot(); touch();

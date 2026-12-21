@@ -1200,6 +1200,16 @@ def route(method, path, q, b, req=None):
         return {"templates": replies.save_user_templates(b.get("templates") or [])}
     if g and path == "reply/status":
         return ingest.compose_status(str(q.get("id", "")))
+    if method == "POST" and path == "reply/decide":
+        action = str(b.get("action") or "")
+        if action == "send" and not load_settings()["reply"].get("allow_send"):
+            raise ApiError("Sending from the app is turned off. Turn it on in Settings > Writing mail.", 403)
+        try:
+            return ingest.compose_decide(str(b.get("id", "")), action)
+        except ValueError as e:
+            raise ApiError(str(e), 409)
+    if method == "POST" and path == "ingest/review":
+        return ingest.compose_review(b.get("id"), b.get("preview"))
     if method == "POST" and path == "ingest/composed":
         return ingest.compose_done(b.get("id"), bool(b.get("ok")), b.get("message"))
     # ----- Tools tab: bulk clean, duplicates, digest, backup, self-check -----

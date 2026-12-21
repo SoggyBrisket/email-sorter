@@ -75,9 +75,13 @@ self.messenger = {
     addAttachment: async (tab, data) => { const t = LAB.tabs.get(tab); const size = (await data.file.arrayBuffer()).byteLength; t.files.push({ name: data.name || data.file.name, size }); tabSync(t, "update"); return { id: t.files.length, name: data.name, size }; },
     getComposeDetails: async tab => { const t = LAB.tabs.get(tab); return { ...t.details, isPlainText: false, body: t.body }; },
     setComposeDetails: async (tab, d) => { const t = LAB.tabs.get(tab); if (d.body != null) t.body = d.body; Object.assign(t.details, { ...d, body: undefined }); tabSync(t, "update"); },
+    listAttachments: async tab => (LAB.tabs.get(tab) || { files: [] }).files.map((f, i) => ({ id: i + 1, name: f.name, size: f.size })),
     getComposeState: async tab => ({ canSendNow: LAB.tabs.has(tab), canSendLater: LAB.tabs.has(tab) }),
     sendMessage: async (tab, o) => fakeSend(tab),
     onAfterSend: ev("compose.onAfterSend") },
+  // the add-on tucks a prepared message away while you decide in the app, and closes it when you cancel
+  windows: { update: async (id, info) => { log(`fake Betterbird: compose window ${info.state === "minimized" ? "minimized while you decide in the app" : "shown again"}`); post({ type: "compose", op: info.state === "minimized" ? "hide" : "show", tab: { id } }); return {}; } },
+  tabs: { remove: async id => { if (!LAB.tabs.delete(id)) throw new Error("no such tab"); log("fake Betterbird: the prepared message was closed without sending"); post({ type: "compose", op: "close", tab: { id } }); } },
 };
 
 function fakeOpenCompose(id, prefix, details) {
@@ -87,7 +91,7 @@ function fakeOpenCompose(id, prefix, details) {
     body: m ? "<html><head></head><body><br><blockquote>quoted message</blockquote></body></html>" : "<html><head></head><body><br></body></html>" });
   log(m ? `fake Betterbird opened a compose window for: ${m.subject}` : "fake Betterbird opened a new, empty compose window");
   tabSync(LAB.tabs.get(tab), "open");
-  return Promise.resolve({ id: tab });
+  return Promise.resolve({ id: tab, windowId: tab });
 }
 
 /* The page shows each compose tab as a "Write" window. It gets the tab's fields whenever the add-on changes them. */

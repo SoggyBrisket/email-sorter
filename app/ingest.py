@@ -264,12 +264,15 @@ def finish(pid):
 
 # ---- reply / forward: the app never sends mail. It asks the add-on to open a compose window in Betterbird. ----
 COMPOSE = {}      # request id -> {kind, msgid, body, from, state, message, t}
-COMPOSE_TTL = 600
+COMPOSE_TTL = 1800
+REVIEW_TTL = 600   # seconds you have to answer "Send this?" before the message is left unsent in Betterbird
+DECISION_REOFFER = 15
 COMPOSE_KINDS = ("reply", "replyAll", "forward", "new")
 # Only an add-on that says it checks recipients before sending (1.11.0 and newer) is handed anything to open or send.
 # Older add-ons treated a new message as a reply to "the message with no id", which matched any message, so they are shut out.
-COMPOSE_CAP = "compose-v2"
-ADDON_NEEDED = "1.11.0"
+# 1.12.0 also prepares a send without sending, shows Betterbird's own message in the app, and sends only after you confirm that.
+COMPOSE_CAP = "compose-v3"
+ADDON_NEEDED = "1.12.0"
 MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL = 10, 15_000_000, 20_000_000   # attachments on one outgoing message
 _ctl = __import__("threading").Lock()
 WAKE = threading.Condition()   # long-poll: woken when a reply is queued or a sync is asked for
@@ -285,7 +288,7 @@ def wake():
 def _event(v, step):
     """Timeline for one request: each step with the seconds since it was queued (shown in the reply window)."""
     ev = v.setdefault("events", [])
-    if len(ev) < 12:
+    if len(ev) < 24:
         ev.append({"step": str(step)[:80], "at": round(time.time() - v["t"], 1)})
 
 
@@ -435,7 +438,7 @@ def request_compose(msgid, kind, body, from_addr="", send=False, to=None, note=N
 
 def pending_sends():
     with _ctl:
-        return sum(1 for v in COMPOSE.values() if v["send"] and v["state"] in ("queued", "delivered"))
+        return sum(1 for v in COMPOSE.values() if v["send"] and v["state"] in ("queued", "delivered", "review"))
 
 
 REOFFER_AFTER = 10   # seconds: a handed-over request the add-on has not acknowledged is offered again
@@ -444,6 +447,72 @@ REOFFER_AFTER = 10   # seconds: a handed-over request the add-on has not acknowl
 def _needs_offer(v, now):
     """Queued, or handed over but never acknowledged (the add-on may have closed while its long poll was open, so the answer went nowhere)."""
     return v["state"] == "queued" or (v["state"] == "delivered" and not v.get("acked") and now - v.get("delivered_at", now) > REOFFER_AFTER)
+
+
+def _expire_reviews(now):
+    """No answer to "Send this?" in time: the message is not sent and stays open in Betterbird."""
+    for v in COMPOSE.values():
+        if v["state"] == "review" and not v.get("decision") and now - v.get("review_at", now) > REVIEW_TTL:
+            v["decision"] = "keep"
+            _event(v, "No answer in time: not sent")
+
+
+def _needs_decision(v, now):
+    return v["state"] == "review" and v.get("decision") and now - v.get("decision_at", 0) > DECISION_REOFFER
+
+
+def compose_decisions():
+    """Your answers to "Send this?", for the add-on. Offered again until it reports back (its long poll may have been cut)."""
+    out = []
+    now = time.time()
+    with _ctl:
+        _expire_reviews(now)
+        for cid, v in COMPOSE.items():
+            if _needs_decision(v, now):
+                v["decision_at"] = now
+                out.append({"id": cid, "decision": v["decision"], "fp": v.get("review_fp", "")})
+    return out
+
+
+def compose_review(cid, preview):
+    """The add-on prepared a send in Betterbird and reports exactly what Betterbird would send. You confirm it in the app."""
+    if not isinstance(preview, dict):
+        return {"ok": False}
+    with _ctl:
+        v = COMPOSE.get(str(cid))
+        if not v or not v["send"] or v["state"] not in ("queued", "delivered"):
+            return {"ok": False}
+        addrs = lambda k: [str(a)[:200] for a in (preview.get(k) or [])][:60] if isinstance(preview.get(k), list) else []
+        safe_html, text = clean_html(str(preview.get("html") or "")[:400000]) if preview.get("html") else ("", _clean_body(preview.get("text")))
+        v["preview"] = {"from": str(preview.get("from") or "")[:200], "to": addrs("to"), "cc": addrs("cc"), "bcc": addrs("bcc"),
+                        "subject": _clean_subject(preview.get("subject")), "html": safe_html, "text": text,
+                        "attachments": [{"name": str(a.get("name") or "")[:200], "size": int(a.get("size") or 0)} for a in (preview.get("attachments") or [])[:20] if isinstance(a, dict)],
+                        "problems": [str(x)[:300] for x in (preview.get("problems") or [])][:10], "blocked": bool(preview.get("blocked"))}
+        v["review_fp"] = str(preview.get("fp") or "")[:200]
+        v["state"] = "review"
+        v["review_at"] = time.time()
+        v["acked"] = True
+        _event(v, "Ready in Betterbird: waiting for you to confirm" if not preview.get("blocked") else "Stopped in Betterbird: " + "; ".join(v["preview"]["problems"])[:60])
+    return {"ok": True}
+
+
+def compose_decide(cid, action):
+    """Your answer to Betterbird's message: "send", "cancel" (close it in Betterbird) or "keep" (leave it open there)."""
+    if action not in ("send", "cancel", "keep"):
+        raise ValueError("Unknown answer.")
+    send = action == "send"
+    with _ctl:
+        v = COMPOSE.get(str(cid))
+        if not v or v["state"] != "review":
+            raise ValueError("This message is no longer waiting for you. Nothing was sent.")
+        if v.get("decision"):
+            raise ValueError("You already answered for this message.")
+        if send and v["preview"].get("blocked"):
+            raise ValueError("Betterbird's message did not pass the checks, so it cannot be sent from here.")
+        v["decision"] = action
+        _event(v, {"send": "You confirmed: send", "cancel": "You cancelled", "keep": "You chose to check it in Betterbird"}[action])
+    wake()
+    return {"ok": True}
 
 
 def compose_pending():
@@ -464,7 +533,7 @@ def compose_pending():
 def compose_done(cid, ok, message):
     with _ctl:
         v = COMPOSE.get(str(cid))
-        if v and v["state"] in ("queued", "delivered"):
+        if v and v["state"] in ("queued", "delivered", "review"):
             v["state"] = "done" if ok else "failed"
             v.pop("files", None)   # the attachments are no longer needed
             v["message"] = str(message or "")[:300]
@@ -492,8 +561,13 @@ def compose_status(cid):
         if not v:
             return {"state": "gone", "message": "Request expired."}
         if v["state"] in ("queued", "delivered") and time.time() - v["t"] > 120:
-            return {"state": "failed", "message": "Betterbird did not pick this up. Is it running with the Email Sorter add-on (version 1.3 or newer)?"}
-        return {"state": v["state"], "message": v["message"], "events": list(v.get("events", [])), "elapsed": round(time.time() - v["t"], 1)}
+            return {"state": "failed", "message": "Betterbird did not pick this up. Is it running with the Email Sorter add-on?"}
+        out = {"state": v["state"], "message": v["message"], "events": list(v.get("events", [])), "elapsed": round(time.time() - v["t"], 1)}
+        if v["state"] == "review":
+            out["preview"] = v["preview"]
+            out["decision"] = v.get("decision") or ""
+            out["left"] = max(0, int(REVIEW_TTL - (time.time() - v.get("review_at", time.time()))))
+        return out
 
 
 def request_sync():
@@ -505,7 +579,7 @@ def compose_progress(cid, step):
     """The add-on reports what it is doing (compose window opened, sending...) so a delay can be placed."""
     with _ctl:
         v = COMPOSE.get(str(cid))
-        if v and v["state"] in ("queued", "delivered"):
+        if v and v["state"] in ("queued", "delivered", "review"):
             v["acked"] = True
             _event(v, step)
     return {"ok": True}
@@ -514,7 +588,7 @@ def compose_progress(cid, step):
 def _has_queued():
     now = time.time()
     with _ctl:
-        return any(_needs_offer(v, now) for v in COMPOSE.values())
+        return any(_needs_offer(v, now) or _needs_decision(v, now) for v in COMPOSE.values())
 
 
 def compose_ready():
@@ -552,7 +626,7 @@ def ping(capable=False):
     """Answer to the add-on. Requests to open or send mail go only to an add-on that checks recipients (see COMPOSE_CAP)."""
     STATE["last_seen"] = time.time()
     want = STATE["want_sync"]
-    return {"app": "email-sorter", "version": 1, "want_sync": want, "auto_sync": load_settings()["betterbird"]["auto_sync"], "compose": compose_pending() if capable else [],
+    return {"app": "email-sorter", "version": 1, "want_sync": want, "auto_sync": load_settings()["betterbird"]["auto_sync"], "compose": compose_pending() if capable else [], "decisions": compose_decisions() if capable else [],
             "sync_minutes": load_settings()["betterbird"]["sync_minutes"]}
 
 

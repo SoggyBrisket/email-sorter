@@ -78,15 +78,19 @@ Settings > Betterbird has the add-on download, the pairing code and the steps. T
 you press Sync now in the app, when the app starts, when new mail arrives, and on a schedule. Each Betterbird account becomes
 a profile, matched by its email address. Only new mail is sent each time. Pushed mail is kept under `data/ingest/` (encrypted when a PIN is set).
 
-**Writing and replying (add-on 1.11 or newer).** New message, Reply, Reply all and Forward ask the add-on to open a compose window in Betterbird, with your text (above the quoted message for a reply) and the address the mail arrived at (the alias) chosen as the sender when Betterbird has an identity for it. The app holds no mail passwords: by default you press Send in Betterbird, and the sent copy comes back on the next sync. Optional **Send now**: turn it on in Settings > Writing mail AND tick "Let the app send replies without opening a window" in the add-on's options (both are off by default). Send now shows From, To, Cc, Bcc, Subject, attachments and the text for one more confirmation, then sends through Betterbird (`compose.sendMessage`). At most 20 recipients and 10 sends per 10 minutes (changeable); every send is listed in Settings > Writing mail. AI-written text is never sent by itself. If the add-on is not connected, "Use my default mail app" opens a mailto: link instead.
+**Writing and replying (add-on 1.12 or newer).** New message, Reply, Reply all and Forward ask the add-on to open a compose window in Betterbird, with your text (above the quoted message for a reply) and the address the mail arrived at (the alias) chosen as the sender when Betterbird has an identity for it. The app holds no mail passwords: with **Open in Betterbird** you check it and press Send there, and the sent copy comes back on the next sync. At most 20 recipients and 10 sends per 10 minutes (changeable); every send is listed in Settings > Writing mail. AI-written text is never sent by itself. If the add-on is not connected, "Use my default mail app" opens a mailto: link instead.
 
-**Checks before anything is sent.** The add-on sends only when all of these hold; otherwise the message stays open in Betterbird, nothing is sent, and the app shows why:
-- the add-on is 1.11 or newer (the app hands older add-ons nothing to open or send, and shows a banner with the download);
+**Send now: you confirm Betterbird's own message.** Turn it on in Settings > Writing mail AND tick "Let the app send replies without opening a window" in the add-on's options (both are off by default). Press **Send now** and:
+1. the add-on builds the message in a Betterbird compose window and minimizes it, without sending;
+2. it reads the message back from that window (From, To, Cc, Bcc, subject, the text including the quoted original, attachments) and the app shows exactly that in **Send this?**;
+3. **Send** sends it. **Cancel** closes it in Betterbird and nothing is sent (your message stays open in the app to edit). **Check it in Betterbird** brings the Betterbird window back for you. Closing the question counts as Cancel; with no answer for 10 minutes it is not sent and stays in Betterbird.
+
+**Checks.** The app never offers Send (it shows **Not sent** with the reasons) unless:
+- the add-on is 1.12 or newer (the app hands older add-ons nothing to open or send, and shows a banner with the download);
 - for a reply or forward, Betterbird found the message with exactly the same Message-ID and the same sender as in the app (so the mailbox must also be added to Betterbird);
-- the sender address you chose exists as an identity in Betterbird;
-- Betterbird's own To, Cc and Bcc are exactly the people shown in the confirmation (for a reply: the sender, or Reply-To, plus anyone you added; for reply all: also the other people on the message). If Betterbird would send it to anyone else, it is not sent;
+- Betterbird's own To, Cc and Bcc are exactly the people you chose in the app (for a reply: the sender, or Reply-To, plus anyone you added; for reply all: also the other people on the message);
 - the compose window has finished loading, and your text and every attachment were added.
-Each request is handled once, even if Betterbird restarts in between.
+If the sender address you chose has no identity in Betterbird, the question says so and shows the address Betterbird would really use. When you press Send, the add-on checks once more that the message in Betterbird is still exactly what you saw; if it was changed, it is not sent. Each request and each answer is handled once, even if Betterbird restarts in between (a message prepared before a restart is not sent).
 
 **Pairing.** The pairing code never travels. The add-on and the app each prove they know it (the add-on checks the app first, so
 it never sends mail to something else listening on the port), then every request is signed with a session key and a rising counter,

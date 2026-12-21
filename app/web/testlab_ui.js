@@ -196,6 +196,7 @@ function closeAllWrites() { BB.wins.forEach(w => w.el.remove()); BB.wins.clear()
 function onCompose(m) {
   const t = m.tab;
   if (m.op === 'close') { const w = BB.wins.get(t.id); if (w) { w.el.remove(); BB.wins.delete(t.id); } if (m.sent) { toast('Message sent (fake). It is in the fake Sent folder.'); BB.listSig = ''; drawList(); } return; }
+  if (m.op === 'hide' || m.op === 'show') { const w = BB.wins.get(t.id); if (w) w.el.style.display = m.op === 'hide' ? 'none' : ''; return; }   // minimized while you decide in the app
   let w = BB.wins.get(t.id);
   if (!w) w = openWrite(t);
   const set = (k, v) => { if (w.f[k].value !== v && document.activeElement !== w.f[k]) w.f[k].value = v; };

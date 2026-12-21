@@ -331,9 +331,9 @@ function drawBanner() {
   const b = $('#banner'), a = S.st.app?.betterbird;
   const name = a ? a.name.charAt(0).toUpperCase() + a.name.slice(1) : 'Betterbird';
   const bb = S.st.betterbird || {};
-  if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an add-on older than 1.11 is never handed mail to open or send (it could reach the wrong person)
+  if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an add-on older than 1.12 is never handed mail to open or send (it could reach the wrong person)
     b.hidden = false; b.innerHTML = '';
-    b.append(h('span', {}, `The Email Sorter add-on in Betterbird${bb.addon ? ' (' + bb.addon + ')' : ''} is too old. Sync still works, but writing and sending from the app is blocked until you install add-on ${bb.addon_needed || '1.11.0'} or newer.`), h('span', { class: 'spacer' }),
+    b.append(h('span', {}, `The Email Sorter add-on in Betterbird${bb.addon ? ' (' + bb.addon + ')' : ''} is too old. Sync still works, but writing and sending from the app is blocked until you install add-on ${bb.addon_needed || '1.12.0'} or newer.`), h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onclick: () => h('a', { href: '/api/betterbird/addon', download: 'email-sorter-betterbird.xpi' }).click() }, 'Download the new add-on'),
       h('button', { class: 'ghost', onclick: () => { S.ui.oldAddonOk = true; drawBanner(); } }, 'Not now'));
     return;

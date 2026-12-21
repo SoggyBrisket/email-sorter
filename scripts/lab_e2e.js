@@ -74,9 +74,16 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     check(after === before + 4, `4 emails that arrived while Betterbird was closed were caught up at start (${before} -> ${after})`);
     await send({ cmd: "allowSend", value: true });
     const rows = (await J("/api/messages?account=test-one-lab&limit=1")).rows;
+    // Send now stops at "review": the app shows Betterbird's own message, and nothing is sent until you answer.
+    const waitFor = async (id, want) => { let st = {}; for (let i = 0; i < 25 && !want.includes(st.state); i++) { await sleep(1000); st = await J("/api/reply/status?id=" + id); } return st; };
     const r = await J("/api/reply", { id: rows[0].id, kind: "reply", body: "Thanks, got it.", send: true });
-    let rs = {};
-    for (let i = 0; i < 20 && rs.state !== "done" && rs.state !== "failed"; i++) { await sleep(1000); rs = await J("/api/reply/status?id=" + r.id); }
+    let rs = await waitFor(r.id, ["review", "done", "failed"]);
+    check(rs.state === "review" && rs.preview && !rs.preview.blocked && rs.preview.to.length === 1 && /Thanks, got it/.test(rs.preview.html + rs.preview.text), "Send now stops with Betterbird's own message for you to confirm" + (rs.preview ? "" : " " + JSON.stringify(rs)));
+    await sleep(2500);
+    check(state().sent.length === 0, "nothing is sent before you confirm");
+    const twice = await J("/api/reply/decide", { id: r.id, action: "send" }), again = await J("/api/reply/decide", { id: r.id, action: "send" });
+    check(twice.ok && /already answered/i.test(again.error || ""), "your answer counts once");
+    rs = await waitFor(r.id, ["done", "failed"]);
     check(rs.state === "done", `reply went through the add-on (${rs.state}: ${rs.message})`);
     check(state().sent.length === 1, "the reply was recorded in the fake Sent folder");
     check((rs.events || []).some(e => /^Recipients checked/.test(e.step)), "the add-on checked the recipients before sending");
@@ -84,13 +91,23 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     const sentBefore = state().sent.length;
     const nr = await J("/api/compose", { account: "test-one-lab", from: "test.one@lab.example", to: "Bob Example <bob@example.org>, carol@example.org", cc: "dan@example.org", bcc: "erin@example.org",
       subject: "Hello from the lab", body: "Hi there", html: "<p>Hi <b>there</b></p>", send: true, attachments: [{ name: "note.txt", type: "text/plain", b64: Buffer.from("hello attachment").toString("base64") }] });
-    let ns = {};
-    for (let i = 0; i < 20 && ns.state !== "done" && ns.state !== "failed"; i++) { await sleep(1000); ns = await J("/api/reply/status?id=" + nr.id); }
+    let ns = await waitFor(nr.id, ["review", "done", "failed"]);
+    check(ns.state === "review" && ns.preview.attachments.length === 1 && ns.preview.cc.join() === "dan@example.org", "the confirmation shows Betterbird's recipients and attachment");
+    await J("/api/reply/decide", { id: nr.id, action: "send" });
+    ns = await waitFor(nr.id, ["done", "failed"]);
     check(ns.state === "done", `a new message went through the add-on (${ns.state}: ${ns.message})`);
     const last = state().sent[state().sent.length - 1] || {};
     check(state().sent.length === sentBefore + 1 && last.subject === "Hello from the lab" && last.from === "test.one@lab.example", "it was sent from the chosen address with the subject");
     check(/bob@example.org/.test(last.to) && /carol@example.org/.test(last.to) && /dan@example.org/.test(last.cc) && /erin@example.org/.test(last.bcc), "To, Cc and Bcc arrived as typed");
     check(last.files && last.files.length === 1 && last.files[0].name === "note.txt" && last.files[0].size === 16, "the attachment arrived with its name and size");
+    // Cancel: Betterbird's prepared message is closed and nothing is sent
+    const sentNow = state().sent.length;
+    const cr = await J("/api/compose", { account: "test-one-lab", to: "zed@example.org", subject: "Do not send", body: "x", send: true });
+    let cs = await waitFor(cr.id, ["review", "done", "failed"]);
+    await J("/api/reply/decide", { id: cr.id, action: "cancel" });
+    cs = await waitFor(cr.id, ["done", "failed"]);
+    await sleep(1500);
+    check(cs.state === "done" && /Cancelled/.test(cs.message) && state().sent.length === sentNow, `cancel sends nothing (${cs.state}: ${cs.message})`);
     const c = await J("/api/testlab/clear", {});
     check(c.removed.length === 2, "clean-up removed both fake profiles");
   }

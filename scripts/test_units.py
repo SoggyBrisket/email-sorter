@@ -92,16 +92,30 @@ def main():
     ingest.wait_ping(0, "1.9.1", None, None)   # an old add-on: no capabilities
     check(raises(lambda: ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=["me@x.test"]), "too old"),
           "compose: refused while only an old add-on is connected")
-    ingest.wait_ping(0, "1.11.0", None, ["compose-v2"])
+    ingest.wait_ping(0, "1.11.0", None, ["compose-v3"])
     check(raises(lambda: ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=[]), "no recipient"),
           "compose: a send without the confirmed recipients is refused")
     check(raises(lambda: ingest.request_compose("", "reply", "hi", "", False, [], {}, allowed=["a@x.test"]), "message-id"),
           "compose: a reply without a message id is refused")
     cid = ingest.request_compose("", "new", "hi", "", True, ["Me@X.test"], {}, allowed=["Me@X.test"])
     check(ingest.ping(False)["compose"] == [], "compose: an add-on without the capability is never handed the request")
-    got = ingest.wait_ping(0, "1.11.0", None, ["compose-v2"])["compose"]
+    got = ingest.wait_ping(0, "1.11.0", None, ["compose-v3"])["compose"]
     check(len(got) == 1 and got[0]["id"] == cid and got[0]["allowed"] == ["me@x.test"] and got[0]["kind"] == "new", "compose: the new add-on gets it with the confirmed recipients")
     check(server.reply_all_of("a@x.test *me@x.test b@y.test me2@x.test", ["me2@x.test"]) == ["a@x.test", "b@y.test"], "reply all: your own addresses are left out")
+    # Send now waits for you: the add-on reports Betterbird's message, you answer once, and the add-on gets your answer
+    check(raises(lambda: ingest.compose_decide(cid, "send"), "no longer waiting"), "review: no answer before Betterbird's message is shown")
+    ingest.compose_review(cid, {"from": "me@x.test", "to": ["Me <me@x.test>"], "subject": "hi", "html": "<p>hi <script>x()</script><img src=http://t.test/p.gif></p>", "fp": "abc", "problems": [], "blocked": False})
+    st = ingest.compose_status(cid)
+    check(st["state"] == "review" and "script" not in st["preview"]["html"] and "img" not in st["preview"]["html"], "review: Betterbird's message is shown, cleaned (no scripts, no remote images)")
+    check(ingest.wait_ping(0, "1.12.0", None, ["compose-v3"])["decisions"] == [], "review: nothing goes to the add-on before you answer")
+    ingest.compose_decide(cid, "send")
+    check(raises(lambda: ingest.compose_decide(cid, "send"), "already"), "review: you answer once")
+    dec = ingest.wait_ping(0, "1.12.0", None, ["compose-v3"])["decisions"]
+    check(dec == [{"id": cid, "decision": "send", "fp": "abc"}], "review: the add-on gets your answer with what you saw")
+    cid2 = ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=["me@x.test"])
+    ingest.wait_ping(0, "1.12.0", None, ["compose-v3"])
+    ingest.compose_review(cid2, {"to": ["x@evil.test"], "problems": ["It would also go to x@evil.test"], "blocked": True, "fp": "z"})
+    check(raises(lambda: ingest.compose_decide(cid2, "send"), "did not pass"), "review: a message that failed the checks cannot be sent")
     ingest.COMPOSE.clear()
 
     # ----- one-time links for extra windows (the fake Betterbird) -----

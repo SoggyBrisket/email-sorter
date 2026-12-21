@@ -17,7 +17,9 @@ It is **signed** between the add-on and the app with a pairing code that is neve
 
 It opens a new message, a reply, reply all or a forward with To, Cc, Bcc, subject, text and attachments the app hands it. Attachments are fetched from the app over the same signed connection, one at a time.
 
-Writing and sending from the app needs **add-on 1.11 or newer**. The app hands an older add-on nothing to open or send and shows a banner with the download: older add-ons could turn a new message into a reply to some other email in your mailbox. Before Send now, the add-on checks that it found exactly the right message, that the sender exists in Betterbird, and that Betterbird's To, Cc and Bcc are exactly the people you confirmed in the app. If any check fails, nothing is sent and the window stays open for you to check. See "Checks before anything is sent" in the user guide.
+Writing and sending from the app needs **add-on 1.12 or newer**. The app hands an older add-on nothing to open or send and shows a banner with the download: older add-ons could turn a new message into a reply to some other email in your mailbox.
+
+For **Send now** the add-on builds the message in a Betterbird compose window, minimizes it, checks it (the exact message was found; Betterbird's To, Cc and Bcc are exactly the people you chose) and sends Betterbird's own copy back to the app. The app shows it as the last question, **Send this?**. Only your Send there sends it, and only if the message in Betterbird has not changed since. Cancel closes it in Betterbird. See "Send now" in the user guide.
 
 ## Day to day
 

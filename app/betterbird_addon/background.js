@@ -8,7 +8,7 @@ let syncing = false, lastAutoSync = 0, newMailTimer = null, appBase = null, auto
 const sk = (id, type) => id + (type === "inbox" ? "|i" : "|o");   // an inbox copy and a sent copy of one message (mail to yourself) are different
 const seen = new Set(), diag = { events: 0, last_event: 0, last_check: 0, last_new: 0, checks: 0, folder_ev: 0, moved_ev: 0, sent_ev: 0, watch_ev: 0, watch_n: 0, last_signal: 0 };   // seen: mail already sent this session, so a quick check can skip the app when nothing is new
 const pendingNew = new Map();   // headerMessageId -> {m, folder}: mail Betterbird just told us about
-const CAPS = ["compose-v2"];   // tells the app this add-on checks recipients before sending; older add-ons are never handed mail to open or send
+const CAPS = ["compose-v3"];   // tells the app this add-on checks recipients before sending; older add-ons are never handed mail to open or send
 
 const store = {
   get: async keys => messenger.storage.local.get(keys),
@@ -241,9 +241,8 @@ async function pushNew() {
 }
 
 // ---- New message, reply, reply all and forward asked for by the app. ----
-// It opens a compose window. It only sends when the app asked for it, the "allow sending" option here is on, and every check below passes:
-// the exact message was found, the sender is the one you confirmed, and Betterbird's recipient list is exactly the one you saw in the app.
-// If any check fails the window stays open and nothing is sent.
+// It opens a compose window. For Send now it prepares the message without sending, checks it (the exact message was found, Betterbird's
+// recipient list is exactly the one you chose in the app), and shows Betterbird's own message in the app. It is sent only when you confirm that.
 const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function findLocalMessage(headerId) {
@@ -336,31 +335,97 @@ async function openCompose(req) {
     : req.kind === "forward" ? await messenger.compose.beginForward(msg.id, "forwardInline", details)
     : await messenger.compose.beginReply(msg.id, req.kind === "replyAll" ? "replyToAll" : "replyToSender", details);
   await progress(req, "Compose window opened");
-  if (req.body || req.html) { try { await addText(tab.id, req.body || "", req.html || ""); } catch (e) { notes.push("could not add your text, please paste it"); } }
+  let textBad = false;
+  if (req.body || req.html) { try { await addText(tab.id, req.body || "", req.html || ""); } catch (e) { textBad = true; notes.push("could not add your text, please paste it"); } }
   const badFiles = (req.files || []).length ? await addFiles(tab.id, req, notes) : 0;
   if ((req.files || []).length) await progress(req, badFiles ? "Some attachments could not be added" : "Attachments added");
-  if (req.send) {
-    // Sending without a window needs two switches: the app's (Settings > Writing mail) and this add-on's option. Either one off = open the window instead.
-    const { allowSend } = await store.get("allowSend");
-    if (!allowSend) return "Opened in Betterbird. Press Send there. (Sending from the app is off in this add-on's options.)";
-    if (notes.some(n => n.startsWith("could not add your text"))) return "Opened in Betterbird but NOT sent, because your text could not be added. Check it and press Send.";
-    if (badFiles) return "Opened in Betterbird but NOT sent, because an attachment could not be added. Check it and press Send.";
-    if (!fromOk) return `Opened in Betterbird but NOT sent, because Betterbird has no identity for ${req.from}. Check the sender and press Send.`;
-    if (!Array.isArray(req.allowed) || !req.allowed.length) return "Opened in Betterbird but NOT sent, because the app did not say who it may go to. Check it and press Send.";
-    if (!(await readyToSend(tab.id))) return "Opened in Betterbird but NOT sent, because the window was not ready. Check it and press Send.";
-    // The last check: Betterbird's own recipient list must be the one you confirmed in the app.
-    const allowed = new Set(req.allowed.map(a => String(a).toLowerCase())), got = recipientsOf(await messenger.compose.getComposeDetails(tab.id));
-    if (!got) return "Opened in Betterbird but NOT sent, because a recipient is an address book entry the app cannot check. Check it and press Send.";
+  if (!req.send) return "Opened in Betterbird. Press Send there." + (notes.length ? " (" + notes.join("; ") + ")" : "");
+
+  // Send now: nothing is sent yet. The window is tucked away, every check runs, and Betterbird's own message (exactly what it
+  // would send) goes back to the app. It is sent only when you confirm that in the app (see processDecisions).
+  const { allowSend } = await store.get("allowSend");
+  if (!allowSend) return "Opened in Betterbird, not sent: \"Let the app send\" is off in this add-on's options (Betterbird > Add-ons > Email Sorter sync > Options). Press Send there, or turn it on.";
+  await setWindow(tab, "minimized");
+  const problems = [], warnings = [];
+  if (textBad) problems.push("Your text could not be added to Betterbird's message.");
+  if (badFiles) problems.push("An attachment could not be added.");
+  if (!Array.isArray(req.allowed) || !req.allowed.length) problems.push("The app did not say who it may go to.");
+  if (!(await readyToSend(tab.id))) problems.push("Betterbird's window did not finish loading.");
+  const d = await messenger.compose.getComposeDetails(tab.id);
+  const got = recipientsOf(d), allowed = new Set((req.allowed || []).map(a => String(a).toLowerCase()));
+  if (!got) problems.push("A recipient is an address book entry the app cannot check.");
+  else {
     const extra = [...new Set(got.filter(a => !allowed.has(a)))];
-    if (!got.length) return "Opened in Betterbird but NOT sent, because it has no recipient. Check it and press Send.";
-    if (extra.length) return `Opened in Betterbird but NOT sent, because it would also go to ${extra.slice(0, 3).join(", ")}, which you did not confirm. Check it and press Send.`;
-    if ((req.kind === "new" || req.kind === "forward") && [...allowed].some(a => !got.includes(a))) return "Opened in Betterbird but NOT sent, because Betterbird's recipient list is not the one you confirmed. Check it and press Send.";
-    await progress(req, "Recipients checked: " + [...new Set(got)].join(", "));
-    await progress(req, "Sending");
-    try { await messenger.compose.sendMessage(tab.id, { mode: "sendNow" }); return "Sent from " + (req.from || "the default identity") + (notes.length ? " (" + notes.join("; ") + ")" : "") + "."; }
-    catch (e) { return "Opened in Betterbird but could not send automatically (" + (e.message || e) + "). Press Send there."; }
+    if (!got.length) problems.push("It has no recipient.");
+    if (extra.length) problems.push(`It would also go to ${extra.slice(0, 3).join(", ")}, which you did not choose in the app.`);
+    if ((req.kind === "new" || req.kind === "forward") && [...allowed].some(a => !got.includes(a))) problems.push("Betterbird's recipient list is not the one you typed in the app.");
   }
-  return "Opened in Betterbird. Press Send there." + (notes.length ? " (" + notes.join("; ") + ")" : "");
+  const from = await emailOfIdentity(d.identityId);
+  if (!fromOk) warnings.push(`Betterbird has no identity for ${req.from}, so it would send from ${from || "its default address"}.`);
+  const attachments = await attachmentsOf(tab.id);
+  const fp = fingerprint(d, attachments);
+  PREPARED.set(req.id, { tab, fp, blocked: problems.length > 0 });
+  await progress(req, problems.length ? "Checks failed" : "Recipients checked: " + [...new Set(got || [])].join(", "));
+  const list = k => [].concat(d[k] || []).map(x => typeof x === "string" ? x : "(address book entry)");
+  return { review: { from, to: list("to"), cc: list("cc"), bcc: list("bcc"), subject: d.subject || "", html: d.isPlainText ? "" : (d.body || ""),
+    text: d.isPlainText ? (d.plainTextBody || "") : "", attachments, problems: problems.concat(warnings), blocked: problems.length > 0, fp } };
+}
+
+const PREPARED = new Map();   // request id -> { tab, fp }: a message waiting in Betterbird for your answer in the app (kept only while Betterbird runs)
+const DECIDED = new Set();
+
+async function setWindow(tab, state) {
+  try { if (tab && tab.windowId != null && messenger.windows) await messenger.windows.update(tab.windowId, state === "minimized" ? { state } : { state: "normal", focused: true }); } catch (e) { /* only cosmetic */ }
+}
+async function emailOfIdentity(id) {
+  if (!id) return "";
+  for (const a of await messenger.accounts.list(true)) for (const i of a.identities || []) if (i.id === id) return (i.email || "").toLowerCase();
+  return "";
+}
+async function attachmentsOf(tabId) {
+  try { return ((await messenger.compose.listAttachments(tabId)) || []).map(a => ({ name: a.name || "", size: a.size || 0 })); } catch (e) { return []; }
+}
+// Everything that decides what is sent. If any of it changes after you saw it in the app, it is not sent.
+function fingerprint(d, attachments) {
+  const s = JSON.stringify([d.identityId || "", [].concat(d.to || []), [].concat(d.cc || []), [].concat(d.bcc || []), d.subject || "", d.isPlainText ? d.plainTextBody || "" : d.body || "", attachments.map(a => a.name + ":" + a.size)]);
+  let h1 = 0x811c9dc5, h2 = 0;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = (h2 * 31 + c) >>> 0; }
+  return s.length + "-" + h1.toString(16) + "-" + h2.toString(16);
+}
+
+// Your answer from the app: send, cancel (close the message in Betterbird) or keep (leave it open there for you).
+async function decide(dec) {
+  const p = PREPARED.get(dec.id);
+  if (!p) return { ok: false, message: "Not sent: Betterbird was restarted after the message was prepared. Write it again." };
+  PREPARED.delete(dec.id);
+  if (dec.decision === "send" && p.blocked) { await setWindow(p.tab, "normal"); return { ok: false, message: "Not sent: the message did not pass the checks. It is open in Betterbird." }; }
+  if (dec.decision === "send") {
+    const { allowSend } = await store.get("allowSend");
+    if (!allowSend) { await setWindow(p.tab, "normal"); return { ok: false, message: "Not sent: sending was turned off in the add-on's options. The message is open in Betterbird." }; }
+    let d;
+    try { d = await messenger.compose.getComposeDetails(p.tab.id); } catch (e) { return { ok: false, message: "Not sent: the message was closed in Betterbird." }; }
+    const now = fingerprint(d, await attachmentsOf(p.tab.id));
+    if (now !== p.fp || (dec.fp && dec.fp !== p.fp)) { await setWindow(p.tab, "normal"); return { ok: false, message: "Not sent: the message changed in Betterbird after you saw it. It is open there; check it and press Send." }; }
+    await progress(dec, "Sending");
+    try { await messenger.compose.sendMessage(p.tab.id, { mode: "sendNow" }); }
+    catch (e) { await setWindow(p.tab, "normal"); return { ok: false, message: "Betterbird could not send it (" + (e.message || e) + "). It is open there." }; }
+    return { ok: true, message: "Sent from " + (await emailOfIdentity(d.identityId) || "the default identity") + "." };
+  }
+  if (dec.decision === "cancel") {
+    try { await messenger.tabs.remove(p.tab.id); return { ok: true, message: "Cancelled. Nothing was sent." }; }
+    catch (e) { await setWindow(p.tab, "normal"); return { ok: true, message: "Cancelled. Nothing was sent. The message is still open in Betterbird; close it there." }; }
+  }
+  await setWindow(p.tab, "normal");
+  return { ok: true, message: "Not sent. The message is open in Betterbird for you to check." };
+}
+
+async function processDecisions(base, token, list) {
+  for (const dec of list || []) {
+    if (!dec || !dec.id || DECIDED.has(dec.id)) continue;
+    DECIDED.add(dec.id);
+    let r; try { r = await decide(dec); } catch (e) { r = { ok: false, message: e.message || String(e) }; }
+    try { await api(base, token, "/api/ingest/composed", { id: dec.id, ok: r.ok, message: r.message }); } catch (e) { /* the app shows it as not answered */ }
+  }
 }
 
 // Each request is handled once, also across a restart of Betterbird (the ids are kept in the add-on's storage).
@@ -378,7 +443,14 @@ async function processCompose(base, token, list) {
     if (!req || !req.id || !(await claimCompose(req.id))) continue;
     await progress(req, "Received by the add-on");
     let ok = true, message = "";
-    try { message = await openCompose(req); } catch (e) { ok = false; message = e.message || String(e); }
+    try {
+      const r = await openCompose(req);
+      if (r && r.review) {   // prepared, not sent: the app shows Betterbird's message and asks you
+        try { const a = await api(base, token, "/api/ingest/review", { id: req.id, preview: r.review }); if (a && a.ok) continue; } catch (e) { /* below */ }
+        const p = PREPARED.get(req.id); PREPARED.delete(req.id); if (p) await setWindow(p.tab, "normal");
+        ok = false; message = "Not sent: the app could not show you the message. It is open in Betterbird.";
+      } else message = r;
+    } catch (e) { ok = false; message = e.message || String(e); }
     try { await api(base, token, "/api/ingest/composed", { id: req.id, ok, message }); } catch (e) { /* the app shows "not picked up" */ }
   }
 }
@@ -399,6 +471,7 @@ async function pollLoop() {
         pollFails = 0;
         if (typeof p.auto_sync === "boolean") autoSyncOn = p.auto_sync;
         if (p.compose && p.compose.length) await processCompose(appBase, token, p.compose);
+        if (p.decisions && p.decisions.length) await processDecisions(appBase, token, p.decisions);
         if (p.want_sync && !syncing) syncAll("app asked");
         if (noWait) await sleep(2000);
       } catch (e) {
@@ -444,6 +517,7 @@ async function tick() {
     const p = await api(base, token, "/api/ingest/wait", { seconds: 0, ver: messenger.runtime.getManifest().version, caps: CAPS, ev: diag });
     if (typeof p.auto_sync === "boolean") autoSyncOn = p.auto_sync;
     if (p.compose && p.compose.length) await processCompose(base, token, p.compose);
+    if (p.decisions && p.decisions.length) await processDecisions(base, token, p.decisions);
     if (p.want_sync) { await syncAll("app asked"); return; }
     if (!p.auto_sync || syncing) return;
     const { fullSync } = await store.get("fullSync");

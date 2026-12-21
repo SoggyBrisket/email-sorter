@@ -2,9 +2,14 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.21.7
+- **Send now shows Betterbird's own message as the last question (add-on 1.12.0, install it).** Betterbird builds the message in a minimized compose window without sending; the app shows exactly what is in that window (From, To, Cc, Bcc, subject, the text with the quoted original, attachments) in **Send this?**. Send sends it, Cancel closes it in Betterbird, "Check it in Betterbird" brings the window back. If the message changes in Betterbird after you saw it, it is not sent.
+- A sender address with no identity in Betterbird no longer stops Send now: the question says so and shows the address Betterbird would really use.
+- When a check fails, **Not sent** lists the reasons, instead of a compose window just appearing in Betterbird.
+
 ## 2026.12.21.6
 - **Sending safety (add-on 1.11.0, install it).** Add-on 1.9 and older treated a new message as a reply to "the message with no id", which Betterbird matched to an arbitrary email, so a test to yourself could go to a stranger. Now:
-  - the app hands an add-on older than 1.11 nothing to open or send, and shows a banner with the download;
+  - the app hands an add-on older than 1.11 (now 1.12) nothing to open or send, and shows a banner with the download;
   - the add-on only uses a message whose Message-ID and sender match the app exactly;
   - before Send now, Betterbird's own To, Cc and Bcc must be exactly the people shown in the confirmation, the sender address must exist in Betterbird and the window must have finished loading; otherwise nothing is sent and the window stays open;
   - each request is handled once, also across a Betterbird restart.
