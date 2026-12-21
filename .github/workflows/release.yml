@@ -26,7 +26,7 @@ jobs:
         shell: pwsh
         run: |
           $v = (Get-Content app/VERSION -Raw).Trim()
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match VERSION $v" }
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "The tag must be exactly v$v (the app/VERSION file of this commit says $v), but it is ${{ github.ref_name }}. Delete that tag and create v$v on this commit." }
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --no-progress -y
