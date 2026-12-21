@@ -1,0 +1,3 @@
+# Public key(s) the updater trusts, one per line (Ed25519, base64). With a key here, "Download and install" only runs an installer whose
+# release checksums are signed with the matching private key. Without one it relies on GitHub alone (HTTPS plus the release checksums).
+# Make the pair with: python scripts/update_key.py new      How it works: docs/RELEASE-CHECKLIST.md, "Signing updates".

@@ -14,7 +14,7 @@ import time
 
 import common
 import security
-from common import connect, get_profile, ingest_dir, kv_get, kv_set, load_settings, profile_ids, save_settings
+from common import connect, ingest_dir, kv_get, kv_set, load_settings, profile_ids, save_settings
 
 STATE = {"want_sync": True, "syncing": False, "last_seen": 0, "recent": {}, "heavy_at": {}}  # True at start: sync when the app runs
 FOLDER_TYPES = {"inbox": "inbox", "sent": "sent", "drafts": "drafts", "trash": "trash", "junk": "spam", "archives": "archive",
@@ -28,6 +28,7 @@ MAX_BYTES = 40_000_000
 # 2. add-on sends HMAC(code, "cli|cn|sn")    -> app answers with a session id; both derive key = HMAC(code, "sk|cn|sn")
 # 3. every request carries a counter and HMAC(key, "seq|METHOD|path|sha256(body)"); the counter must go up,
 #    so a captured request cannot be replayed.
+# 4. every answer to those carries HMAC(key, "res|seq|status|sha256(body)"); the add-on uses nothing from an answer without it.
 NONCES = {}      # sn -> (cn, time)
 _SEQ_LOCK = threading.Lock()
 ISESSIONS = {}   # sid -> {key, seq, t0}
@@ -61,7 +62,7 @@ def challenge(cn):
         raise ValueError("bad nonce")
     secret = common.betterbird_token()   # raises Locked when the app is locked
     now = time.time()
-    for k in [k for k, v in NONCES.items() if now - v[1] > 30]:
+    for k in [k for k, v in list(NONCES.items()) if now - v[1] > 30]:
         NONCES.pop(k, None)
     if len(NONCES) > 200:
         raise PermissionError("Busy")
@@ -79,39 +80,56 @@ def open_session(cn, sn, proof):
         raise PermissionError("Pairing code does not match. Copy it again from Settings > Betterbird.")
     FAILS["n"] = 0
     now = time.time()
-    for k in [k for k, v in ISESSIONS.items() if now - v["t0"] > SESSION_TTL]:
+    for k in [k for k, v in list(ISESSIONS.items()) if now - v["t0"] > SESSION_TTL]:
         ISESSIONS.pop(k, None)
     sid = secrets.token_urlsafe(18)
     ISESSIONS[sid] = {"key": _mac(secret, f"sk|{cn}|{sn}"), "seq": 0, "t0": now}
     return {"sid": sid, "ttl": SESSION_TTL}
 
 
-def verify_request(headers, method, path, body):
-    """True when the request was signed by the paired add-on."""
+RESPONSE_HEADER = "X-Sorter-Res"
+
+
+def known_session(headers):
+    """The session a request names, if it is one of ours and still valid. Says nothing yet about the request itself."""
     sid = headers.get("X-Sorter-Sid") or ""
     s = ISESSIONS.get(sid)
     if not s or time.time() - s["t0"] > SESSION_TTL:
         ISESSIONS.pop(sid, None)
-        return False
+        return None
+    return s
+
+
+def sign_response(key, seq, status, body):
+    """Answers are signed too. Otherwise, after the app closes, another program could take over its port and the add-on, still using the
+    session it made with the real app, would hand it mail and follow its orders. The counter ties an answer to one request."""
+    return _mac(key, f"res|{seq}|{status}|{hashlib.sha256(body).hexdigest()}")
+
+
+def verify_request(headers, method, path, body):
+    """(session key, counter) when the request was signed by the paired add-on, else None."""
+    s = known_session(headers)
+    if not s:
+        return None
     try:
         seq = int(headers.get("X-Sorter-Seq") or "")
     except ValueError:
-        return False
+        return None
     expect = _mac(s["key"], f"{seq}|{method}|{path}|{hashlib.sha256(body).hexdigest()}")
-    if not hmac.compare_digest(headers.get("X-Sorter-Sig") or "", expect):
-        return False
+    if not hmac.compare_digest((headers.get("X-Sorter-Sig") or "").encode("utf-8", "replace"), expect.encode()):
+        return None
     # Requests can arrive slightly out of order when the add-on sends two at once, so a counter is accepted if it is new
     # and within 64 of the highest seen. Each counter works only once, so a captured request cannot be replayed.
     with _SEQ_LOCK:
         seen = s.setdefault("seen", set())
         if seq in seen or seq <= s["seq"] - 64 or seq <= 0:
-            return False
+            return None
         seen.add(seq)
         if seq > s["seq"]:
             s["seq"] = seq
             if len(seen) > 256:
                 s["seen"] = {x for x in seen if x > seq - 64}
-    return True
+    return s["key"], seq
 
 
 def kind_for(address):
@@ -271,8 +289,9 @@ COMPOSE_KINDS = ("reply", "replyAll", "forward", "new")
 # Only an add-on that says it checks recipients before sending (1.11.0 and newer) is handed anything to open or send.
 # Older add-ons treated a new message as a reply to "the message with no id", which matched any message, so they are shut out.
 # 1.12.0 also prepares a send without sending, shows Betterbird's own message in the app, and sends only after you confirm that.
-COMPOSE_CAP = "compose-v3"
-ADDON_NEEDED = "1.12.0"
+# 1.13.0 also checks that every answer really comes from this app (see sign_response), so nobody else can give it a message to send.
+COMPOSE_CAP = "compose-v4"
+ADDON_NEEDED = "1.13.0"
 MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL = 10, 15_000_000, 20_000_000   # attachments on one outgoing message
 _ctl = __import__("threading").Lock()
 WAKE = threading.Condition()   # long-poll: woken when a reply is queued or a sync is asked for
@@ -292,6 +311,9 @@ def _event(v, step):
         ev.append({"step": str(step)[:80], "at": round(time.time() - v["t"], 1)})
 
 
+CLEAN_IN, CLEAN_OUT, MAX_TEXT = 80_000, 40_000, 20_000   # characters of formatted text read and kept, and of plain text
+
+
 class _Clean(__import__("html.parser", fromlist=["HTMLParser"]).HTMLParser):
     """Keeps only plain formatting from the reply editor (bold, italic, underline, lists, quotes, links) and builds the plain-text twin."""
     OK = {"p", "div", "br", "b", "strong", "i", "em", "u", "s", "ul", "ol", "li", "blockquote", "a"}
@@ -303,9 +325,16 @@ class _Clean(__import__("html.parser", fromlist=["HTMLParser"]).HTMLParser):
         self.html, self.text, self.stack, self.lists, self.skip = [], [], [], [], 0
 
     def _nl(self, n=1):
-        t = "".join(self.text)
-        have = len(t) - len(t.rstrip("\n"))
-        if t and have < n:
+        have, empty = 0, True   # line ends already at the end of the text (looked up from the back: the text can be long)
+        for piece in reversed(self.text):
+            if not piece:
+                continue
+            empty = False
+            bare = piece.rstrip("\n")
+            have += len(piece) - len(bare)
+            if bare:
+                break
+        if not empty and have < n:
             self.text.append("\n" * (n - have))
 
     def handle_starttag(self, tag, attrs):
@@ -376,14 +405,14 @@ class _Clean(__import__("html.parser", fromlist=["HTMLParser"]).HTMLParser):
                 self.html.append(f"</{t[0] if isinstance(t, tuple) else t}>")
         import re as _re
         text = _re.sub(r"\n{3,}", "\n\n", "".join(self.text)).strip()
-        return "".join(self.html)[:40000], text
+        return "".join(self.html)[:CLEAN_OUT], text
 
 
 def clean_html(html):
     """-> (safe html, plain text). Anything but simple formatting is dropped: no scripts, images, styles or other attributes."""
     c = _Clean()
     try:
-        c.feed(str(html or "")[:80000]); c.close()
+        c.feed(str(html or "")[:CLEAN_IN]); c.close()
     except Exception:
         return "", _clean_body(html)
     return c.result()
@@ -395,7 +424,7 @@ def _clean_subject(text):
 
 def _clean_body(text):
     text = "".join(ch for ch in str(text or "") if ch in "\n\t" or ord(ch) >= 32)
-    return text[:20000]
+    return text[:MAX_TEXT]
 
 
 def request_compose(msgid, kind, body, from_addr="", send=False, to=None, note=None, subject="", html="", cc=None, bcc=None, files=None, allowed=None, expect_from=""):
@@ -415,10 +444,13 @@ def request_compose(msgid, kind, body, from_addr="", send=False, to=None, note=N
         raise ConnectionError("The Betterbird add-on is not connected. Open Betterbird (with the Email Sorter add-on), or use your default mail app.")
     if not compose_ready():
         raise ConnectionError(f"The Email Sorter add-on in Betterbird ({STATE.get('addon') or 'an older version'}) is too old to open or send mail from the app safely. "
-                              f"Install add-on {ADDON_NEEDED} or newer: Settings > Betterbird > Download the add-on. Until then, use your default mail app.")
+                              f"Install add-on {ADDON_NEEDED} or newer: Settings > Betterbird > Save the add-on. Until then, use your default mail app.")
     allowed = sorted({str(a).strip().lower() for a in (allowed or []) if str(a).strip()})
     if send and not allowed:
         raise ValueError("There is no recipient to check, so it cannot be sent from here.")
+    safe_html, text_from_html = clean_html(html) if html else ("", "")
+    if len(str(html or "")) > CLEAN_IN or len(safe_html) >= CLEAN_OUT or len(text_from_html if safe_html else str(body or "")) > MAX_TEXT:
+        raise ValueError("This text is too long to hand to Betterbird in one piece, and part of it would be missing. Shorten it, or attach it as a file.")
     now = time.time()
     with _ctl:
         for k in [k for k, v in COMPOSE.items() if now - v["t"] > COMPOSE_TTL]:
@@ -426,7 +458,6 @@ def request_compose(msgid, kind, body, from_addr="", send=False, to=None, note=N
         if len(COMPOSE) > 50:
             raise ConnectionError("Too many pending replies. Wait for Betterbird to pick them up.")
         cid = secrets.token_urlsafe(9)
-        safe_html, text_from_html = clean_html(html) if html else ("", "")
         COMPOSE[cid] = {"kind": kind, "msgid": msgid, "body": _clean_body(text_from_html if safe_html else body), "html": safe_html, "subject": _clean_subject(subject), "from": str(from_addr or "").strip().lower()[:200],
                         "send": bool(send), "to": [str(a)[:200] for a in (to or [])][:20], "cc": [str(a)[:200] for a in (cc or [])][:20], "bcc": [str(a)[:200] for a in (bcc or [])][:20],
                         "files": files, "note": note or {}, "allowed": allowed[:60], "expect_from": str(expect_from or "").strip().lower()[:200],
@@ -483,11 +514,13 @@ def compose_review(cid, preview):
         if not v or not v["send"] or v["state"] not in ("queued", "delivered"):
             return {"ok": False}
         addrs = lambda k: [str(a)[:200] for a in (preview.get(k) or [])][:60] if isinstance(preview.get(k), list) else []
-        safe_html, text = clean_html(str(preview.get("html") or "")[:400000]) if preview.get("html") else ("", _clean_body(preview.get("text")))
+        full = str(preview.get("html") or preview.get("text") or "")
+        safe_html, text = clean_html(full) if preview.get("html") else ("", _clean_body(full))
+        cut = len(full) > (CLEAN_IN if preview.get("html") else MAX_TEXT) or len(safe_html) >= CLEAN_OUT   # you must know when you are not seeing all of it
         v["preview"] = {"from": str(preview.get("from") or "")[:200], "to": addrs("to"), "cc": addrs("cc"), "bcc": addrs("bcc"),
                         "subject": _clean_subject(preview.get("subject")), "html": safe_html, "text": text,
                         "attachments": [{"name": str(a.get("name") or "")[:200], "size": int(a.get("size") or 0)} for a in (preview.get("attachments") or [])[:20] if isinstance(a, dict)],
-                        "problems": [str(x)[:300] for x in (preview.get("problems") or [])][:10], "blocked": bool(preview.get("blocked"))}
+                        "problems": ([str(x)[:300] for x in (preview.get("problems") or [])] + (["This message is long: only its beginning is shown here. Check the rest in Betterbird."] if cut else []))[:11], "blocked": bool(preview.get("blocked"))}
         v["review_fp"] = str(preview.get("fp") or "")[:200]
         v["state"] = "review"
         v["review_at"] = time.time()

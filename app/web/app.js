@@ -335,16 +335,16 @@ async function refresh(redraw = true) {
 const verNum = v => String(v || '').split('.').map(x => parseInt(x, 10) || 0);
 const verLess = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 function addonProblem(bb) {
-  const have = bb.addon || '', need = bb.addon_needed || '1.12.0', mine = bb.addon_bundled || need;
+  const have = bb.addon || '', need = bb.addon_needed || '1.13.0', mine = bb.addon_bundled || need;
   if (have && !verLess(have, need)) return `Betterbird is running add-on ${have}, which this app (version ${S.st.app_version}) does not recognise. Update the app (Settings > Update), or install the add-on that comes with this app (${mine}).`;
-  return `Betterbird is running add-on ${have || 'an older version'}; writing and sending from this app needs ${need} or newer. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
+  return `Betterbird is running add-on ${have || 'an older version'}; writing and sending from this app needs ${need} or newer, which also closes a security hole in the link between the two. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
 }
 /* Banner: shown while Betterbird is not running (new mail cannot arrive then). The button opens it, hidden or as set in Settings > App. */
 function drawBanner() {
   const b = $('#banner'), a = S.st.app?.betterbird;
   const name = a ? a.name.charAt(0).toUpperCase() + a.name.slice(1) : 'Betterbird';
   const bb = S.st.betterbird || {};
-  if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an add-on older than 1.12 is never handed mail to open or send (it could reach the wrong person)
+  if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an add-on older than 1.13 is never handed mail to open or send (it could reach the wrong person)
     b.hidden = false; b.innerHTML = '';
     b.append(h('span', {}, addonProblem(bb) + ' Syncing still works.'), h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onclick: guard(saveAddon) }, 'Save the add-on to Downloads'),

@@ -41,7 +41,7 @@
 
 ## B. How to make the .exe
 
-The installer is built from `installer/windows/build.ps1` and `EmailSorter.iss`. It bundles Python 3.12 and every package, so the person who installs it needs nothing else. Two ways to build it.
+The installer is built from `installer/windows/build.ps1` and `EmailSorter.iss`. It bundles Python 3.14 and every package, so the person who installs it needs nothing else. Two ways to build it.
 
 ### Option 1: let GitHub build it (easiest, nothing to install)
 
@@ -59,14 +59,14 @@ To try a build without publishing: Actions > Release > **Run workflow**. The fil
 
 ### Option 2: build on your own Windows PC
 
-You need: Windows 10/11, internet, [Python 3.12](https://www.python.org/downloads/) (tick *Add Python to PATH*), and [Inno Setup 6](https://jrsoftware.org/isdl.php).
+You need: Windows 10/11, internet, [Python 3.14](https://www.python.org/downloads/) (tick *Add Python to PATH*), and [Inno Setup 6](https://jrsoftware.org/isdl.php).
 
 1. Open PowerShell in the repository folder (the one that has `app` and `installer`).
 2. Run:
    ```
    powershell -ExecutionPolicy Bypass -File installer\windows\build.ps1
    ```
-3. It stages the app, downloads the Python 3.12 embeddable package, installs the packages into it, runs the rule tests and an import check with that bundled Python, builds the Betterbird add-on file, then calls Inno Setup.
+3. It stages the app, downloads the Python 3.14 embeddable package, installs the packages into it, runs the rule tests and an import check with that bundled Python, builds the Betterbird add-on file, then calls Inno Setup.
 4. The result is `dist\EmailSorter-Setup-<version>.exe`.
 
 ### If the build fails
@@ -74,7 +74,7 @@ You need: Windows 10/11, internet, [Python 3.12](https://www.python.org/download
 | Message | Cause and fix |
 |---|---|
 | `Inno Setup 6 not found` | Install Inno Setup 6, then run again. |
-| `pip install failed` | No internet, or a package has no Windows wheel for Python 3.12. Read the line above the error. |
+| `pip install failed` | No internet, or a package has no Windows wheel for Python 3.14. Read the line above the error. |
 | `the bundled Python cannot import its packages` | Open `build\stage\python\python312._pth`: it must list `..` and `Lib\site-packages` and `import site`. |
 | `rule tests failed` | Run `python app/tests/run_cases.py` and fix the cases it names. |
 | Inno compile error in `[Code]` | The message gives a line number in `EmailSorter.iss`. Send it to me and I will fix it. I could not compile the script here. |
@@ -85,6 +85,21 @@ You need: Windows 10/11, internet, [Python 3.12](https://www.python.org/download
 - [ ] Check the checksum on the downloaded file: `certutil -hashfile EmailSorter-Setup-<version>.exe SHA256` and compare with `SHA256SUMS.txt`.
 - [ ] Run the tests in the "needs your Windows PC" list above.
 - [ ] Edit the release notes on GitHub: say that the installer is unsigned (SmartScreen: More info > Run anyway).
+
+### Signing updates (do this once; strongly recommended)
+
+Without it, the app's updater trusts whatever is in your GitHub releases. Someone who gets into your GitHub account, or a leaked token, could then put a harmful installer in front of everyone who presses **Download and install**. With a signing key the app only runs installers whose checksums were signed with your private key.
+
+1. On your PC, in the repository folder (the installed app's own Python has what is needed):
+   `%LOCALAPPDATA%\EmailSorter\python\python.exe scripts\update_key.py new %USERPROFILE%\Documents\email-sorter-signing-key.txt`
+   It writes the private key into that file and adds the public key to `app/update_key.txt`.
+2. GitHub > the repository > Settings > Secrets and variables > Actions > New repository secret: name `UPDATE_SIGNING_KEY`, value = the text of the private key file.
+3. Keep a copy of the private key file offline (a USB stick, a password manager). Never commit it, never send it to anyone.
+4. Commit `app/update_key.txt` with your next version. From that version on, installed apps refuse unsigned releases, and the Release workflow stops if the secret is missing.
+
+If you lose the key, people have to install one version by hand. To change it, release one version signed with the old key whose `update_key.txt` lists both.
+
+**Also on GitHub:** Settings > General > Releases > turn on release immutability (published files can then no longer be swapped), and use two-factor sign-in with a passkey.
 
 ### Releasing again later
 

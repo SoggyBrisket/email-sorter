@@ -11,8 +11,7 @@ import json
 import os
 import re
 
-from common import connect, load_settings, set_job, should_stop, source_of
-from mailparse import parse_bytes, summarize
+from common import connect, set_job, should_stop, source_of
 from parse_proton import INSERT
 
 _FROM_LINE = re.compile(rb"From \S+")

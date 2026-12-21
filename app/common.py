@@ -11,7 +11,9 @@ import re
 import secrets
 import sqlite3
 import time
+import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import vault
 
@@ -272,7 +274,50 @@ def kind_of(pid):
 
 
 def ingest_dir(pid):
-    return ROOT / "data" / "ingest" / re.sub(r"[^\w.-]", "_", pid)
+    return ROOT / "data" / "ingest" / (re.sub(r"[^\w.-]", "_", pid).lstrip(".") or "_")   # never "..", which would be the data folder itself
+
+
+def private_folders():
+    """macOS and Linux: only your own user may look into the folders that hold mail, settings and logs (new files are readable by
+    everyone there by default). On Windows the app lives in your user profile, which already is private."""
+    if os.name != "posix":
+        return
+    for name in ("data", "config", "output", "backups"):
+        d = ROOT / name
+        try:
+            if name == "data":
+                d.mkdir(parents=True, exist_ok=True)
+            if d.is_dir() and not d.is_symlink():
+                os.chmod(d, 0o700)
+        except OSError:
+            pass
+
+
+def system_exe(name):
+    """Full path of a program that comes with Windows, so a file of the same name in the app's folder is never started instead."""
+    if os.name != "nt":
+        return name
+    win = Path(os.environ.get("SystemRoot") or r"C:\Windows")
+    for p in (win / "System32" / name, win / "System32" / "WindowsPowerShell" / "v1.0" / name, win / name):
+        if p.is_file():
+            return str(p)
+    return name
+
+
+def open_local(req, timeout):
+    """Open an address on this computer directly. Python would otherwise send it through the system's proxy, and with it the text of a mail."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout)
+
+
+def is_local(url):
+    return (urlsplit(url).hostname or "").lower() in ("127.0.0.1", "localhost", "::1")
+
+
+def open_ollama(req, timeout):
+    """A request to the Ollama address from the settings (never file: or another kind of address)."""
+    if urlsplit(req.full_url).scheme not in ("http", "https"):
+        raise RuntimeError("The Ollama address has to start with http:// or https://")
+    return open_local(req, timeout) if is_local(req.full_url) else urllib.request.urlopen(req, timeout=timeout)   # noqa: S310 (checked above)
 
 
 def source_of(pid):

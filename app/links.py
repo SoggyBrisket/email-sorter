@@ -7,7 +7,6 @@ a service from email 1 to email 2, and email 2's mail mentions email 1.
 
 An address belongs to a profile when you list it on the profile, or when it is the address most mail was sent to.
 """
-import time
 from collections import Counter
 from email.utils import getaddresses
 

@@ -17,7 +17,7 @@ import os
 import re
 import urllib.request
 
-from common import connect, kind_of, load_settings, profile_ids, set_job, should_stop
+from common import connect, kind_of, load_settings, open_ollama, profile_ids, set_job, should_stop
 
 PENDING = ("ai_checked=0 AND account=? AND source IS NOT 'manual' AND source IS NOT 'user' "
            "AND folder NOT IN ('sent','drafts','spam','trash','removed') AND (category IS NULL OR confidence < 0.6)")
@@ -90,8 +90,8 @@ def build_prompt(taxonomy, payload):
 def ask_ollama(cfg, prompt):
     body = json.dumps({"model": cfg["ollama_model"], "system": SYSTEM, "prompt": prompt, "stream": False, "format": "json",
                        "options": {"temperature": 0}}).encode()
-    req = urllib.request.Request(cfg["ollama_url"].rstrip("/") + "/api/generate", body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=600) as resp:
+    req = urllib.request.Request(cfg["ollama_url"].rstrip("/") + "/api/generate", body, {"Content-Type": "application/json"})   # noqa: S310 (open_ollama checks it)
+    with open_ollama(req, 600) as resp:
         text = json.loads(resp.read())["response"]
     try:
         data = json.loads(text)

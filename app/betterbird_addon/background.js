@@ -8,7 +8,7 @@ let syncing = false, lastAutoSync = 0, newMailTimer = null, appBase = null, auto
 const sk = (id, type) => id + (type === "inbox" ? "|i" : "|o");   // an inbox copy and a sent copy of one message (mail to yourself) are different
 const seen = new Set(), diag = { events: 0, last_event: 0, last_check: 0, last_new: 0, checks: 0, folder_ev: 0, moved_ev: 0, sent_ev: 0, watch_ev: 0, watch_n: 0, last_signal: 0 };   // seen: mail already sent this session, so a quick check can skip the app when nothing is new
 const pendingNew = new Map();   // headerMessageId -> {m, folder}: mail Betterbird just told us about
-const CAPS = ["compose-v3"];   // tells the app this add-on checks recipients before sending; older add-ons are never handed mail to open or send
+const CAPS = ["compose-v4"];   // tells the app this add-on checks recipients before sending and checks the app's answers; older add-ons are never handed mail to open or send
 
 const store = {
   get: async keys => messenger.storage.local.get(keys),
@@ -20,7 +20,7 @@ const api = (base, code, path, body) => SIGN.call(base, code, path, body);
 
 async function findApp() {
   const { lastBase } = await store.get("lastBase");
-  const candidates = [...(lastBase ? [lastBase] : []), ...PORTS.map(p => `http://127.0.0.1:${p}`)];
+  const candidates = [...(/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(lastBase || "") ? [lastBase] : []), ...PORTS.map(p => `http://127.0.0.1:${p}`)];
   for (const base of candidates) {
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 700);

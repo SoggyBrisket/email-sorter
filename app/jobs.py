@@ -6,7 +6,7 @@ Job keys look like "proton:import", "gmail:rules", "proton:ai", "all:report".
 import threading
 import traceback
 
-from common import connect, get_job, kind_of, profile_ids, set_job
+from common import get_job, kind_of, profile_ids, set_job
 
 _lock = threading.Lock()
 _current = {}   # profile id -> job key

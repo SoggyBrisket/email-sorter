@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine import RiskSet, RuleSet, prepare  # noqa: E402
-from mailparse import FREEMAIL, reg_domain  # noqa: E402
 from email.utils import parseaddr  # noqa: E402
 
 

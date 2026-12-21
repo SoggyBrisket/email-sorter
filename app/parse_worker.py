@@ -1,5 +1,4 @@
 """Functions that run inside worker processes. They only parse; the main process owns the database."""
-import hashlib
 import json
 from collections import Counter
 

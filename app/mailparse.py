@@ -14,7 +14,20 @@ FREEMAIL = {
     "mail.ru", "hey.com", "tutanota.com", "tuta.com", "duck.com",
 }
 _SLD = {"co", "com", "org", "net", "gov", "edu", "ac", "or", "ne", "go"}
-_TAG = re.compile(r"<(script|style)[^>]*>.*?</\1>|<[^>]+>", re.S | re.I)
+_TAG = re.compile(r"<[^>]+>")
+_CODE = re.compile(r"<(script|style)[^>]*>", re.I)
+_CODE_END = {"script": re.compile(r"</script>", re.I), "style": re.compile(r"</style>", re.I)}
+MAX_HEADER = 20_000   # characters kept of one header: Python's address reader takes minutes on a header with a hundred thousand addresses
+
+
+class _Policy(policy.EmailPolicy):
+    """Python's default rules for reading mail, with a limit on the length of a single header."""
+    def header_source_parse(self, sourcelines):
+        name, value = super().header_source_parse(sourcelines)
+        return name, value[:MAX_HEADER]
+
+
+_POLICY = _Policy()
 _WS = re.compile(r"\s+")
 
 
@@ -28,6 +41,22 @@ def reg_domain(domain):
     return ".".join(parts[-2:])
 
 
+_LABEL = r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?"
+_DOMAIN_OK = re.compile(rf"(?:{_LABEL}\.)+[a-z][a-z0-9-]{{0,61}}[a-z0-9]")
+_LOCAL_OK = re.compile(r"[a-z0-9.!#$%&'+/=^_{|}~-]{1,64}")
+
+
+def safe_sender(sender):
+    """True for a normal address or domain. A made-up From can hold "*" or just "com", and a filter for that would catch everyone's mail."""
+    local, at, domain = str(sender or "").rpartition("@")
+    if at and not _LOCAL_OK.fullmatch(local):
+        return False
+    parts = domain.split(".")
+    if len(domain) > 253 or not _DOMAIN_OK.fullmatch(domain):
+        return False
+    return bool(at) or not (len(parts) == 2 and len(parts[1]) == 2 and parts[0] in _SLD)   # "co.uk" is not one company
+
+
 def group_key(addr, domain):
     return addr if (domain in FREEMAIL or not domain) else reg_domain(domain)
 
@@ -39,11 +68,29 @@ def text(value, limit=500):
 
 
 def parse_bytes(raw, headers_only=False):
-    return BytesParser(policy=policy.default).parsebytes(raw, headersonly=headers_only)
+    return BytesParser(policy=_POLICY).parsebytes(raw, headersonly=headers_only)
 
 
 def strip_html(markup):
-    return _WS.sub(" ", html.unescape(_TAG.sub(" ", markup))).strip()
+    """Text of an HTML mail. The work grows in step with the length even for markup made to be slow: a script or style that is never
+    closed is searched for once, and nothing after the last ">" can be a tag."""
+    out, pos, unclosed = [], 0, set()
+    end = markup.rfind(">") + 1
+    while True:
+        m = _CODE.search(markup, pos, end)
+        if not m:
+            break
+        name = m.group(1).lower()
+        close = None if name in unclosed else _CODE_END[name].search(markup, m.end())
+        if close:
+            out += [markup[pos:m.start()], " "]
+            pos = close.end()
+        else:
+            unclosed.add(name)
+            out.append(markup[pos:m.end()])
+            pos = m.end()
+    out.append(markup[pos:max(pos, end)])
+    return _WS.sub(" ", html.unescape(_TAG.sub(" ", "".join(out)) + markup[max(pos, end):])).strip()
 
 
 def _decode(part):

@@ -78,7 +78,7 @@ Settings > Betterbird has the add-on download, the pairing code and the steps. T
 you press Sync now in the app, when the app starts, when new mail arrives, and on a schedule. Each Betterbird account becomes
 a profile, matched by its email address. Only new mail is sent each time. Pushed mail is kept under `data/ingest/` (encrypted when a PIN is set).
 
-**Writing and replying (add-on 1.12 or newer).** New message, Reply, Reply all and Forward ask the add-on to open a compose window in Betterbird, with your text (above the quoted message for a reply) and the address the mail arrived at (the alias) chosen as the sender when Betterbird has an identity for it. The app holds no mail passwords: with **Open in Betterbird** you check it and press Send there, and the sent copy comes back on the next sync. At most 20 recipients and 10 sends per 10 minutes (changeable); every send is listed in Settings > Writing mail. AI-written text is never sent by itself. If the add-on is not connected, "Use my default mail app" opens a mailto: link instead.
+**Writing and replying (add-on 1.13 or newer).** New message, Reply, Reply all and Forward ask the add-on to open a compose window in Betterbird, with your text (above the quoted message for a reply) and the address the mail arrived at (the alias) chosen as the sender when Betterbird has an identity for it. The app holds no mail passwords: with **Open in Betterbird** you check it and press Send there, and the sent copy comes back on the next sync. At most 20 recipients and 10 sends per 10 minutes (changeable); every send is listed in Settings > Writing mail. AI-written text is never sent by itself. If the add-on is not connected, "Use my default mail app" opens a mailto: link instead.
 
 **Send now: you confirm Betterbird's own message.** Turn it on in Settings > Writing mail AND tick "Let the app send replies without opening a window" in the add-on's options (both are off by default). Press **Send now** and:
 1. the add-on builds the message in a Betterbird compose window and minimizes it, without sending;
@@ -86,7 +86,7 @@ a profile, matched by its email address. Only new mail is sent each time. Pushed
 3. **Send** sends it. **Cancel** closes it in Betterbird and nothing is sent (your message stays open in the app to edit). **Check it in Betterbird** brings the Betterbird window back for you. Closing the question counts as Cancel; with no answer for 10 minutes it is not sent and stays in Betterbird.
 
 **Checks.** The app never offers Send (it shows **Not sent** with the reasons) unless:
-- the add-on is 1.12 or newer (the app hands older add-ons nothing to open or send, and shows a banner with the download);
+- the add-on is 1.13 or newer (the app hands older add-ons nothing to open or send, and shows a banner with the download);
 - for a reply or forward, Betterbird found the message with exactly the same Message-ID and the same sender as in the app (so the mailbox must also be added to Betterbird);
 - Betterbird's own To, Cc and Bcc are exactly the people you chose in the app (for a reply: the sender, or Reply-To, plus anyone you added; for reply all: also the other people on the message);
 - the compose window has finished loading, and your text and every attachment were added.
@@ -158,7 +158,7 @@ In the reply window: pick a **ready-made reply** (19 built in: thanks, acknowled
 
 ## Updating
 
-**Windows (installed with Setup.exe):** Settings > Update > **Check for updates** asks GitHub for the newest release of this app (only when you press it; nothing about you is sent). If there is one, **Download and install** downloads its `EmailSorter-Setup-<version>.exe`, checks it against the release's `SHA256SUMS.txt`, closes the app and starts the installer. The installer waits for the app to close, updates it (your data, settings, PIN and own rules are kept; built-in rule files you edited are copied to `backups\config-before-setup-<time>\`) and opens the app again. You can also run a newer Setup.exe yourself. The test edition follows the test releases.
+**Windows (installed with Setup.exe):** Settings > Update > **Check for updates** asks GitHub for the newest release of this app (only when you press it; nothing about you is sent). If there is one, **Download and install** downloads its `EmailSorter-Setup-<version>.exe`, checks it against the release's `SHA256SUMS.txt`, closes the app and starts the installer. The installer waits for the app to close, updates it (your data, settings, PIN and own rules are kept; built-in rule files you edited are copied to `backups\config-before-setup-<time>\`) and opens the app again. You can also run a newer Setup.exe yourself. The test edition follows the test releases. The installer moves the old version aside first and checks that the new one can start; if it cannot, the old version is put back. If an update was cut off (power loss), run Setup again: it repairs the installation. An older installer refuses to replace a newer version unless you say so.
 
 **macOS / Linux / zip installs:** Check for updates tells you when a newer version exists and links to it. Unzip the new `email_sorter-<version>.zip` and run its Install again: it updates the installed copy and keeps your data, reports, backups, settings, your own rules and replies and the PIN.
 

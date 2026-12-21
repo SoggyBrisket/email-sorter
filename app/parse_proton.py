@@ -8,7 +8,7 @@ import json
 import os
 from collections import Counter
 
-from common import connect, kv_set, load_settings, set_job, should_stop, source_of
+from common import connect, kv_set, set_job, should_stop, source_of
 from mailparse import parse_bytes, reg_domain, summarize
 
 # Proton's built-in label ids (inbox, spam, ...). Anything else is a custom label or folder.

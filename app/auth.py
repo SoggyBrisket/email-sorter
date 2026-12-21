@@ -18,10 +18,11 @@ LAUNCH = secrets.token_urlsafe(24)
 SESSIONS = {}          # session id -> {"t0": created, "seen": last used}
 LOCK = threading.Lock()
 FAIL = {"n": 0, "until": 0.0}
+PIN_LOCK = threading.Lock()   # one PIN is checked at a time (see try_pin)
 ACTIVITY = {"t": time.time()}
 SESSION_MAX = 12 * 3600
 NO_ACTIVITY = {"app/alive", "state", "auth/status", "events", "ingest/ping", "ingest/hello"}   # background polling must not keep the app unlocked
-PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "ingest/hello", "ingest/challenge", "ingest/session"}
+PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "auth/window-key", "ingest/hello", "ingest/challenge", "ingest/session"}
 
 
 def cookie_name(port):
@@ -104,7 +105,13 @@ def succeeded():
 
 
 def try_pin(pin):
-    """Raises PermissionError on a wrong PIN or when throttled."""
+    """Raises PermissionError on a wrong PIN or when throttled. One at a time: guesses sent in parallel would all pass the waiting
+    time before the first one failed, and each check needs 128 MB of memory."""
+    with PIN_LOCK:
+        _try_pin(pin)
+
+
+def _try_pin(pin):
     wait = throttled()
     if wait:
         raise PermissionError(f"Too many wrong PINs. Wait {wait} s.")

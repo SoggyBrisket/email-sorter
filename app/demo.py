@@ -7,7 +7,6 @@ import json
 import random
 import zlib
 import sys
-import time
 from email.utils import format_datetime
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

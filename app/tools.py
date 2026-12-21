@@ -49,9 +49,8 @@ def bulk_senders(q):
 
 def unsub_options(raw):
     """What the sender offers for unsubscribing, read from the List-Unsubscribe header. Nothing is contacted."""
-    import email
-    from email import policy
-    msg = email.message_from_bytes(raw, policy=policy.default)
+    from mailparse import parse_bytes
+    msg = parse_bytes(raw, headers_only=True)
     hdr = " ".join(str(msg.get("List-Unsubscribe") or "").split())
     out = []
     for m in re.finditer(r"<([^<>]+)>", hdr):
@@ -195,6 +194,7 @@ def digest_seen(newest_id):
 # File format: b"ESBK1" + 16-byte salt + 12-byte nonce + AES-256-GCM(zip). The key comes from your passphrase (scrypt).
 MAGIC = b"ESBK1"
 MODES = ("full", "raw")
+MAX_UNPACKED = 8_000_000_000   # bytes, all files in a backup together
 SAFE_NAMES = re.compile(r"^(manifest\.json|data/sorter\.db|config/(rules_user|replies_user|settings)\.json|output/[\w .\-]{1,120}\.(md|xml))$")
 FILTER_COLS = ("category", "subcategory", "source", "rule_id", "confidence", "ai_checked")
 
@@ -288,7 +288,9 @@ def _open_backup(blob, passphrase):
         raise ValueError("Wrong passphrase, or the file is damaged.")
     z = zipfile.ZipFile(io.BytesIO(data))
     names = z.namelist()
-    if any(not SAFE_NAMES.match(n) for n in names) or "manifest.json" not in names or "data/sorter.db" not in names:
+    if len(set(names)) != len(names) or sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+        raise ValueError("The backup is not built like one of ours, so it was not opened.")
+    if any(not SAFE_NAMES.fullmatch(n) for n in names) or "manifest.json" not in names or "data/sorter.db" not in names:
         raise ValueError("The backup holds unexpected files, so it was not opened.")
     return z, json.loads(z.read("manifest.json"))
 
@@ -317,6 +319,10 @@ def restore_backup(blob, passphrase, confirm, replace_rules=True):
         dbfile = os.path.join(tmpdir, "in.db")
         Path(dbfile).write_bytes(z.read("data/sorter.db"))
         src = sqlite3.connect(dbfile)
+        src.execute("PRAGMA trusted_schema=OFF")   # a database from a file: nothing stored in it may run functions
+        if src.execute("PRAGMA quick_check").fetchone()[0] != "ok" or src.execute("SELECT type FROM sqlite_master WHERE name='emails'").fetchone() != ("table",):
+            src.close()
+            raise ValueError("The database in this backup is damaged, so nothing was changed.")
         src.row_factory = sqlite3.Row
         have = {r[1] for r in src.execute("PRAGMA table_info(emails)")}
         conn = connect(check=False)
@@ -356,6 +362,12 @@ def restore_backup(blob, passphrase, confirm, replace_rules=True):
                 for k in ("betterbird", "security", "profiles", "profile"):
                     bk.pop(k, None)
                 bk["betterbird"] = keep["betterbird"]
+                # Where files are written, and whether mail may leave this computer, is decided here and never by a file you restore.
+                for k in ("db_path", "output_dir"):
+                    bk.pop(k, None)
+                for k in ("allow_send", "allow_remote_model", "max_sends_per_10min"):
+                    (bk.get("reply") if isinstance(bk.get("reply"), dict) else {}).pop(k, None)
+                (bk.get("ai") if isinstance(bk.get("ai"), dict) else {}).pop("ollama_url", None)
                 common.save_settings(bk)
                 done["settings"] = True
             for name in z.namelist():

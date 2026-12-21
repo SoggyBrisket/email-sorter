@@ -2,6 +2,17 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.21.9
+Security release. **Install add-on 1.13.0 in Betterbird too** (Settings > Betterbird > Save the add-on to Downloads).
+- **Betterbird link (add-on 1.13.0).** The app's answers are now signed and the add-on checks every one. Before, a program that took over the app's port after it closed could be handed your mail, or have mail sent if sending was on.
+- **Web server.** A refused request can no longer hide a second one in its body; cross-site requests are refused for reads too; uploads are refused before they are read if you are not signed in; wrong PINs are checked one at a time; changing the PIN signs out other windows; sign-in keys on a command line work once.
+- **Updates.** Only HTTPS addresses on GitHub are used, redirects included; release files are taken from this repository's own address; support for signed releases (docs/RELEASE-CHECKLIST.md); the installer is held open and checked again before it starts. Setup moves the old version aside, checks the new one and puts the old one back if it cannot start; it refuses to go back to an older version by accident, and no longer leaves old package files behind.
+- **Hostile mail.** Messages built to take minutes or hours to read are read in under a second; a made-up sender such as `x@com` can no longer become a filter that catches everyone's mail.
+- **Privacy.** Text for the local AI is never sent through a system proxy. On macOS and Linux other users of the computer cannot look into the data folders.
+- **Backups.** Restoring one never turns sending on or changes where files are written.
+- **Bundled programs.** Python 3.14.11 (3.12 no longer gets Windows builds with fixes), and every package pinned by checksum.
+- Attachments whose name is not in Latin letters can be downloaded. The last question before sending says so when a message is too long to show whole, and a text too long to hand over is refused instead of being cut.
+
 ## 2026.12.21.8
 - **Updates from GitHub.** Settings > Update > Check for updates asks GitHub for the newest release (only when you press it). On Windows, Download and install fetches the new Setup.exe, checks it against the release's checksum, closes the app and runs the installer, which opens the app again when done. The test edition follows the test releases. Updating from an update zip is gone: Windows updates with the installer, macOS / Linux by running Install from the new zip (it now updates an installed copy and keeps your data, settings and own rules). Releases no longer carry `-update.zip` files.
 - **Getting the Betterbird add-on works in the app's own window.** "Save the add-on to Downloads" writes `email-sorter-betterbird-<version>.xpi` into your Downloads folder and shows it. Other downloads (attachments, reports, backups) work in that window too now.

@@ -10,7 +10,7 @@ profile that signs in with the Google account of your Gmail profile shows that l
 """
 import re
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 
 from common import connect, kv_get, kv_set, profile_ids
 

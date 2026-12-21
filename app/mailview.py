@@ -21,7 +21,7 @@ VOID = {"br", "hr", "img", "col"}
 GLOBAL_ATTRS = {"style", "class", "dir", "lang", "title", "align", "valign", "bgcolor", "width", "height",
                 "border", "cellpadding", "cellspacing", "colspan", "rowspan", "color", "face", "size", "nowrap"}
 PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
-_CSS_BAD = re.compile(r"url\s*\([^)]*\)|@import[^;]*;?|expression\s*\(|behavior\s*:|-moz-binding[^;]*", re.I)
+_CSS_BAD = re.compile(r"url\s*\([^)]*(?:\)|$)|@import[^;]*;?|expression\s*\(|behavior\s*:|-moz-binding[^;]*", re.I)
 
 
 def clean_css(css):
@@ -122,7 +122,8 @@ def render_message(raw, allow_remote=False):
         if ctype.startswith("image/") and cid and len(cids) < 40:
             data = part.get_payload(decode=True) or b""
             if len(data) < 1_500_000:
-                cids[cid] = f"data:{ctype};base64,{base64.b64encode(data).decode()}"
+                kind = ctype if re.fullmatch(r"image/[a-z0-9.+-]{1,40}", ctype) else "image/png"
+                cids[cid] = f"data:{kind};base64,{base64.b64encode(data).decode()}"
         if disp == "attachment" or (fname and not (ctype in ("text/plain", "text/html") and disp != "attachment")):
             data = part.get_payload(decode=True) or b""
             attachments.append({"index": idx, "name": fname or f"attachment-{idx}", "type": ctype, "size": len(data)})

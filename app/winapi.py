@@ -5,6 +5,7 @@ handles in half on 64-bit Windows. Here each function says what it takes and ret
 nothing else in the process (pywebview, for one) can change these declarations or be changed by them. Windows only.
 """
 import ctypes
+import os
 from ctypes import wintypes
 from pathlib import Path
 
@@ -42,6 +43,7 @@ def user32():
         "SystemParametersInfoW": ([U, U, P, U], B),
         "LoadImageW": ([wintypes.HINSTANCE, wintypes.LPCWSTR, U, I, I, U], wintypes.HANDLE),
         "SendMessageW": ([H, U, wintypes.WPARAM, wintypes.LPARAM], wintypes.LPARAM),
+        "PostMessageW": ([H, U, wintypes.WPARAM, wintypes.LPARAM], B),
         "GetSystemMetrics": ([I], I),
     }
     for name, (args, res) in sigs.items():
@@ -53,6 +55,18 @@ def user32():
         pass
     _U = u
     return u
+
+
+def hold_for_reading(path):
+    """Open a file so that nobody can change, replace or delete it until the returned handle is closed. Raises OSError."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k.CreateFileW.restype = wintypes.HANDLE
+    GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING = 0x80000000, 1, 3
+    h = k.CreateFileW(str(path), GENERIC_READ, FILE_SHARE_READ, None, OPEN_EXISTING, 0, None)
+    if h is None or h == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return h
 
 
 def windows_of(want):
@@ -72,6 +86,36 @@ def windows_of(want):
     proc = ENUM_PROC(cb)   # kept in a name until EnumWindows returns, so it is not freed while Windows still calls it
     u.EnumWindows(proc, 0)
     return found
+
+
+def program_of(pid):
+    """Full path of the program a process runs, or ""."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.argtypes, k.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    k.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        size = wintypes.DWORD(1024)   # in: characters the buffer holds; out: characters written
+        buf = ctypes.create_unicode_buffer(size.value)
+        return buf.value if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        k.CloseHandle(h)
+
+
+def close_app_windows(program):
+    """Ask every window of this app to close (the ones run by `program`, the app's own python.exe), as if you had pressed its X."""
+    u = user32()
+
+    def ours(hwnd, pid):
+        if not u.IsWindowVisible(hwnd) or title(hwnd) != "Email Sorter":
+            return False
+        runs = program_of(pid)
+        return bool(runs) and os.path.samefile(runs, program)
+    for hwnd in windows_of(ours):
+        u.PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE
 
 
 def class_name(hwnd):

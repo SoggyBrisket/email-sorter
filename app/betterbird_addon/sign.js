@@ -1,6 +1,8 @@
 /* Pairing and request signing for the Email Sorter app (see ingest.py for the protocol).
    The pairing code never leaves Betterbird: both sides prove they know it, then every request is signed with a
-   session key and a rising counter. Integrity and identity only: the traffic stays on 127.0.0.1 and is not encrypted. */
+   session key and a rising counter, and every answer has to carry the app's own signature over the same counter. Without that check
+   another program could take over the port after the app closes and be handed mail, or tell the add-on to send some.
+   Integrity and identity only: the traffic stays on 127.0.0.1 and is not encrypted. */
 const SIGN = (() => {
   const enc = new TextEncoder();
   const hex = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -44,11 +46,21 @@ const SIGN = (() => {
     const sig = await hmac(sess.key, `${seq}|${method}|${path}|${await sha(bytes)}`);
     const res = await fetch(base + path, { method, body: method === "GET" ? undefined : bytes,
       headers: { "Content-Type": "application/json", "X-Sorter-Sid": sess.sid, "X-Sorter-Seq": String(seq), "X-Sorter-Sig": sig } });
+    // These two are said before the app has looked at the signature, so they are not signed. Neither gives anything away: pairing
+    // again starts with the other side proving that it knows the code.
     if (res.status === 423) throw new Error("The app is locked. Open it and enter the PIN.");
-    if (res.status === 401 && !retried) { sessions.delete(base + "|" + code); return call(base, code, path, body, true); }
-    if (res.status === 401) throw new Error("The app rejected the signature. Check the pairing code in Settings > Betterbird.");
+    if (res.status === 401) {
+      sessions.delete(base + "|" + code);
+      if (!retried) return call(base, code, path, body, true);
+      throw new Error("The app rejected the signature. Check the pairing code in Settings > Betterbird.");
+    }
+    const answer = new Uint8Array(await res.arrayBuffer());
+    if (!same(res.headers.get("X-Sorter-Res") || "", await hmac(sess.key, `res|${seq}|${res.status}|${await sha(answer)}`))) {
+      sessions.delete(base + "|" + code);
+      throw new Error("The answer did not prove that it came from your Email Sorter app, so it was not used. Update the app to the newest version (Settings > Update). If it is up to date, another program is using its port.");
+    }
     if (!res.ok) throw new Error(`App error ${res.status}`);
-    return res.json();
+    return JSON.parse(new TextDecoder().decode(answer));
   }
   return { call, pair, forget: () => sessions.clear() };
 })();

@@ -31,7 +31,7 @@ INTERVAL = 120
 # ---------- working copy ----------
 
 def _base_dir():
-    shm = "/dev/shm"
+    shm = "/dev/shm"   # noqa: S108 (a new private folder is made in it with mkdtemp)
     if os.name == "posix" and os.path.isdir(shm) and os.access(shm, os.W_OK):
         return shm
     return tempfile.gettempdir()
@@ -44,7 +44,7 @@ def working_db():
 
 
 def memory_backed():
-    return bool(STATE["dir"]) and str(STATE["dir"]).startswith("/dev/shm")
+    return bool(STATE["dir"]) and str(STATE["dir"]).startswith("/dev/shm")   # noqa: S108
 
 
 def _sig(d):

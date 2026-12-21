@@ -15,11 +15,10 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from email.utils import getaddresses
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import aliases
 import appctl
@@ -27,7 +26,7 @@ import common
 import services
 import updater
 import tools
-from common import CONFIG_DIR, ROOT, connect, deep_merge, get_profile, kind_of, load_settings, output_dir, profile_ids, profiles, read_json, source_of
+from common import CONFIG_DIR, ROOT, connect, get_profile, load_settings, profile_ids, read_json, source_of
 import auth
 import threads
 import ingest
@@ -241,6 +240,13 @@ def addresses_of(value, label):
         if a not in out:
             out.append(a)
     return out
+
+
+def disposition(name):
+    """Content-Disposition for a download. A header holds only plain ASCII, so other names go in the encoded form browsers understand."""
+    name = "".join(c for c in os.path.basename(str(name or "")) if c.isprintable() and c not in '\\/:*?"<>|')[:150].strip(". ") or "file"
+    plain = re.sub(r"[^A-Za-z0-9_.\- ]", "_", name)
+    return f"attachment; filename=\"{plain}\"" + ("" if plain == name else "; filename*=UTF-8''" + quote(name, safe=""))
 
 
 def files_of(b):
@@ -648,11 +654,11 @@ def save_addon():
     out.write_bytes(data)
     try:
         if os.name == "nt":
-            subprocess.Popen(["explorer", "/select,", str(out)])
+            subprocess.Popen([common.system_exe("explorer.exe"), "/select,", str(out)])
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", str(out)])
+            subprocess.Popen(["/usr/bin/open", "-R", str(out)])
         else:
-            subprocess.Popen(["xdg-open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["xdg-open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)   # noqa: S607 (found on your own PATH; its place differs per Linux)
     except OSError:
         pass
     return {"path": str(out), "version": addon_version()}
@@ -810,8 +816,11 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 
 class Handler(BaseHTTPRequestHandler):
     _cookies = ()
+    _signer = None       # (session key, counter) of the signed add-on request being answered
+    _body_done = True    # False while the request's body has not been read off the connection
     server_version = "EmailSorter"
     protocol_version = "HTTP/1.1"
+    timeout = 60         # seconds a connection may stall while sending us something (long polls do not read, so they are not affected)
 
     def log_message(self, *a):
         pass
@@ -833,8 +842,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         for c in self._cookies:
             self.send_header("Set-Cookie", c)
-        self.end_headers()
-        self.wfile.write(body)
+        if self._signer:   # proves to the add-on that this answer comes from the app it paired with (see ingest.sign_response)
+            self.send_header(ingest.RESPONSE_HEADER, ingest.sign_response(*self._signer, code, body))
+            self.send_header("Access-Control-Expose-Headers", ingest.RESPONSE_HEADER)
+        if not self._body_done:
+            # The request was answered without reading its body. The unread bytes must never be taken for the next request
+            # (a web page could smuggle one in that way), so this connection ends here.
+            self.close_connection = True
+            self.send_header("Connection", "close")
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:   # the window or the add-on went away before it got its answer
+            self.close_connection = True
 
     def _host_ok(self):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
@@ -865,47 +885,59 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _dispatch(self, method):
-        self._cookies = []
+        self._cookies, self._signer = [], None
+        self._body_done = self.headers.get("Transfer-Encoding") is None and (self.headers.get("Content-Length") or "0").strip() == "0"
         if not self._host_ok():
             return self._send(403, {"error": "bad host"})
+        if self.headers.get("Transfer-Encoding") is not None or len(self.headers.get_all("Content-Length") or []) > 1:
+            return self._send(400, {"error": "unsupported request"})
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if not url.path.startswith("/api/"):
             return self._static(url.path) if method == "GET" else self._send(405, {"error": "no"})
         api = url.path[5:]
         is_ingest = api.startswith("ingest/")
-        if method != "GET" and not self._origin_ok(is_ingest):
+        if not self._origin_ok(is_ingest):
             return self._send(403, {"error": "cross-site request refused"})
-        body_raw = b""
-        if method != "GET":
-            try:
-                n = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                return self._send(400, {"error": "bad length"})
-            if n < 0 or n > (80_000_000 if is_ingest else 32_000_000 if api in ("compose", "reply", "drafts/save") else 800_000_000 if api in ("backup/inspect", "backup/restore") else 8_000_000):
-                return self._send(413, {"error": "too large"})
-            body_raw = self.rfile.read(n) if n else b""
-        if api not in auth.NO_ACTIVITY and not is_ingest:
-            auth.touch()
+        # Who is asking is settled before a body is read, so a program that is not signed in cannot make the app hold a large upload.
+        public = api in auth.PUBLIC
         if is_ingest:
-            if api not in auth.PUBLIC and not ingest.verify_request(self.headers, method, url.path, body_raw):
-                if vault.enabled() and not vault.unlocked():
-                    return self._send(423, {"error": "The app is locked. Open it and enter the PIN.", "locked": True})
-                return self._send(401, {"error": "Not paired or the signature is wrong. Open Settings > Betterbird and re-enter the pairing code."})
+            if not public and not ingest.known_session(self.headers):
+                return self._refuse_ingest()
         else:
             if method != "GET" and self.headers.get("X-Requested-With") != "sorter":
                 return self._send(403, {"error": "missing header"})
-            if api not in auth.PUBLIC:
+            if not public:
                 if not self._session_ok():
                     if vault.enabled() and not vault.unlocked():
                         return self._send(423, {"error": "Locked", "locked": True})
                     return self._send(401, {"error": "Not signed in", "need": "pin" if vault.enabled() else "link"})
                 if vault.enabled() and not vault.unlocked():
                     return self._send(423, {"error": "Locked", "locked": True})
+        body_raw = b""
+        if method != "GET":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._send(400, {"error": "bad length"})
+            if n < 0 or n > (100_000 if public else 80_000_000 if is_ingest else 32_000_000 if api in ("compose", "reply", "drafts/save") else 800_000_000 if api in ("backup/inspect", "backup/restore") else 8_000_000):
+                return self._send(413, {"error": "too large"})
+            body_raw = self.rfile.read(n) if n else b""
+            if len(body_raw) != n:
+                return self._send(400, {"error": "incomplete request"})
+            self._body_done = True
+        if api not in auth.NO_ACTIVITY and not is_ingest:
+            auth.touch()
+        if is_ingest and not public:
+            self._signer = ingest.verify_request(self.headers, method, url.path, body_raw)
+            if not self._signer:
+                return self._refuse_ingest()
         try:
             body = {"blob": body_raw} if api in ("backup/inspect", "backup/restore") else json.loads(body_raw) if body_raw else {}
-        except ValueError:
+        except (ValueError, RecursionError):
             return self._send(400, {"error": "bad JSON"})
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "bad request"})
         if method != "GET":
             common.bump()
         try:
@@ -923,6 +955,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(401 if not str(exc).startswith("Too many") else 429, {"error": str(exc)})
         except (ValueError, KeyError) as exc:
             self._send(400, {"error": str(exc.args[0]) if exc.args else "bad request"})
+        except RecursionError:   # mail built with thousands of parts inside parts
+            self._send(422, {"error": "This message is built in a way that cannot be read safely."})
         except RuntimeError as exc:
             self._send(409, {"error": str(exc)})
         except Exception as exc:
@@ -930,8 +964,15 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             self._send(500, {"error": f"{type(exc).__name__}: {exc}"})
 
+    def _refuse_ingest(self):
+        if vault.enabled() and not vault.unlocked():
+            return self._send(423, {"error": "The app is locked. Open it and enter the PIN.", "locked": True})
+        return self._send(401, {"error": "Not paired or the signature is wrong. Open Settings > Betterbird and re-enter the pairing code."})
+
     def _static(self, path):
         name = "index.html" if path in ("/", "") else path.lstrip("/")
+        if not re.fullmatch(r"[A-Za-z0-9_\-]+(?:[./][A-Za-z0-9_\-]+)*", name):   # no backslash, colon or "..": on Windows those could name another drive or computer
+            return self._send(404, b"not found", "text/plain")
         f = (WEB / name).resolve()
         if name in ("addon-files/sign.js", "addon-files/background.js"):   # the test lab runs the real add-on code unchanged
             f = (ROOT / "betterbird_addon" / name.split("/")[1]).resolve()
@@ -959,8 +1000,7 @@ def route(method, path, q, b, req=None):
         return message_detail(int(q["id"]), q.get("remote") == "1")
     if g and path == "attachment":
         name, data = attachment(int(q["id"]), int(q["index"]))
-        safe = re.sub(r'[^\w.\- ]', "_", name or "file")
-        return data, "application/octet-stream", {"Content-Disposition": f'attachment; filename="{safe}"'}
+        return data, "application/octet-stream", {"Content-Disposition": disposition(name)}
     if g and path == "risk":
         return risk_list(q)
     if g and path == "risk/breaches":
@@ -981,7 +1021,7 @@ def route(method, path, q, b, req=None):
         if text is None:
             raise ApiError("No such report. Run the reports step first.", 404)
         if path.endswith("download"):
-            return text.encode("utf-8"), "application/octet-stream", {"Content-Disposition": f'attachment; filename="{name}"'}
+            return text.encode("utf-8"), "application/octet-stream", {"Content-Disposition": disposition(name)}
         return {"name": name, "text": text}
     if g and path == "rules":
         return rules_listing(q.get("account"))
@@ -1396,6 +1436,12 @@ def auth_route(method, path, b, req):
         if ok:
             out["security"] = security_status()
         return out
+    if method == "POST" and path == "auth/window-key":
+        # A second start of the app trades the launch key (from its private instance file) for a one-time key, so the reusable one is
+        # never on a command line, where other users of a shared Mac or Linux computer could read it.
+        if vault.enabled() or not auth.check_launch(req.headers.get("X-Launch-Key")):
+            raise ApiError("Not available", 401)
+        return {"key": auth.new_extra_key()}
     if method == "POST" and path == "auth/launch":
         k = req.headers.get("X-Launch-Key") or b.get("key")
         if not locked and auth.check_extra(k):
@@ -1445,6 +1491,8 @@ def auth_route(method, path, b, req):
             security.change_pin(str(b.get("old") or ""), str(b.get("new") or ""))
         except vault.BadPin as exc:
             raise ApiError(str(exc))
+        auth.drop_all()   # anyone signed in with the old PIN has to enter the new one
+        req._cookies.append(cookie(auth.new_session()))
         return {"ok": True}
     if method == "POST" and path == "auth/disable":
         if jobs.running():
@@ -1496,6 +1544,7 @@ def shutdown(code=0):
             window.clear_instance()
             if vault.enabled():
                 security.lock()
+            window.close_own()   # an open window would only show a page that no longer works, and would keep an update waiting
         finally:
             os._exit(code)
     threading.Timer(0.3, go).start()
@@ -1523,8 +1572,9 @@ def main(open_browser=True):
         inst = window.running_instance()
         if inst:   # already running (its window was closed): open a new window on it instead of starting a second copy
             print("Email Sorter is already running. Opening its window.", flush=True)
-            window.open_window(inst["url"])
+            window.open_window(lambda: window.one_time_url(inst))
             return
+    common.private_folders()
     if not vault.enabled():
         _after_unlock()
     port = int(os.environ.get("SORTER_PORT") or free_port())
@@ -1538,7 +1588,7 @@ def main(open_browser=True):
         window.write_instance(port, url)
 
         def _open():
-            if window.open_window(url) == "window":
+            if window.open_window(lambda: f"http://127.0.0.1:{port}/" + ("" if vault.enabled() else f"?k={auth.new_extra_key()}")) == "window":
                 appctl.ALIVE["mode"] = "window"   # closing that window now stops the app (Settings > App can turn this off)
         threading.Timer(0.6, _open).start()
         window.ON_CLOSED = lambda: shutdown() if _quit_on_close() else None

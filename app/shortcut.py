@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import common
+
 ROOT = Path(__file__).resolve().parent
 NAME = "Email Sorter"
 CREATE_NO_WINDOW = 0x08000000
@@ -27,7 +29,7 @@ def _venv_py(windowed):
 
 
 def _ps(script, env):
-    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+    r = subprocess.run([common.system_exe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
                        capture_output=True, text=True, timeout=30, env=dict(os.environ, **env), creationflags=CREATE_NO_WINDOW)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "PowerShell failed").strip()[:300])
@@ -59,7 +61,7 @@ def create(kind="desktop"):
         base.mkdir(parents=True, exist_ok=True)
         target = base / f"{NAME}.app"
         cmd = f'do shell script "cd \\"{ROOT}\\" && \\"{py}\\" \\"{app}\\" > /dev/null 2>&1 &"'
-        r = subprocess.run(["osacompile", "-o", str(target), "-e", cmd], capture_output=True, text=True)
+        r = subprocess.run(["/usr/bin/osacompile", "-o", str(target), "-e", cmd], capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(r.stderr.strip()[:300] or "osacompile failed")
         return str(target)

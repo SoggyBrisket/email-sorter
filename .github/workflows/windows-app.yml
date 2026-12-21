@@ -1,0 +1,41 @@
+name: Windows app
+# Builds the real installer, then installs, opens, closes, updates and rolls back the app on a Windows machine.
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "installer/**", "scripts/**", ".github/workflows/windows-app.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.14"
+      - name: Build Setup.exe
+        shell: pwsh
+        run: ./installer/windows/build.ps1
+      - name: Install, update, roll back
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "EmailSorter-Setup-*.exe" --dir older
+          $older = (Get-ChildItem older/*.exe | Where-Object Name -NotLike "*-Test.exe")[0].FullName
+          $new = (Get-ChildItem dist/EmailSorter-Setup-*.exe)[0].FullName
+          python scripts/win_update_check.py $new build/stage --from $older
+      - name: Security checks on the bundled Python
+        shell: pwsh
+        run: '& "$env:LOCALAPPDATA/EmailSorter/python/python.exe" scripts/test_security.py'
+      - name: Open and close the app
+        shell: pwsh
+        run: python scripts/win_app_check.py "$env:LOCALAPPDATA/EmailSorter" --rounds 8
+      - name: The same with full page heap (stops at the first access outside a heap block)
+        shell: pwsh
+        run: python scripts/win_app_check.py "$env:LOCALAPPDATA/EmailSorter" --rounds 4 --pageheap

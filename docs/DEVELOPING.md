@@ -1,6 +1,6 @@
 # Developing and releasing
 
-Python 3.9+ standard library for almost everything. `cryptography` (PIN), `anthropic` (optional Claude step) and, on Windows, `pywebview` (native window) come from `requirements*.txt`.
+Python 3.9+ standard library for almost everything. `cryptography` (PIN), `anthropic` (optional Claude step) and, on Windows, `pywebview` (native window) are named in `requirements*.txt`; the exact versions with checksums that are really installed are in the `.lock` files next to them (each says at the top how it was made). Update a lock on purpose, read what changed, and run the tests.
 
 ## Run it
 
@@ -21,6 +21,8 @@ Every release has a **standard** and a **test** edition built from the same code
 Test edition, **Tools > Test lab**:
 - **Fake Betterbird.** A second program in its own window (`web/testlab.html`, `testlab_ui.js`, `testlab.css`), opened by the app with **Open the fake Betterbird window** (or the banner button when no real Betterbird is installed). It looks like a mail client (folders, message list, reading pane, Write / Reply / Forward windows, the add-on button with its badge, a status bar) plus a **test panel** (new mail arrives, close and reopen, sync, pairing, the add-on's allow-sending option, the add-on log). It signs in with a one-time link that only a signed-in app session can make (`auth.new_extra_key`, route `POST testlab/window`; it works with a PIN set) and opens as a separate Chromium app window with its own profile (`window.open_lab`), so it never counts as the app's own window (no heartbeat, no zoom: `NO_ALIVE` in `app.js`). Only one can be open (`navigator.locks`). Inside it, `web/testlab_worker.js` is a Web Worker that provides a fake `messenger` API over a made-up mailbox (`app/testlab.py`) and then loads the real `betterbird_addon/sign.js` and `background.js` unchanged; it also reports compose tabs to the page, which shows them as Write windows. Use it to try the first sync, new mail by event, closing and reopening Betterbird, and replies (a "sent" reply only lands in a fake Sent folder). Its two accounts end in `@lab.example`; **Remove fake Betterbird mail** deletes their profiles and mail.
 - **Fake mail folders.** About 16,000 fake Proton emails and about 11,000 across two Gmail accounts, spread across categories like a real inbox (code in `app/demo.py`), written to `data/demo`.
+
+`python scripts/test_security.py` runs the app for real on a free port and checks the web server, the PIN, the updater, hostile mail, backups and the pinned dependencies; `node scripts/test_addon_link.js` checks that a program which takes over the app's port gets nothing from the add-on. On Windows, `scripts/win_update_check.py` (install, update, rollback, downgrade) and `scripts/win_app_check.py` (open and close the app, look for crashes, optionally with full page heap) run in the **Windows app** workflow. `ruff check app scripts` uses `ruff.toml`.
 
 `python scripts/test_units.py` checks conversation keys, address and attachment validation, the send gate and the background fill-in of old mail (no browser needed). `python scripts/test_lab.py` (needs Node 18+) builds both editions, checks the standard one has no test files and refuses the lab, then runs the fake Betterbird end to end against a real app. `node scripts/test_addon.js` runs the add-on's sending checks against a pretend Betterbird, including the old failure where a new message became a reply to an arbitrary email. CI runs all of them.
 
@@ -49,7 +51,7 @@ On Windows with [Inno Setup 6](https://jrsoftware.org/isdl.php) (`choco install 
 powershell -ExecutionPolicy Bypass -File installer\windows\build.ps1
 ```
 
-It stages the app, downloads the python.org *embeddable* Python 3.12, installs the packages into it (`pip --target`, Windows wheels only), runs the rule tests with the bundled Python, builds the Betterbird `.xpi`, and compiles `installer\windows\EmailSorter.iss` into `dist\EmailSorter-Setup-<version>.exe`.
+It stages the app, downloads the python.org *embeddable* Python 3.14, installs the packages into it (exact versions and checksums from `installer/windows/requirements.lock`), runs the rule tests with the bundled Python, builds the Betterbird `.xpi`, and compiles `installer\windows\EmailSorter.iss` into `dist\EmailSorter-Setup-<version>.exe`.
 
 How the bundled Python is picked up: `app/start.py` and `app/shortcut.py` use `<app>\python\python.exe` when it exists and skip the private `.venv` and pip. `app/updater.py` never touches `python\`.
 

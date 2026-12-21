@@ -9,7 +9,10 @@ installs it needs nothing else. Output: dist\EmailSorter-Setup-<version>.exe
 #>
 param(
   [ValidateSet("standard", "test")][string]$Edition = "standard",   # test = also contains the test lab (fake Betterbird, demo data); see app\test_files.txt
-  [string]$PythonVersion = "3.12.10",
+  # The python.org "embeddable" build. Its files are signed by the Python Software Foundation (checked below); the checksum pins this exact zip.
+  # To move to a newer one, change both values: Get-FileHash python-<version>-embed-amd64.zip
+  [string]$PythonVersion = "3.14.11",
+  [string]$PythonSha256 = "52B9775FE08EB7344068FB2EA161482CD78FDCCBBE921603271CD60AAAEC5964",
   [string]$Dist = "dist"
 )
 $ErrorActionPreference = "Stop"
@@ -18,8 +21,10 @@ $stage = Join-Path $root "build\stage"
 $dist  = Join-Path $root $Dist
 $src   = Join-Path $root "app"                       # the program folder; its contents become the install folder
 $ver   = (Get-Content (Join-Path $src "VERSION") -Raw).Trim()
-$tag   = ($PythonVersion -split "\.")[0..1] -join ""          # 3.12.10 -> 312
-$pyMinor = ($PythonVersion -split "\.")[0..1] -join "."       # 3.12
+$tag   = ($PythonVersion -split "\.")[0..1] -join ""          # 3.14.11 -> 314
+$pyMinor = ($PythonVersion -split "\.")[0..1] -join "."       # 3.14
+$lock  = Join-Path $PSScriptRoot "requirements.lock"          # every package with its exact version and checksums
+$tools = Join-Path $PSScriptRoot "build-tools.lock"           # what builds the one package that comes as source (proxy_tools)
 
 Write-Host "== Email Sorter $ver ($Edition edition): staging the app"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
@@ -49,8 +54,15 @@ $zip = Join-Path $env:TEMP "python-$PythonVersion-embed-amd64.zip"
 if (-not (Test-Path $zip)) {
   Invoke-WebRequest "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip" -OutFile $zip
 }
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $PythonSha256) {
+  Remove-Item $zip -Force
+  throw "The Python download does not have the expected checksum, so it was not used."
+}
 $py = Join-Path $stage "python"
 Expand-Archive $zip -DestinationPath $py -Force
+Get-ChildItem $py -Recurse -Include *.exe, *.dll, *.pyd | ForEach-Object {
+  if ((Get-AuthenticodeSignature $_.FullName).Status -ne "Valid") { throw "$($_.Name) from python.org has no valid signature." }
+}
 # The embeddable build ignores PYTHONPATH and the script folder, so list the paths in its ._pth file.
 # ".." is the app folder (server.py and the other modules live there).
 $pth = Join-Path $py "python$tag._pth"
@@ -59,17 +71,23 @@ Set-Content -Path $pth -Value @("python$tag.zip", ".", "..", "Lib\site-packages"
 Write-Host "== Packages"
 $site = Join-Path $py "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $site | Out-Null
-$pipArgs = @("--disable-pip-version-check", "--upgrade", "--target", $site, "-r", (Join-Path $src "requirements.txt"), "-r", (Join-Path $src "requirements-window.txt"))
+$pipArgs = @("--disable-pip-version-check", "--no-deps", "--require-hashes", "--target", $site, "-r", $lock)
 $hostMinor = (python -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 if ($hostMinor -eq $pyMinor) {
   # Same Python version as the bundled one: a normal install. (pywebview needs proxy_tools, which is source-only on PyPI, so
-  # "wheels only" would fail; it is pure Python and builds fine here.)
-  python -m pip install @pipArgs
+  # "wheels only" would fail; it is pure Python and builds fine here, with build tools that are pinned as well.)
+  python -m pip install --disable-pip-version-check --require-hashes -r $tools
+  if ($LASTEXITCODE -ne 0) { throw "pip install of the build tools failed" }
+  python -m pip install @pipArgs --no-build-isolation
 } else {
   Write-Host "Python on this PC is ${hostMinor}, the bundled one is ${pyMinor}: installing Windows wheels only (use Python ${pyMinor} to avoid this)"
   python -m pip install @pipArgs --only-binary=:all: --platform win_amd64 --python-version $pyMinor --implementation cp
 }
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+$bin = Join-Path $site "bin"   # command-line starters of the packages: the app never uses them
+if (Test-Path $bin) { Remove-Item $bin -Recurse -Force }
+python (Join-Path $root "scripts\pe_check.py") $stage
+if ($LASTEXITCODE -ne 0) { throw "a program file was built without the usual memory protections" }
 
 Write-Host "== Smoke test with the bundled Python"
 $bundled = Join-Path $py "python.exe"
@@ -77,7 +95,7 @@ $bundled = Join-Path $py "python.exe"
 if ($LASTEXITCODE -ne 0) { throw "the bundled Python cannot import its packages" }
 # the launcher modules must import on the embeddable Python too (it has no venv module)
 Push-Location $stage
-try { & $bundled -c "import start, appctl, shortcut, updater, server; print('launcher modules ok')" } finally { Pop-Location }
+try { & $bundled healthcheck.py $ver } finally { Pop-Location }   # the same check the installer runs after copying
 if ($LASTEXITCODE -ne 0) { throw "the app cannot start on the bundled Python" }
 Push-Location $stage
 try {

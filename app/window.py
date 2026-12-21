@@ -17,8 +17,9 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
 
-from common import ROOT, load_settings
+from common import ROOT, load_settings, open_local
 
 INSTANCE = ROOT / "data" / "instance.json"
 PROFILE = ROOT / "data" / "window"
@@ -78,6 +79,11 @@ def command(url, exe):
     return cmd
 
 
+def _address(url):
+    """The address to open. Callers may pass a function that makes a fresh one, because the sign-in key in it works only once."""
+    return url() if callable(url) else url
+
+
 NATIVE = {"failed": False}
 ON_CLOSED = None   # set by the server: called when the native window is closed by the user
 
@@ -94,8 +100,7 @@ def native_wanted():
 
 def _open_native(url):
     log = open(ROOT / "data" / "window.log", "a", encoding="utf-8", errors="replace")
-    t0 = time.time()
-    proc = subprocess.Popen([sys.executable, str(ROOT / "appwindow.py"), url], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+    proc = subprocess.Popen([sys.executable, str(ROOT / "appwindow.py"), _address(url)], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                             creationflags=0x08000000)
 
     def watch():
@@ -119,6 +124,7 @@ def _open_native(url):
 
 
 def _open_chromium(url):
+    url = _address(url)
     exe = find_browser()
     if exe:
         try:
@@ -139,7 +145,7 @@ def open_window(url):
     except Exception:
         want = True
     if not want:
-        webbrowser.open(url)
+        webbrowser.open(_address(url))
         return "tab"
     if native_wanted():
         try:
@@ -179,11 +185,10 @@ def open_lab(url):
 def write_instance(port, url):
     try:
         INSTANCE.parent.mkdir(parents=True, exist_ok=True)
-        INSTANCE.write_text(json.dumps({"port": port, "url": url, "pid": os.getpid()}))
-        try:
-            os.chmod(INSTANCE, 0o600)
-        except OSError:
-            pass
+        INSTANCE.unlink(missing_ok=True)
+        # it holds this run's sign-in link, so it is private from the moment it exists
+        with os.fdopen(os.open(INSTANCE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(json.dumps({"port": port, "url": url, "pid": os.getpid()}))
     except OSError:
         pass
 
@@ -201,9 +206,32 @@ def running_instance():
     """The copy of the app that is already running, if any: {port, url}."""
     try:
         d = json.loads(INSTANCE.read_text())
-        with urllib.request.urlopen(f"http://127.0.0.1:{int(d['port'])}/api/ingest/hello", timeout=1.5) as r:
+        with open_local(f"http://127.0.0.1:{int(d['port'])}/api/ingest/hello", 1.5) as r:
             if json.loads(r.read()).get("app") == "email-sorter":
                 return d
     except Exception:
         pass
     return None
+
+
+def one_time_url(inst):
+    """The address for a new window on the copy that is already running, with a key that works once (see auth/window-key in server.py)."""
+    base = f"http://127.0.0.1:{int(inst['port'])}/"
+    try:
+        key = parse_qs(urlparse(inst["url"]).query)["k"][0]
+        req = urllib.request.Request(base + "api/auth/window-key", b"{}", {"Content-Type": "application/json", "X-Requested-With": "sorter", "X-Launch-Key": key})   # noqa: S310 (127.0.0.1)
+        with open_local(req, 5) as r:
+            return base + "?k=" + quote(json.loads(r.read())["key"])
+    except Exception:
+        return base   # a PIN is set: the window asks for it
+
+
+def close_own():
+    """Close the app's own window(s) when the app stops."""
+    if os.name != "nt":
+        return
+    try:
+        import winapi
+        winapi.close_app_windows(sys.executable)
+    except Exception:
+        pass

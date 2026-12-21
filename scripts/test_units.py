@@ -92,14 +92,14 @@ def main():
     ingest.wait_ping(0, "1.9.1", None, None)   # an old add-on: no capabilities
     check(raises(lambda: ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=["me@x.test"]), "too old"),
           "compose: refused while only an old add-on is connected")
-    ingest.wait_ping(0, "1.11.0", None, ["compose-v3"])
+    ingest.wait_ping(0, "1.11.0", None, ["compose-v4"])
     check(raises(lambda: ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=[]), "no recipient"),
           "compose: a send without the confirmed recipients is refused")
     check(raises(lambda: ingest.request_compose("", "reply", "hi", "", False, [], {}, allowed=["a@x.test"]), "message-id"),
           "compose: a reply without a message id is refused")
     cid = ingest.request_compose("", "new", "hi", "", True, ["Me@X.test"], {}, allowed=["Me@X.test"])
     check(ingest.ping(False)["compose"] == [], "compose: an add-on without the capability is never handed the request")
-    got = ingest.wait_ping(0, "1.11.0", None, ["compose-v3"])["compose"]
+    got = ingest.wait_ping(0, "1.11.0", None, ["compose-v4"])["compose"]
     check(len(got) == 1 and got[0]["id"] == cid and got[0]["allowed"] == ["me@x.test"] and got[0]["kind"] == "new", "compose: the new add-on gets it with the confirmed recipients")
     check(server.reply_all_of("a@x.test *me@x.test b@y.test me2@x.test", ["me2@x.test"]) == ["a@x.test", "b@y.test"], "reply all: your own addresses are left out")
     # Send now waits for you: the add-on reports Betterbird's message, you answer once, and the add-on gets your answer
@@ -107,13 +107,13 @@ def main():
     ingest.compose_review(cid, {"from": "me@x.test", "to": ["Me <me@x.test>"], "subject": "hi", "html": "<p>hi <script>x()</script><img src=http://t.test/p.gif></p>", "fp": "abc", "problems": [], "blocked": False})
     st = ingest.compose_status(cid)
     check(st["state"] == "review" and "script" not in st["preview"]["html"] and "img" not in st["preview"]["html"], "review: Betterbird's message is shown, cleaned (no scripts, no remote images)")
-    check(ingest.wait_ping(0, "1.12.0", None, ["compose-v3"])["decisions"] == [], "review: nothing goes to the add-on before you answer")
+    check(ingest.wait_ping(0, "1.12.0", None, ["compose-v4"])["decisions"] == [], "review: nothing goes to the add-on before you answer")
     ingest.compose_decide(cid, "send")
     check(raises(lambda: ingest.compose_decide(cid, "send"), "already"), "review: you answer once")
-    dec = ingest.wait_ping(0, "1.12.0", None, ["compose-v3"])["decisions"]
+    dec = ingest.wait_ping(0, "1.12.0", None, ["compose-v4"])["decisions"]
     check(dec == [{"id": cid, "decision": "send", "fp": "abc"}], "review: the add-on gets your answer with what you saw")
     cid2 = ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=["me@x.test"])
-    ingest.wait_ping(0, "1.12.0", None, ["compose-v3"])
+    ingest.wait_ping(0, "1.12.0", None, ["compose-v4"])
     ingest.compose_review(cid2, {"to": ["x@evil.test"], "problems": ["It would also go to x@evil.test"], "blocked": True, "fp": "z"})
     check(raises(lambda: ingest.compose_decide(cid2, "send"), "did not pass"), "review: a message that failed the checks cannot be sent")
     ingest.COMPOSE.clear()
@@ -173,7 +173,13 @@ def main():
     updater.test_edition = lambda root=None: False
     updater._get = lambda url, limit=0, timeout=0: sums if url.endswith("SHA256SUMS.txt") else calls["setup"]
     started = []
-    updater.subprocess.Popen = lambda *a, **k: started.append(a[0])
+    class Setup:
+        returncode = None
+
+        def poll(self):
+            return self.returncode
+    updater.subprocess.Popen = lambda *a, **k: started.append(a[0]) or Setup()
+    updater.time.sleep = lambda s: None
     calls["setup"] = b"tampered"
     check(raises(lambda: updater.download_and_run("2026.12.21.10"), "does not match") and not started, "update: an installer that does not match the checksum is never started")
     calls["setup"] = good

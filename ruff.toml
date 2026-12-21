@@ -1,0 +1,20 @@
+# Checks CI runs (scripts/dev.lock has the version). Security rules ("S") that are switched off here, and why:
+target-version = "py39"
+line-length = 200
+
+[lint]
+select = ["E9", "F", "S", "B", "PLE"]
+ignore = [
+  "S101",           # assert: used on our own files only
+  "S110", "S112",   # try/except/pass: clean-up steps that may fail
+  "S603",           # subprocess: every call passes a list, never a shell string
+  "S608",           # SQL text built from fixed pieces; every value goes in as a parameter
+  "S324",           # sha1 only names files, it protects nothing
+  "B904", "B007", "B008", "B023",
+]
+
+[lint.per-file-ignores]
+"scripts/*" = ["S", "B"]
+"app/tests/*" = ["S", "B"]
+"app/demo.py" = ["S311"]
+"app/testlab.py" = ["S311"]

@@ -31,7 +31,7 @@ def ensure_requirements(log=print):
         return
     log(f"Downloading required package(s): {', '.join(missing)}. This only happens once.")
     result = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--timeout", "15", *missing],
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--timeout", "15", "--require-hashes", "-r", str(ROOT / "requirements.lock")],
         capture_output=True, text=True,
     )
     if result.returncode != 0:

@@ -15,6 +15,7 @@ from xml.sax.saxutils import quoteattr
 
 import common
 from common import CONFIG_DIR, connect, get_profile, kind_of, load_settings, output_dir, profile_ids, read_json, set_job
+from mailparse import safe_sender
 from sorting import user_rules
 
 NO_FILTER = {"Junk", "Sent", "Personal", "Mail System"}
@@ -61,7 +62,7 @@ def plan_filters(conn, account, settings):
     for sender, items in by_sender.items():
         total = sum(i["n"] for i in items)
         best = max(items, key=lambda i: i["n"])
-        if best["category"] in NO_FILTER or total < f["min_emails"] or best["n"] / total < f["dominance"]:
+        if best["category"] in NO_FILTER or not safe_sender(sender) or total < f["min_emails"] or best["n"] / total < f["dominance"]:
             continue
         t = targets[(best["category"], best["subcategory"])]
         t["senders"].append((sender, best["n"]))
@@ -340,7 +341,7 @@ def aliases_md(conn, settings, now, pid):
     if kind_of(pid) == "proton":
         picks = []
         for i in ordered:
-            if i["address"] == main or i["received"] < f["min_emails"] or not i["categories"]:
+            if i["address"] == main or not safe_sender(i["address"]) or i["received"] < f["min_emails"] or not i["categories"]:
                 continue
             cat = i["categories"][0]
             conn_n = conn.execute("SELECT subcategory, COUNT(*) n FROM emails WHERE account=? AND alias=? AND category=? AND folder NOT IN ('sent','drafts') "

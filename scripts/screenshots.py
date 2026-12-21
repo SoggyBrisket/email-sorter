@@ -6,14 +6,12 @@
 It copies the app to a temporary folder, starts it there on a spare port, creates the demo data, runs the quick sort and
 saves the pictures. Your own data folder is not touched.
 """
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent

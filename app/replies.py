@@ -9,10 +9,9 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlparse
 
 import common
-from common import CONFIG_DIR, connect, kv_get, kv_set, load_settings, read_json, write_json
+from common import CONFIG_DIR, kv_get, kv_set, load_settings, read_json, write_json
 
 USER_FILE = CONFIG_DIR / "replies_user.json"
 _gen_lock = threading.Lock()
@@ -88,14 +87,14 @@ def templates_for(row):
 # ---------- local AI ----------
 
 def _loopback(url):
-    host = (urlparse(url).hostname or "").lower()
-    return host in ("127.0.0.1", "localhost", "::1")
+    return common.is_local(url)
 
 
 def _plain_text(raw):
+    import mailparse
     import mailview
     v = mailview.render_message(raw)
-    text = v["text"] or re.sub(r"\s+", " ", re.sub(r"<(script|style)[^>]*>.*?</\1>|<[^>]+>", " ", v["body_html"] or "", flags=re.S | re.I))
+    text = v["text"] or mailparse.strip_html(v["body_html"] or "")
     lines = [ln for ln in text.splitlines() if not ln.strip().startswith(">")]   # leave out quoted history
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()[:4000]
 
@@ -109,9 +108,9 @@ def ollama_chat(system, user, max_tokens=700):
     model = r.get("model") or a.get("ollama_model") or "llama3.1:8b"
     body = json.dumps({"model": model, "stream": False, "options": {"temperature": 0.4, "num_predict": max_tokens, "num_ctx": 4096},
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}).encode()
-    req = urllib.request.Request(url + "/api/chat", body, {"Content-Type": "application/json"})
+    req = urllib.request.Request(url + "/api/chat", body, {"Content-Type": "application/json"})   # noqa: S310 (open_ollama checks it)
     try:
-        with urllib.request.urlopen(req, timeout=240) as resp:
+        with common.open_ollama(req, 240) as resp:
             return json.loads(resp.read())["message"]["content"], model
     except urllib.error.HTTPError as e:
         detail = ""

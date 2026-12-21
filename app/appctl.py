@@ -140,7 +140,7 @@ def pids():
     name = app_name()
     try:
         if os.name == "nt":
-            out = _run(["tasklist", "/FI", f"IMAGENAME eq {name}.exe", "/NH", "/FO", "CSV"])
+            out = _run([common.system_exe("tasklist.exe"), "/FI", f"IMAGENAME eq {name}.exe", "/NH", "/FO", "CSV"])
             res = []
             for line in out.splitlines():
                 parts = [p.strip('"') for p in line.split('","')]
@@ -264,7 +264,7 @@ def open_betterbird(force_mode=None):
             threading.Thread(target=_hide_loop, args=(mode,), daemon=True, name="hide-betterbird").start()
     elif sys.platform == "darwin":
         flags = ["-g", "-j"] if mode == "hidden" else ["-g"] if mode == "minimized" else []
-        subprocess.Popen(["open", *flags, "-a", exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["/usr/bin/open", *flags, "-a", exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         BB["hidden_by_us"] = mode == "hidden"
     else:
         subprocess.Popen([exe], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -289,7 +289,7 @@ def show_betterbird():
         return {"ok": True, "message": "Betterbird's window is back."}
     exe = find_exe()
     if sys.platform == "darwin" and exe:
-        subprocess.Popen(["open", "-a", exe])
+        subprocess.Popen(["/usr/bin/open", "-a", exe])
     elif exe:
         subprocess.Popen([exe], start_new_session=True)
     BB["hidden_by_us"] = False

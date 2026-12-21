@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
-REQS = ROOT / "requirements.txt"
+REQS = ROOT / "requirements.lock"   # exact versions with checksums (requirements.txt only names what is wanted)
 STAMP = VENV / ".requirements.sha"
 RESTART_CODE = 75   # the app exits with this after installing an update
 
@@ -58,7 +58,7 @@ def install_requirements(py):
         return
     print("Downloading what the app needs (first run only)...")
     result = subprocess.run([str(py), "-m", "pip", "install", "--disable-pip-version-check",
-                             "--timeout", "15", "-r", str(REQS)])
+                             "--timeout", "15", "--require-hashes", "-r", str(REQS)])
     if result.returncode == 0:
         if in_venv:
             STAMP.write_text(digest)
@@ -69,7 +69,7 @@ def install_requirements(py):
 
 def install_window_component(py, force=False):
     """Optional native-window package. Its own pip call, so a failure here can never stop the main install."""
-    opt = ROOT / "requirements-window.txt"
+    opt = ROOT / "requirements-window.lock"
     if os.name != "nt" or not opt.exists() or bundled_python():
         return
     digest = hashlib.sha256(opt.read_bytes()).hexdigest()
@@ -77,7 +77,7 @@ def install_window_component(py, force=False):
     if not force and VENV in py.parents and stamp.exists() and stamp.read_text().startswith(digest):
         return
     print("Adding the native window component (optional)...")
-    r = subprocess.run([str(py), "-m", "pip", "install", "--disable-pip-version-check", "--timeout", "15", "--retries", "1", "-r", str(opt)],
+    r = subprocess.run([str(py), "-m", "pip", "install", "--disable-pip-version-check", "--timeout", "15", "--retries", "1", "--require-hashes", "-r", str(opt)],
                        capture_output=True, text=True)
     ok = r.returncode == 0
     print("Native window component: " + ("installed." if ok else "not available here; the browser app window is used instead."))
