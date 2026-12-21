@@ -29,7 +29,8 @@ def main():
     if not (server.WEB / "index.html").is_file():
         return 4
     if sys.platform == "win32":
-        import webview   # noqa: F401
+        if (ROOT / "python" / "python.exe").exists():   # Setup.exe brings the window component; elsewhere it is optional
+            import webview   # noqa: F401
         import winapi
         winapi.user32()
     server.addon_package()

@@ -4,7 +4,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:   # run by hand (Actions > CI > Run workflow) to include macOS
-# Actions are pinned to a commit: a tag like v4 can be moved to other code later. Dependabot proposes newer ones (.github/dependabot.yml).
+# Actions are pinned to a commit: a tag like v4 can be moved to other code later. To move to a newer one, look up the commit of its release and test it.
 permissions:
   contents: read
 jobs:
