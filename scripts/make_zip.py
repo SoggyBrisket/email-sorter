@@ -1,14 +1,14 @@
-"""Builds the two zips of a release.
+"""Builds the zips of a release (one per edition).
 
     python scripts/make_zip.py [output folder] [--edition standard|test|both]        (default: dist/, both)
 
 The test edition keeps the files listed in app/test_files.txt (the test lab: fake Betterbird, demo data). The standard edition leaves
 them out. Test zips carry "-test" in their names.
 
-  email_sorter-<version>.zip          the download: README, LICENSE, Install/Start files, docs and app/  (unzip, then Install.*)
-  email_sorter-<version>-update.zip   only the app files, for Settings > Update inside an installed copy (works from any version)
+  email_sorter-<version>.zip          the download for macOS / Linux / no installer: README, LICENSE, Install/Start files, docs and app/
+                                      (unzip, then Install.*). Windows installs and updates use the Setup.exe instead.
 
-Both leave out dev folders, runtime data and caches, and always carry an empty rules_user.json.
+It leaves out dev folders, runtime data and caches, and always carry an empty rules_user.json.
 """
 import sys
 import zipfile
@@ -79,9 +79,7 @@ def main():
             continue
         tag = "" if ed == "standard" else "-test"
         full = outdir / f"email_sorter-{version}{tag}.zip"
-        upd = outdir / f"email_sorter-{version}{tag}-update.zip"
         print(full, build(full, REPO, "email_sorter", None, ed == "standard"), "files")
-        print(upd, build(upd, APP, "email_sorter", "app", ed == "standard"), "files")
 
 
 if __name__ == "__main__":

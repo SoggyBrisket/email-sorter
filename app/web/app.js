@@ -299,6 +299,11 @@ function drawNav(force) {
   });
 }
 /* Test edition only: the fake Betterbird opens in its own window so it can sit next to this one. */
+/* The add-on file goes straight into your Downloads folder and is shown there (a download link does not work in the app's own window). */
+async function saveAddon() {
+  const r = await api('betterbird/addon/save', { body: {} });
+  toast(`Saved ${r.path}. In Betterbird: Tools > Add-ons and Themes > gear > Install Add-on From File, then restart Betterbird.`);
+}
 async function openFakeBetterbird() {
   const r = await guard(() => api('testlab/window', { body: {} }))();
   if (r) toast(r.opened === 'window' ? 'The fake Betterbird opened in its own window.' : 'The fake Betterbird opened in a browser tab.');
@@ -326,6 +331,14 @@ async function refresh(redraw = true) {
   drawBanner(); applyScale();
   if (redraw && VIEWS[S.tab + ':live']) VIEWS[S.tab + ':live']();
 }
+/* The add-on in Betterbird cannot open or send mail for this app: why, in words, and what to do. */
+const verNum = v => String(v || '').split('.').map(x => parseInt(x, 10) || 0);
+const verLess = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+function addonProblem(bb) {
+  const have = bb.addon || '', need = bb.addon_needed || '1.12.0', mine = bb.addon_bundled || need;
+  if (have && !verLess(have, need)) return `Betterbird is running add-on ${have}, which this app (version ${S.st.app_version}) does not recognise. Update the app (Settings > Update), or install the add-on that comes with this app (${mine}).`;
+  return `Betterbird is running add-on ${have || 'an older version'}; writing and sending from this app needs ${need} or newer. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
+}
 /* Banner: shown while Betterbird is not running (new mail cannot arrive then). The button opens it, hidden or as set in Settings > App. */
 function drawBanner() {
   const b = $('#banner'), a = S.st.app?.betterbird;
@@ -333,8 +346,8 @@ function drawBanner() {
   const bb = S.st.betterbird || {};
   if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an add-on older than 1.12 is never handed mail to open or send (it could reach the wrong person)
     b.hidden = false; b.innerHTML = '';
-    b.append(h('span', {}, `The Email Sorter add-on in Betterbird${bb.addon ? ' (' + bb.addon + ')' : ''} is too old. Sync still works, but writing and sending from the app is blocked until you install add-on ${bb.addon_needed || '1.12.0'} or newer.`), h('span', { class: 'spacer' }),
-      h('button', { class: 'primary', onclick: () => h('a', { href: '/api/betterbird/addon', download: 'email-sorter-betterbird.xpi' }).click() }, 'Download the new add-on'),
+    b.append(h('span', {}, addonProblem(bb) + ' Syncing still works.'), h('span', { class: 'spacer' }),
+      h('button', { class: 'primary', onclick: guard(saveAddon) }, 'Save the add-on to Downloads'),
       h('button', { class: 'ghost', onclick: () => { S.ui.oldAddonOk = true; drawBanner(); } }, 'Not now'));
     return;
   }

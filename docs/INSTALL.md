@@ -30,7 +30,7 @@ Press **Quick run** on a profile and watch the steps:
 
 ![Import and sort](screenshots/03-profile-open.png)
 
-**Updating.** Run the newer `Setup.exe`. It closes nothing by force: if the app is open it asks you to quit it first. Your `data` folder, settings, PIN and your own rules are kept; the built-in rule files are copied to `backups\config-before-setup-<time>\` before they are replaced, so a file you edited by hand is never lost. You can also update from inside the app: **Settings > Update**, choose `email_sorter-<version>-update.zip` from the release (the small one; it works from any earlier version).
+**Updating.** Run the newer `Setup.exe`. It closes nothing by force: if the app is open it asks you to quit it first. Your `data` folder, settings, PIN and your own rules are kept; the built-in rule files are copied to `backups\config-before-setup-<time>\` before they are replaced, so a file you edited by hand is never lost. Or from inside the app: **Settings > Update > Check for updates**. It asks GitHub for the newest release (only when you press the button), downloads its Setup.exe, checks it against the release's `SHA256SUMS.txt`, closes the app and runs the installer, which opens the app again when it is done. The test edition follows the test releases.
 
 **Uninstalling.** Windows **Settings > Apps > Email Sorter > Uninstall**. First it offers to **save a copy of your data** (database, settings, rules, reports, backups) into a folder you pick; the copy goes in a new dated folder with a short read-me, and the fake demo mail is left out. Then it asks whether to delete your data too (default **No**, and it asks twice). Your mail export folders are never inside the install folder and are never touched.
 
@@ -39,7 +39,7 @@ Press **Quick run** on a profile and watch the steps:
 Use this on macOS and Linux, or on Windows if you do not want the bundled Python.
 
 1. Install Python 3.9 or newer from [python.org](https://www.python.org/downloads/) (Windows: tick **Add Python to PATH**). On Debian/Ubuntu also `sudo apt install python3-venv`.
-2. Download and unzip `email_sorter-<version>.zip` (not the `-update` one) from the release (or `git clone` this repository).
+2. Download and unzip `email_sorter-<version>.zip` from the release (or `git clone` this repository).
 3. Run the installer:
    - **Windows:** double-click `Install.bat`
    - **macOS:** double-click `Install.command` (first time: right-click, **Open**)

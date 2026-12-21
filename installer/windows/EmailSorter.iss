@@ -88,6 +88,8 @@ Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\python\pythonw.exe"; Paramet
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app.pyw"""; WorkingDir: "{app}"; Description: "Open {#AppTitle}"; Flags: nowait postinstall skipifsilent
+; Started by the app's own "Download and install" (Settings > Update): open the app again when done.
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app.pyw"""; WorkingDir: "{app}"; Flags: nowait; Check: IsAppUpdate
 Filename: "{win}\explorer.exe"; Parameters: "/select,""{app}\betterbird_addon\email-sorter-betterbird.xpi"""; Flags: nowait skipifsilent; Tasks: showaddon
 
 [Code]
@@ -122,13 +124,18 @@ begin
   end;
 end;
 
-// A running program cannot be renamed on Windows. If python.exe in the install folder cannot be, the app is open.
-function AppIsRunning(): Boolean;
+// Started by the app itself to update (Settings > Update passes /UPDATE=1).
+function IsAppUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+// A running program cannot be renamed on Windows. If python.exe or pythonw.exe in the install folder cannot be, the app is open.
+function InUse(P: String): Boolean;
 var
-  P, T: String;
+  T: String;
 begin
   Result := False;
-  P := ExpandConstant('{app}\python\python.exe');
   T := P + '.chk';
   if FileExists(P) then
   begin
@@ -139,9 +146,23 @@ begin
   end;
 end;
 
+function AppIsRunning(): Boolean;
+begin
+  Result := InUse(ExpandConstant('{app}\python\python.exe')) or InUse(ExpandConstant('{app}\python\pythonw.exe'));
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I: Integer;
 begin
   Result := '';
+  // Started by the app: it is closing itself right now, so give it up to a minute before asking.
+  if IsAppUpdate() then
+    for I := 1 to 120 do
+    begin
+      if not AppIsRunning() then Break;
+      Sleep(500);
+    end;
   while AppIsRunning() do
   begin
     if MsgBox('Email Sorter is still running. Close it first (Quit, top right of the app), then press Retry.', mbConfirmation, MB_RETRYCANCEL) = IDCANCEL then

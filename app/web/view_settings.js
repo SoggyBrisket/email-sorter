@@ -127,7 +127,7 @@ async function appPage(page) {
       h('div', { class: 'row' },
         h('button', { onclick: guard(async () => { const r = await api('app/shortcut', { body: { kind: 'desktop' } }); toast('Desktop shortcut: ' + r.path); }) }, 'Make a desktop shortcut'),
         h('button', { onclick: guard(async () => { const r = await api('app/shortcut', { body: { kind: 'start' } }); toast('Start menu shortcut: ' + r.path); }) }, 'Make a Start menu shortcut')),
-      h('div', { class: 'small muted' }, 'The shortcut starts the app with no terminal window and opens its own window. Update the app with Settings > Update (zip); the shortcut keeps working.')));
+      h('div', { class: 'small muted' }, 'The shortcut starts the app with no terminal window and opens its own window. Update the app with Settings > Update; the shortcut keeps working.')));
 }
 
 async function ai(page) {
@@ -195,7 +195,7 @@ async function betterbird(page) {
   page.append(
     h('div', { class: 'card col' }, h('div', { class: 'row' }, h('h3', {}, 'Betterbird sync'), h('div', { class: 'spacer' }),
       h('span', { class: 'pill ' + (b.connected ? 'finished' : '') }, b.connected ? 'add-on connected' : 'add-on not seen yet')),
-      b.connected && !b.compose_ready ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'Update the add-on. '), `Your add-on (${b.addon || 'an older version'}) is too old for writing and sending from the app, so the app does not hand it anything to open or send. Install ${b.addon_needed} or newer with the download link below.`) : null,
+      b.connected && !b.compose_ready ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'The add-on does not match. '), addonProblem(b)) : null,
       h('p', { class: 'lead', style: 'margin:0' }, 'A small add-on inside Betterbird (or Thunderbird) sends your mail to this app on 127.0.0.1. It works for any account Betterbird has: Gmail, Outlook, Proton Bridge, IMAP. Each Betterbird account becomes a profile here, matched by its email address.'),
       h('div', { class: 'small muted' }, `Add-on last heard from: ${ago(b.last_seen)} · Last sync: ${b.last_sync ? `${b.last_sync.at} (${pname(b.last_sync.profile)})` : 'never'}`),
       (() => { const e = b.addon_ev || {}, t = v => v ? ago(v / 1000) : 'never';
@@ -203,7 +203,8 @@ async function betterbird(page) {
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: guard(async () => { await api('betterbird/sync', { body: {} }); await refresh(false); toast('Sync requested. Betterbird picks it up within a minute, or when you press the toolbar button there.'); VIEWS.settings(); }) }, 'Sync now'),
         b.want_sync ? h('span', { class: 'small muted' }, 'Waiting for Betterbird to pick up the request…') : null)),
     h('div', { class: 'card col' }, h('h3', {}, 'Set it up'),
-      h('div', {}, h('b', {}, '1. Install the add-on. '), h('a', { href: '/api/betterbird/addon', download: 'email-sorter-betterbird.xpi' }, 'Download email-sorter-betterbird.xpi'),
+      h('div', {}, h('b', {}, '1. Install the add-on. '), h('button', { class: 'small primary', onclick: guard(saveAddon) }, `Save the add-on (${b.addon_bundled || ''}) to Downloads`), ' ',
+        h('span', { class: 'small muted' }, `Betterbird is running: ${b.addon || 'not seen yet'}.`),
         h('div', { class: 'small muted' }, 'In Betterbird: Tools > Add-ons and Themes > the gear > Install Add-on From File. The add-on is not signed by Mozilla. If Betterbird refuses it, set xpinstall.signatures.required to false (Settings > General > Config Editor), or use "Debug Add-ons > Load Temporary Add-on" and pick the manifest.json inside the unzipped file (lasts until Betterbird restarts).')),
       h('div', {}, h('b', {}, '2. Paste this pairing code into the add-on\'s options. '), h('div', { class: 'row', style: 'flex-wrap:nowrap;margin-top:6px' }, tokenBox,
         h('button', { onclick: () => navigator.clipboard.writeText(b.token).then(() => toast('Copied')) }, 'Copy'),
@@ -324,32 +325,33 @@ async function performance(page) {
     h('label', { class: 'row' }, h('span', {}, 'Every'), mins, h('span', {}, 'minutes (at least 5)'))));
 }
 
-/* ---------- Update from a zip ---------- */
+/* ---------- Update: from GitHub, with the Windows installer ---------- */
 async function updatePage(page) {
-  const info = await api('update/info'), card = h('div', { class: 'card col' }), result = h('div', { class: 'col' });
-  const file = h('input', { type: 'file', accept: '.zip' });
-  const list = (title, items) => items && items.length ? h('details', {}, h('summary', {}, `${title}: ${items.length}`), h('div', { class: 'small muted', style: 'max-height:160px;overflow:auto;white-space:pre-wrap' }, items.join('\n'))) : null;
-  async function upload() {
-    const f = file.files[0]; if (!f) return;
-    result.innerHTML = ''; result.append(h('div', { class: 'muted' }, 'Checking the zip…'));
-    const res = await fetch('/api/update/upload', { method: 'POST', headers: { 'X-Requested-With': 'sorter', 'Content-Type': 'application/zip' }, body: f });
-    const i = await res.json(); result.innerHTML = '';
-    if (!res.ok) { result.append(h('div', { style: 'color:var(--bad)' }, i.error || 'Could not read the zip')); return; }
-    result.append(h('div', {}, h('b', {}, `Version ${i.version_old} → ${i.version_new}`)),
-      h('div', { class: 'small muted' }, `${i.changed.length} files changed, ${i.new.length} new, ${i.removed.length} removed, ${i.same} identical. SHA-256 ${i.sha256.slice(0, 16)}…`),
-      i.problems.length ? h('div', { style: 'color:var(--bad)' }, 'Not safe to install: ' + i.problems.join('; ')) : null,
-      i.requirements_changed ? h('div', { class: 'small' }, 'This version needs different packages. They are downloaded when the app restarts, so keep your internet connection on.') : null,
-      i.conflicts.length ? h('div', { class: 'small' }, `You changed ${i.conflicts.join(', ')}. Your version is kept and the new one is saved next to it as .new.`) : null,
-      list('Changed', i.changed), list('New', i.new), list('Removed', i.removed),
-      h('div', { class: 'small muted' }, 'Your mail data, settings, your own rules and replies, the PIN and your export folders are not touched. The old files are saved to a backup zip first.'),
-      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !i.ok, onclick: () => modal('Install this update?', 'The app will install the new files, then restart. A new tab opens in a few seconds and you can close this one. If you use a PIN, enter it again. Only install a zip you got from a source you trust: it contains code that will run on this computer.',
-        [{ label: 'Cancel' }, { label: 'Install and restart', cls: 'primary', run: async () => {
-          const r = await api('update/apply', { body: { sha256: i.sha256 } });
-          document.body.innerHTML = `<div class="empty"><h2>Updated to ${r.version_new}</h2><p>Restarting. A new tab opens in a few seconds; you can close this one.</p><p class="small muted">Old files are saved in ${r.backup}. If nothing opens, start the app again from Start.bat / Start.command / start.sh.</p></div>`;
-        } }]) }, 'Install and restart')));
+  const card = h('div', { class: 'card col' }), result = h('div', { class: 'col' });
+  const ver = S.st.app_version, test = S.st.app?.edition === 'test';
+  async function check() {
+    result.innerHTML = ''; result.append(h('div', { class: 'muted' }, 'Asking GitHub…'));
+    let r; try { r = await api('update/check'); } catch (e) { result.innerHTML = ''; result.append(h('div', { style: 'color:var(--bad)' }, e.message)); return; }
+    result.innerHTML = '';
+    if (!r.newer) { result.append(h('div', {}, h('b', {}, 'You have the newest version.'), ` (${r.have})`)); return; }
+    const n = r.newer;
+    result.append(h('div', {}, h('b', {}, `Version ${n.version} is available.`), ` You have ${r.have}.`),
+      n.notes ? h('details', {}, h('summary', { class: 'small' }, 'What is in it'), h('div', { class: 'small muted', style: 'white-space:pre-wrap;max-height:200px;overflow:auto' }, n.notes)) : null,
+      r.can_install
+        ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => modal('Install version ' + n.version + '?', h('div', { class: 'col' },
+            h('div', {}, `The app downloads ${n.setup.name} (${Math.round(n.setup.size / 1e6)} MB) from GitHub, checks it against the release's checksum, then closes and runs it. The installer updates the app and opens it again in a minute or so.`),
+            h('div', { class: 'small muted' }, 'Your mail data, settings, PIN and your own rules are kept. A running import must finish first. If you use a PIN, enter it again afterwards.')),
+            [{ label: 'Cancel' }, { label: 'Download and install', cls: 'primary', run: async () => {
+              toast('Downloading the installer…');
+              const x = await api('update/install', { body: { version: n.version } });
+              document.body.innerHTML = `<div class="empty"><h2>Installing ${esc(x.version)}</h2><p>The app has closed and the installer is running. Email Sorter opens again when it is done.</p></div>`;
+              try { window.pywebview?.api?.close(); } catch (e) {}
+            } }]) }, 'Download and install'))
+        : h('div', { class: 'small' }, 'This copy was not installed with the Windows installer, so it cannot update itself. ', h('a', { href: n.page, target: '_blank', rel: 'noopener' }, 'Download it from GitHub'), '.'));
   }
-  file.addEventListener('change', guard(upload));
-  card.append(h('h3', {}, 'Update from a zip'), h('p', { class: 'lead', style: 'margin:0' }, `Installed version: ${info.version}. Choose the newer email_sorter-<version>-update.zip to update this copy in place.`), file, result,
-    info.backups.length ? h('div', { class: 'small muted' }, 'Backups of earlier versions (in the app\'s backups folder; to go back, choose one of them above): ' + info.backups.join(', ')) : null);
+  card.append(h('h3', {}, 'Updates'),
+    h('p', { class: 'lead', style: 'margin:0' }, `Installed version: ${ver}${test ? ' (test edition: it follows the test releases)' : ''}. The app looks for updates only when you press the button; it asks GitHub and sends nothing about you.`),
+    h('div', { class: 'row' }, h('button', { onclick: guard(check) }, 'Check for updates')), result,
+    h('div', { class: 'small muted' }, 'You can also run a newer EmailSorter-Setup .exe from the Releases page yourself; it updates this copy the same way.'));
   page.append(card);
 }

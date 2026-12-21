@@ -155,12 +155,11 @@ async function composer(o) {
   fileIn.onchange = guard(async () => { const l = [...fileIn.files]; fileIn.value = ''; await addFiles(l); });
   drawFiles();
 
-  // ----- the add-on must be new enough: older ones could send a new message to the wrong person, so the app hands them nothing -----
+  // ----- the add-on must match this app: older ones could send a new message to the wrong person, so the app hands them nothing -----
   const noteBox = h('div', { class: 'small', style: 'color:var(--bad)' });
   const notes = () => {
     const bb = S.st.betterbird || {};
-    noteBox.textContent = bb.connected && !bb.compose_ready
-      ? `The Email Sorter add-on in Betterbird${bb.addon ? ' (' + bb.addon + ')' : ''} is too old. Open in Betterbird and Send now stay blocked until you install add-on ${bb.addon_needed || '1.12.0'} or newer (Settings > Betterbird > Download the add-on).` : '';
+    noteBox.textContent = bb.connected && !bb.compose_ready ? addonProblem(bb) + ' Until then Open in Betterbird and Send now are blocked (Settings > Betterbird has the add-on).' : '';
   };
 
   // ----- saving drafts -----

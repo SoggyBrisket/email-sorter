@@ -30,10 +30,8 @@ jobs:
         run: python app/tests/run_cases.py
       - name: Mail-client unit checks (conversations, addresses, attachments, send gate)
         run: python scripts/test_units.py
-      - name: Update-zip builds and passes the app's own checks
-        run: |
-          python scripts/make_zip.py dist
-          cd app && python -c "import glob, updater; z = glob.glob('../dist/*-update.zip')[0]; zf, prefix, files = updater.read_zip(open(z,'rb').read()); print(len(files), 'files, prefix', prefix)"
+      - name: Zips build
+        run: python scripts/make_zip.py dist
   editions:
     # Builds both editions, checks the standard one has no test files, and runs the fake Betterbird against the real add-on.
     runs-on: ubuntu-24.04

@@ -11,6 +11,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -110,7 +111,7 @@ def state():
             "meta_keys": {p["id"]: common.kv_get(f"{p['id']}:meta_keys", {}) for p in s["profiles"]},
             "rule_errors": _rule_errors(), "root": str(ROOT),
             "security": security_status(),
-            "betterbird": ingest.status(), "app": appctl.info()}
+            "betterbird": dict(ingest.status(), addon_bundled=addon_version()), "app": appctl.info()}
 
 
 _rules_cache = {"stamp": None, "v": []}
@@ -630,6 +631,33 @@ def save_config(name, text):
 
 
 
+def addon_version():
+    try:
+        return json.loads((ROOT / "betterbird_addon" / "manifest.json").read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+def save_addon():
+    """Writes the add-on into your Downloads folder and shows it there (a download link does not work in the app's own window)."""
+    data = addon_package()
+    folder = Path.home() / "Downloads"
+    if not folder.is_dir():
+        folder = Path.home()
+    out = folder / f"email-sorter-betterbird-{addon_version() or 'addon'}.xpi"
+    out.write_bytes(data)
+    try:
+        if os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", str(out)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(out)])
+        else:
+            subprocess.Popen(["xdg-open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+    return {"path": str(out), "version": addon_version()}
+
+
 def addon_package():
     """The Betterbird add-on as an .xpi (a zip), built from the betterbird_addon folder."""
     import io
@@ -642,7 +670,7 @@ def addon_package():
         for name in ("background.js", "sign.js", "options.js", "options.html", "icon.svg"):
             assert (folder / name).stat().st_size > 0, name
     except Exception as e:
-        raise ApiError("The add-on files in this install are damaged (" + str(e)[:80] + "). Run Settings > Update with the newest zip.")
+        raise ApiError("The add-on files in this install are damaged (" + str(e)[:80] + "). Install the newest version again.")
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(folder.rglob("*")):
             if f.is_file():
@@ -854,7 +882,7 @@ class Handler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 return self._send(400, {"error": "bad length"})
-            if n < 0 or n > (80_000_000 if is_ingest else 32_000_000 if api in ("compose", "reply", "drafts/save") else 60_000_000 if api == "update/upload" else 800_000_000 if api in ("backup/inspect", "backup/restore") else 8_000_000):
+            if n < 0 or n > (80_000_000 if is_ingest else 32_000_000 if api in ("compose", "reply", "drafts/save") else 800_000_000 if api in ("backup/inspect", "backup/restore") else 8_000_000):
                 return self._send(413, {"error": "too large"})
             body_raw = self.rfile.read(n) if n else b""
         if api not in auth.NO_ACTIVITY and not is_ingest:
@@ -875,7 +903,7 @@ class Handler(BaseHTTPRequestHandler):
                 if vault.enabled() and not vault.unlocked():
                     return self._send(423, {"error": "Locked", "locked": True})
         try:
-            body = {"zip": body_raw} if api == "update/upload" else {"blob": body_raw} if api in ("backup/inspect", "backup/restore") else json.loads(body_raw) if body_raw else {}
+            body = {"blob": body_raw} if api in ("backup/inspect", "backup/restore") else json.loads(body_raw) if body_raw else {}
         except ValueError:
             return self._send(400, {"error": "bad JSON"})
         if method != "GET":
@@ -1071,35 +1099,23 @@ def route(method, path, q, b, req=None):
         return profile_update(path[9:], b)
     if method == "DELETE" and path.startswith("profiles/"):
         return profile_delete(path[9:])
-    # ----- update from a zip -----
-    if g and path == "update/info":
-        bdir = ROOT / "backups"
-        return {"version": updater.version(), "backups": sorted(f.name for f in bdir.glob("before-update-*.zip"))[-5:] if bdir.exists() else []}
-    if method == "POST" and path == "update/upload":
+    # ----- updates from GitHub (Windows: runs the new installer) -----
+    if g and path == "update/check":
         try:
-            info = updater.inspect(b["zip"])
-        except ValueError as e:
-            raise ApiError(str(e), 400)
-        d = ROOT / "data" / "update"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "staged.zip").write_bytes(b["zip"])
-        return info
-    if method == "POST" and path == "update/apply":
-        staged = ROOT / "data" / "update" / "staged.zip"
-        if not staged.exists():
-            raise ApiError("Choose the zip first.", 400)
-        data = staged.read_bytes()
-        if updater.sha(data) != str(b.get("sha256", "")):
-            raise ApiError("The chosen zip changed. Choose it again.", 409)
+            return updater.check()
+        except ConnectionError as e:
+            raise ApiError(str(e), 502)
+    if method == "POST" and path == "update/install":
         if jobs.running_all():
             raise ApiError("A job is running. Wait for it or stop it first.", 409)
         try:
-            res = updater.apply(data)
-        except ValueError as e:
+            res = updater.download_and_run(str(b.get("version") or ""))
+        except ConnectionError as e:
+            raise ApiError(str(e), 502)
+        except (ValueError, OSError) as e:
             raise ApiError(str(e), 400)
-        staged.unlink(missing_ok=True)
-        shutdown(75)
-        return dict(res, restarting=True)
+        shutdown(0)   # the installer waits for the app to close, updates it and opens it again
+        return dict(res, closing=True)
     # ----- reply / forward through Betterbird -----
     if method == "POST" and path == "reply":
         import replies
@@ -1359,6 +1375,8 @@ def route(method, path, q, b, req=None):
         return ingest.status()
     if g and path == "betterbird/addon":
         return addon_package(), "application/x-xpinstall", {"Content-Disposition": 'attachment; filename="email-sorter-betterbird.xpi"'}
+    if method == "POST" and path == "betterbird/addon/save":
+        return save_addon()
     if method == "POST" and path == "betterbird/token/reset":
         common.save_settings({"betterbird": {"token": ""}})
         common.betterbird_token()
@@ -1499,10 +1517,6 @@ def main(open_browser=True):
         import faulthandler
         faulthandler.enable(all_threads=True)   # a crash inside Python's C parts is written to data/app.log (the launcher sends output there)
     except Exception:
-        pass
-    try:
-        updater.record_shipped()
-    except OSError:
         pass
     import window
     if open_browser and not os.environ.get("SORTER_PORT") and not os.environ.get("SORTER_NO_BROWSER"):

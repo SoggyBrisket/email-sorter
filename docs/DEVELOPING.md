@@ -58,7 +58,7 @@ How the bundled Python is picked up: `app/start.py` and `app/shortcut.py` use `<
 ## Build the other packages
 
 ```
-python scripts/make_zip.py dist                          # email_sorter-<version>.zip (the download) and -update.zip (Settings > Update)
+python scripts/make_zip.py dist                          # email_sorter-<version>.zip and -test.zip (macOS / Linux / no installer)
 cd app && python -c "import server; open('../dist/email-sorter-betterbird.xpi','wb').write(server.addon_package())"
 python scripts/screenshots.py                            # needs: pip install playwright && playwright install chromium
 ```

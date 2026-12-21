@@ -2,6 +2,11 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.21.8
+- **Updates from GitHub.** Settings > Update > Check for updates asks GitHub for the newest release (only when you press it). On Windows, Download and install fetches the new Setup.exe, checks it against the release's checksum, closes the app and runs the installer, which opens the app again when done. The test edition follows the test releases. Updating from an update zip is gone: Windows updates with the installer, macOS / Linux by running Install from the new zip (it now updates an installed copy and keeps your data, settings and own rules). Releases no longer carry `-update.zip` files.
+- **Getting the Betterbird add-on works in the app's own window.** "Save the add-on to Downloads" writes `email-sorter-betterbird-<version>.xpi` into your Downloads folder and shows it. Other downloads (attachments, reports, backups) work in that window too now.
+- **Clearer add-on message.** It names the add-on version Betterbird is running and the one this app needs, says to restart Betterbird after installing it, and tells you when the app is the older one instead.
+
 ## 2026.12.21.7
 - **Send now shows Betterbird's own message as the last question (add-on 1.12.0, install it).** Betterbird builds the message in a minimized compose window without sending; the app shows exactly what is in that window (From, To, Cc, Bcc, subject, the text with the quoted original, attachments) in **Send this?**. Send sends it, Cancel closes it in Betterbird, "Check it in Betterbird" brings the window back. If the message changes in Betterbird after you saw it, it is not sent.
 - A sender address with no identity in Betterbird no longer stops Send now: the question says so and shows the address Betterbird would really use.

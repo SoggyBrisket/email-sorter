@@ -153,6 +153,46 @@ def main():
     check(done2 == 0 and not failed2, "backfill: nothing is redone")
     conn.close()
 
+    # ----- updates from GitHub: the right release for each edition, and only an installer that matches its checksum -----
+    import hashlib
+    import updater
+    rel = lambda tag, names, pre=False: {"tag_name": tag, "prerelease": pre, "html_url": "u", "body": "", "assets": [{"name": n, "browser_download_url": "https://x/" + n, "size": 5} for n in names]}
+    rs = [rel("test-v2026.12.22.1", ["EmailSorter-Setup-2026.12.22.1-Test.exe", "SHA256SUMS.txt"], True),
+          rel("v2026.12.21.9", ["EmailSorter-Setup-2026.12.21.9.exe", "SHA256SUMS.txt"]),
+          rel("v2026.12.21.10", ["EmailSorter-Setup-2026.12.21.10.exe", "SHA256SUMS.txt"]),
+          rel("v2026.12.21.01", []), rel("v2026.12.20.5", ["EmailSorter-Setup-2026.12.20.5.exe", "SHA256SUMS.txt"])]
+    p = updater.pick(rs, False, "2026.12.21.7")
+    check(p and p["version"] == "2026.12.21.10" and p["setup"]["name"] == "EmailSorter-Setup-2026.12.21.10.exe", "update: the newest normal release is offered (10 is newer than 9)")
+    check(updater.pick(rs, True, "2026.12.21.7")["setup"]["name"].endswith("-Test.exe"), "update: the test edition only follows test releases")
+    check(updater.pick(rs, False, "2026.12.21.10") is None, "update: nothing is offered when you have the newest")
+    good = b"installer bytes"
+    sums = (hashlib.sha256(good).hexdigest() + "  EmailSorter-Setup-2026.12.21.10.exe\n").encode()
+    calls = {"setup": good}
+    updater._releases = lambda: rs
+    updater.installed_with_setup = lambda root=None: True
+    updater.test_edition = lambda root=None: False
+    updater._get = lambda url, limit=0, timeout=0: sums if url.endswith("SHA256SUMS.txt") else calls["setup"]
+    started = []
+    updater.subprocess.Popen = lambda *a, **k: started.append(a[0])
+    calls["setup"] = b"tampered"
+    check(raises(lambda: updater.download_and_run("2026.12.21.10"), "does not match") and not started, "update: an installer that does not match the checksum is never started")
+    calls["setup"] = good
+    check(raises(lambda: updater.download_and_run("2026.12.21.9"), "no longer offered") and not started, "update: only the version you were shown is installed")
+    r = updater.download_and_run("2026.12.21.10")
+    check(started and "/UPDATE=1" in started[0] and r["version"] == "2026.12.21.10", "update: a matching installer is started in update mode")
+
+    # ----- installing a newer zip over an installed copy keeps your data and own rules -----
+    import install
+    dst = work / "installed"
+    install.copy_app(dst)
+    (dst / "config" / "rules_user.json").write_text('{"rules": [{"mine": 1}]}')
+    (dst / "data").mkdir(exist_ok=True)
+    (dst / "data" / "sorter.db").write_text("my mail")
+    (dst / "config" / "settings.json").write_text("{}")
+    install.copy_app(dst, update=True)
+    check("mine" in (dst / "config" / "rules_user.json").read_text() and (dst / "data" / "sorter.db").read_text() == "my mail", "zip update: your rules and data are kept")
+    check((dst / "server.py").exists() and (dst / "VERSION").read_text() == (app / "VERSION").read_text(), "zip update: the program files are replaced")
+
     shutil.rmtree(work, ignore_errors=True)
     if FAILS:
         print(f"\n{len(FAILS)} check(s) failed")

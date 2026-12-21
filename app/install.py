@@ -1,6 +1,6 @@
 """Installs Email Sorter on this computer and makes a desktop shortcut.
 
-    python install.py            install (asks nothing; carries your data and settings over)
+    python install.py            install, or update an installed copy from a newer zip (your data and settings are kept)
     python install.py --uninstall   remove the shortcuts (and, if you say yes, the installed folder)
 
 Where it goes: Windows  %LOCALAPPDATA%\\EmailSorter (on the C: drive; no administrator rights needed, and the app can update itself there)
@@ -35,14 +35,28 @@ def running_here():
         return None
 
 
-def copy_app(dst):
+# Never overwritten when updating an installed copy: your data, reports, backups and your own settings, rules, replies and PIN.
+KEEP_DIRS = {"data", "output", "backups"}
+KEEP_CONFIG = ("settings.json", "rules_user.json", "replies_user.json", "vault.json")
+
+
+def kept(rel):
+    parts = rel.parts
+    if parts and parts[0] in KEEP_DIRS:
+        return True
+    return len(parts) == 2 and parts[0] == "config" and (parts[1].startswith(KEEP_CONFIG) or parts[1].endswith((".enc", ".bak", ".new")))
+
+
+def copy_app(dst, update=False):
     n = 0
     for root, dirs, files in os.walk(HERE):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (update and Path(root) == HERE and d in KEEP_DIRS)]
         rel = Path(root).relative_to(HERE)
         (dst / rel).mkdir(parents=True, exist_ok=True)
         for f in files:
             if f.endswith((".pyc", ".bak")) or f in ("instance.json",):
+                continue
+            if update and kept(rel / f) and (dst / rel / f).exists():
                 continue
             shutil.copy2(Path(root) / f, dst / rel / f)
             n += 1
@@ -68,7 +82,11 @@ def main():
         if running_here():
             print("Email Sorter is running. Quit it first (the Quit button in the app), then run the installer again."); return 1
         if (dst / "server.py").exists():
-            print(f"Email Sorter is already installed in {dst}.\nTo update it, use Settings > Update in the app with the new zip.\nMaking the shortcut only.")
+            print(f"Updating Email Sorter in {dst} (your data, settings and own rules are kept) ...")
+            for old in ("web", "betterbird_addon"):   # old program files go, as with the Windows installer
+                shutil.rmtree(dst / old, ignore_errors=True)
+            n = copy_app(dst, update=True)
+            print(f"Updated {n} files.")
         else:
             print(f"Installing to {dst} ...")
             n = copy_app(dst)

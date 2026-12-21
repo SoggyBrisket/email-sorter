@@ -190,6 +190,10 @@ def main(url):
             pass
     win.events.closing += remember
     win.events.shown += lambda: threading.Thread(target=after_shown, daemon=True).start()
+    try:   # downloads (attachments, reports, backups) are off by default in this window; they go to your Downloads folder
+        webview.settings["ALLOW_DOWNLOADS"] = True
+    except (AttributeError, TypeError):
+        pass
     store = ROOT / "data" / "webview"
     store.mkdir(parents=True, exist_ok=True)
     webview.start(private_mode=False, storage_path=str(store))

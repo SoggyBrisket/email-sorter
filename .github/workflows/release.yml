@@ -68,7 +68,7 @@ jobs:
           mkdir -p standard test
           for f in assets/*; do
             case "$(basename "$f" | tr 'A-Z' 'a-z')" in
-              *-test.exe|*-test.zip|*-test-update.zip) mv "$f" test/ ;;
+              *-test.exe|*-test.zip) mv "$f" test/ ;;
               *) mv "$f" standard/ ;;
             esac
           done
@@ -87,8 +87,8 @@ jobs:
           cat > standard-notes.md <<EOF
           ## Download
           - **Windows:** \`EmailSorter-Setup-$V.exe\` (installs for your user, no administrator rights).
-          - **Any system (zip):** \`email_sorter-$V.zip\`, unzip and run Install.
-          - **Update an installed copy:** \`email_sorter-$V-update.zip\` in Settings > Update.
+          - **macOS / Linux (zip):** \`email_sorter-$V.zip\`, unzip and run Install.
+          - **Update:** in the app, Settings > Update > Check for updates (Windows installs update themselves), or run the new Setup.exe.
           - **Betterbird add-on:** \`email-sorter-betterbird.xpi\` (also in the app: Settings > Betterbird).
           - \`SHA256SUMS.txt\` to check the downloads.
 
@@ -100,7 +100,7 @@ jobs:
           For your real mailbox use the normal release **Email Sorter $V** instead.
 
           - **Windows:** \`EmailSorter-Setup-$V-Test.exe\`
-          - **Any system (zip):** \`email_sorter-$V-test.zip\` (update: \`email_sorter-$V-test-update.zip\`)
+          - **macOS / Linux (zip):** \`email_sorter-$V-test.zip\`
           - **Betterbird add-on:** \`email-sorter-betterbird.xpi\` (the same as in the normal release)
           EOF
           gh release create "$TAG" standard/* --repo "$REPO" --title "Email Sorter $V" --notes-file standard-notes.md --latest
