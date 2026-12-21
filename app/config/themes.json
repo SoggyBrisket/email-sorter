@@ -1,0 +1,97 @@
+{
+  "harbor": {
+    "name": "Harbor",
+    "mode": "light",
+    "vars": {
+      "ground": "#eceff3",
+      "panel": "#ffffff",
+      "panel2": "#f5f7fa",
+      "ink": "#1a2530",
+      "muted": "#5b6b7b",
+      "rule": "#d4dbe3",
+      "accent": "#2457c5",
+      "accent-ink": "#ffffff",
+      "accent-soft": "#dde7fb",
+      "good": "#2f7d4f",
+      "warn": "#b36a00",
+      "bad": "#b3261e",
+      "chip-l": "38%"
+    }
+  },
+  "midnight": {
+    "name": "Midnight",
+    "mode": "dark",
+    "vars": {
+      "ground": "#11151b",
+      "panel": "#181e26",
+      "panel2": "#1f2630",
+      "ink": "#e4e9ef",
+      "muted": "#92a0b0",
+      "rule": "#2c3643",
+      "accent": "#6d9bff",
+      "accent-ink": "#0b1220",
+      "accent-soft": "#22324f",
+      "good": "#58c08a",
+      "warn": "#e0a23c",
+      "bad": "#ff7b72",
+      "chip-l": "72%"
+    }
+  },
+  "moss": {
+    "name": "Moss",
+    "mode": "light",
+    "vars": {
+      "ground": "#edf0ea",
+      "panel": "#fbfcfa",
+      "panel2": "#f2f5ef",
+      "ink": "#1d2a22",
+      "muted": "#5a6b60",
+      "rule": "#d3dbd0",
+      "accent": "#3d6b4f",
+      "accent-ink": "#ffffff",
+      "accent-soft": "#dcebe1",
+      "good": "#2f7d4f",
+      "warn": "#a8650a",
+      "bad": "#a8321f",
+      "chip-l": "34%"
+    }
+  },
+  "contrast": {
+    "name": "High contrast",
+    "mode": "dark",
+    "vars": {
+      "ground": "#000000",
+      "panel": "#0a0a0a",
+      "panel2": "#141414",
+      "ink": "#ffffff",
+      "muted": "#c8c8c8",
+      "rule": "#6b6b6b",
+      "accent": "#ffd400",
+      "accent-ink": "#000000",
+      "accent-soft": "#3a3300",
+      "good": "#5dff9b",
+      "warn": "#ffb300",
+      "bad": "#ff6b6b",
+      "chip-l": "75%"
+    }
+  },
+  "custom": {
+    "name": "My theme",
+    "mode": "light",
+    "vars": {
+      "ground": "#f0eef5",
+      "panel": "#ffffff",
+      "panel2": "#f7f5fb",
+      "ink": "#241f33",
+      "muted": "#675f80",
+      "rule": "#d9d4e6",
+      "accent": "#6a3fc4",
+      "accent-ink": "#ffffff",
+      "accent-soft": "#e6dcf8",
+      "good": "#2f7d4f",
+      "warn": "#b36a00",
+      "bad": "#b3261e",
+      "chip-l": "40%"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "_help": "Rules that only run for the Proton account. Add your own, or put rules that apply to both accounts in rules_common.json.",
+  "rules": [
+    {
+      "id": "proton-service",
+      "name": "Proton service mail",
+      "category": "Software & Services",
+      "subcategory": "Product Updates",
+      "confidence": 0.85,
+      "match": {
+        "domain_is": [
+          "proton.me", "protonmail.com", "pm.me", "proton.ch", "protonvpn.com", "simplelogin.io",
+          "simplelogin.co", "addy.io", "anonaddy.me"
+        ],
+        "local_regex": [
+          "^(no-?reply|news|support|team|security|updates?|notifications?|info|hello|account|billing|calendar|drive|pass|vpn)"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email Sorter</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top" class="pywebview-drag-region">
+  <div class="brand pywebview-drag-region"><img class="mark" src="icon.svg" alt="">Email Sorter</div>
+  <form id="gsearchform" role="search"><input id="gsearch" type="search" placeholder="Search all mail" aria-label="Search all mail" autocomplete="off"></form>
+  <div class="spacer pywebview-drag-region"></div>
+  <div id="jobline" title="Current job"></div>
+  <button class="ghost" id="lock" title="Lock the app" hidden>Lock</button>
+  <button class="ghost" id="quit" title="Stop the app">Quit</button>
+  <div id="winctl" hidden>
+    <button id="wmin" title="Minimize" aria-label="Minimize">&#8211;</button>
+    <button id="wmax" title="Maximize or restore" aria-label="Maximize or restore">&#9633;</button>
+    <button id="wclose" title="Close" aria-label="Close">&#10005;</button>
+  </div>
+</header>
+<div id="banner" hidden></div>
+<nav id="nav" aria-label="Mailboxes and tools"></nav>
+<div id="shell"><aside id="side" aria-label="Urgent mail and categories" hidden></aside><main id="view"></main></div>
+<div id="modal-root"></div>
+<div id="toast"></div>
+<script src="app.js"></script>
+<script src="view_account.js"></script>
+<script src="view_mail.js"></script>
+<script src="view_compose.js"></script>
+<script src="view_rules.js"></script>
+<script src="view_risk.js"></script>
+<script src="view_links.js"></script>
+<script src="view_tools.js"></script>
+<script src="view_settings.js"></script>
+<script src="boot.js"></script>
+</body>
+</html>

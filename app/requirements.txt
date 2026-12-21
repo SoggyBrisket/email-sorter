@@ -1,0 +1,5 @@
+# Downloaded automatically by the launcher (start.py) the first time you run the app.
+# cryptography: encrypts your data when you set a PIN. anthropic: only for the Claude API option of the AI step.
+# Everything else uses the Python standard library.
+cryptography
+anthropic

@@ -1,0 +1,9 @@
+# Files that exist only in the TEST edition. The standard build leaves these out (scripts/make_zip.py and installer/windows/build.ps1 read this list).
+# Paths are relative to the app folder. The app shows the test lab when testlab.py is present.
+testlab.py
+demo.py
+web/testlab_worker.js
+web/view_testlab.js
+web/testlab.html
+web/testlab_ui.js
+web/testlab.css

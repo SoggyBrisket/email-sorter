@@ -1,0 +1,26 @@
+# runtime data: never commit anyone's mail or settings
+data/
+output/
+backups/
+app/export/*
+!app/export/.gitkeep
+app/config/settings.json
+app/config/*.bak
+app/config/*.enc
+app/config/*.new
+app/config/vault.json
+app/config/replies_user.json*
+app/config/.shipped.json
+# python
+__pycache__/
+*.pyc
+.venv/
+python/
+# build output
+build/
+dist/
+*.zip
+*.xpi
+*.exe
+.DS_Store
+Thumbs.db

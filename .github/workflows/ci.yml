@@ -1,0 +1,62 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:   # run by hand (Actions > CI > Run workflow) to include macOS
+permissions:
+  contents: read
+jobs:
+  test:
+    env:
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS minutes count ten times on a private repository, so macOS runs only when started by hand
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04", "windows-latest", "macos-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
+        python: ["3.9", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: LICENSE is the full AGPL-3.0 text
+        run: python scripts/fetch_license.py --check
+      - name: Compile every Python file
+        run: python -m compileall -q app
+      - name: Rule tests (tests/cases.json)
+        run: python app/tests/run_cases.py
+      - name: Mail-client unit checks (conversations, addresses, attachments, send gate)
+        run: python scripts/test_units.py
+      - name: Update-zip builds and passes the app's own checks
+        run: |
+          python scripts/make_zip.py dist
+          cd app && python -c "import glob, updater; z = glob.glob('../dist/*-update.zip')[0]; zf, prefix, files = updater.read_zip(open(z,'rb').read()); print(len(files), 'files, prefix', prefix)"
+  editions:
+    # Builds both editions, checks the standard one has no test files, and runs the fake Betterbird against the real add-on.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python scripts/test_lab.py
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check the JavaScript
+        run: |
+          for f in app/web/*.js app/betterbird_addon/*.js; do node --check "$f"; done
+      - name: Add-on sending safety (pretend Betterbird)
+        run: node scripts/test_addon.js
+      - name: Add-on manifest parses
+        run: node -e "const m=require('./app/betterbird_addon/manifest.json'); if(m.manifest_version!==2) process.exit(1); console.log(m.name, m.version)"

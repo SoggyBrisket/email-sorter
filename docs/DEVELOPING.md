@@ -1,0 +1,72 @@
+# Developing and releasing
+
+Python 3.9+ standard library for almost everything. `cryptography` (PIN), `anthropic` (optional Claude step) and, on Windows, `pywebview` (native window) come from `requirements*.txt`.
+
+## Run it
+
+```
+git clone https://github.com/SoggyBrisket/email-sorter.git
+cd email-sorter
+python app/start.py        # makes app/.venv, installs requirements, opens the app
+# or, without the launcher:
+cd app && SORTER_PORT=8765 python -c "import server; server.main(open_browser=False)"
+```
+
+The address with `?k=...` that it prints works for that run only. API calls need the header `X-Requested-With: sorter`.
+
+## Two editions
+
+Every release has a **standard** and a **test** edition built from the same code. The test edition also contains the files listed in `app/test_files.txt` (the Test lab). The standard build leaves them out: `scripts/make_zip.py` and `installer/windows/build.ps1 -Edition standard|test` both read that list, and the app shows the lab only when `testlab.py` is present. The test installer has its own name, install folder (`%LOCALAPPDATA%\EmailSorterTest`), id and taskbar id, so it can sit next to the normal one. The Release workflow publishes it as a separate pre-release (tag `test-v<version>`), so it is never mixed up with the normal download.
+
+Test edition, **Tools > Test lab**:
+- **Fake Betterbird.** A second program in its own window (`web/testlab.html`, `testlab_ui.js`, `testlab.css`), opened by the app with **Open the fake Betterbird window** (or the banner button when no real Betterbird is installed). It looks like a mail client (folders, message list, reading pane, Write / Reply / Forward windows, the add-on button with its badge, a status bar) plus a **test panel** (new mail arrives, close and reopen, sync, pairing, the add-on's allow-sending option, the add-on log). It signs in with a one-time link that only a signed-in app session can make (`auth.new_extra_key`, route `POST testlab/window`; it works with a PIN set) and opens as a separate Chromium app window with its own profile (`window.open_lab`), so it never counts as the app's own window (no heartbeat, no zoom: `NO_ALIVE` in `app.js`). Only one can be open (`navigator.locks`). Inside it, `web/testlab_worker.js` is a Web Worker that provides a fake `messenger` API over a made-up mailbox (`app/testlab.py`) and then loads the real `betterbird_addon/sign.js` and `background.js` unchanged; it also reports compose tabs to the page, which shows them as Write windows. Use it to try the first sync, new mail by event, closing and reopening Betterbird, and replies (a "sent" reply only lands in a fake Sent folder). Its two accounts end in `@lab.example`; **Remove fake Betterbird mail** deletes their profiles and mail.
+- **Fake mail folders.** About 16,000 fake Proton emails and about 11,000 across two Gmail accounts, spread across categories like a real inbox (code in `app/demo.py`), written to `data/demo`.
+
+`python scripts/test_units.py` checks conversation keys, address and attachment validation, the send gate and the background fill-in of old mail (no browser needed). `python scripts/test_lab.py` (needs Node 18+) builds both editions, checks the standard one has no test files and refuses the lab, then runs the fake Betterbird end to end against a real app. `node scripts/test_addon.js` runs the add-on's sending checks against a pretend Betterbird, including the old failure where a new message became a reply to an arbitrary email. CI runs all of them.
+
+## Tests
+
+```
+python app/tests/run_cases.py    # every sender/subject case in tests/cases.json against the rules
+python -m compileall -q app
+node --check app/web/app.js      # and the other .js files
+```
+
+Add a case to `app/tests/cases.json` for every rule you add or change. CI runs all of this on Linux, Windows and macOS (`.github/workflows/ci.yml`).
+
+## Rules of the house
+
+- Export folders are read-only. Nothing is applied to a mailbox from outside the app.
+- Anything that deletes, hides, unsubscribes, sends or changes a mailbox asks "Are you sure?" first.
+- No real mail, addresses or screenshots of real mail in the repository, issues or tests.
+- Do not read and write the same file in one expression (a truncated file followed).
+
+## Build the Windows installer
+
+On Windows with [Inno Setup 6](https://jrsoftware.org/isdl.php) (`choco install innosetup`) and Python:
+
+```
+powershell -ExecutionPolicy Bypass -File installer\windows\build.ps1
+```
+
+It stages the app, downloads the python.org *embeddable* Python 3.12, installs the packages into it (`pip --target`, Windows wheels only), runs the rule tests with the bundled Python, builds the Betterbird `.xpi`, and compiles `installer\windows\EmailSorter.iss` into `dist\EmailSorter-Setup-<version>.exe`.
+
+How the bundled Python is picked up: `app/start.py` and `app/shortcut.py` use `<app>\python\python.exe` when it exists and skip the private `.venv` and pip. `app/updater.py` never touches `python\`.
+
+**Installer status.** The scripts were written and checked for consistency, but a real Windows build has to be run once by you (the first CI run is that test). Things to look at on the first build: the Inno Setup compile, the "imports ok" line of the smoke test, a fresh install on a clean Windows VM, an upgrade over an older install, and the uninstall prompts.
+
+## Build the other packages
+
+```
+python scripts/make_zip.py dist                          # email_sorter-<version>.zip (the download) and -update.zip (Settings > Update)
+cd app && python -c "import server; open('../dist/email-sorter-betterbird.xpi','wb').write(server.addon_package())"
+python scripts/screenshots.py                            # needs: pip install playwright && playwright install chromium
+```
+## Make a release
+
+The full checklist, including how to build the `.exe`, is in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md). In short:
+
+1. Change `app/VERSION` (calendar style, four numbers: `2026.12.20.1`) and add a line to `docs/CHANGELOG.md`.
+2. Commit, then `git tag v2026.12.20.1 && git push --tags`. The **Release** workflow checks the tag equals `v` + `app/VERSION`, builds the installer, the two zips and the add-on, writes `SHA256SUMS.txt` and creates the GitHub release.
+
+Optional later: code-sign `Setup.exe` (removes the SmartScreen warning) by adding a signing step after the build.

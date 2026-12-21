@@ -1,0 +1,19 @@
+{
+  "manifest_version": 2,
+  "name": "Email Sorter sync",
+  "version": "1.11.0",
+  "description": "Sends your mail to the Email Sorter app running on this computer (127.0.0.1) so it can sort it, and opens reply windows the app asks for. It sends a reply only when you press Send in the app and have switched sending on in both places. Nothing leaves your computer.",
+  "browser_specific_settings": {
+    "gecko": { "id": "email-sorter-sync@localhost", "strict_min_version": "115.0" }
+  },
+  "permissions": ["accountsRead", "messagesRead", "compose", "compose.send", "storage", "alarms", "notifications", "http://127.0.0.1/*", "http://localhost/*"],
+  "background": { "scripts": ["sign.js", "background.js"] },
+  "browser_action": {
+    "default_title": "Sync with Email Sorter",
+    "default_label": "Sync Sorter",
+    "default_icon": "icon.svg",
+    "default_windows": ["normal"]
+  },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "icons": { "48": "icon.svg", "96": "icon.svg" }
+}

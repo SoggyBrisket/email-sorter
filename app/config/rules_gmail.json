@@ -1,0 +1,49 @@
+{
+  "_help": "Rules that only run for the Gmail account. Gmail's own tab labels are used as weak hints (tier 8) so stronger rules win first.",
+  "rules": [
+    {
+      "id": "gmail-cat-social",
+      "name": "Gmail tab: Social",
+      "category": "Social",
+      "subcategory": "Networks",
+      "confidence": 0.5,
+      "tier": 8,
+      "match": {
+        "labels_any": ["Category Social"]
+      }
+    },
+    {
+      "id": "gmail-cat-promo",
+      "name": "Gmail tab: Promotions",
+      "category": "Shopping",
+      "subcategory": "Promotions",
+      "confidence": 0.5,
+      "tier": 8,
+      "match": {
+        "labels_any": ["Category Promotions"]
+      }
+    },
+    {
+      "id": "gmail-cat-forums",
+      "name": "Gmail tab: Forums",
+      "category": "Newsletters",
+      "subcategory": "Forums & Lists",
+      "confidence": 0.5,
+      "tier": 8,
+      "match": {
+        "labels_any": ["Category Forums"]
+      }
+    },
+    {
+      "id": "gmail-purchases",
+      "name": "Gmail label: Purchases",
+      "category": "Shopping",
+      "subcategory": "Orders",
+      "confidence": 0.6,
+      "tier": 8,
+      "match": {
+        "labels_any": ["Purchases"]
+      }
+    }
+  ]
+}

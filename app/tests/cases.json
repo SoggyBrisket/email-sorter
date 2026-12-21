@@ -1,0 +1,1420 @@
+[
+ {
+  "f": "Chase <no-reply@alertsp.chase.com>",
+  "s": "Your statement is ready",
+  "x": "Finance/Banking",
+  "r": null
+ },
+ {
+  "f": "Bank of America <onlinebanking@ealerts.bankofamerica.com>",
+  "s": "Your account balance is low",
+  "x": "Finance/Banking",
+  "r": "low_balance"
+ },
+ {
+  "f": "American Express <AmericanExpress@welcome.americanexpress.com>",
+  "s": "Your Amex statement is ready to view",
+  "x": "Finance/Credit Cards",
+  "r": null
+ },
+ {
+  "f": "PayPal <service@paypal.com>",
+  "s": "Receipt for your payment to Acme Inc",
+  "x": "Finance/Receipts",
+  "r": null
+ },
+ {
+  "f": "Venmo <venmo@venmo.com>",
+  "s": "You paid Sam $20.00",
+  "x": "Finance/Payments",
+  "r": null
+ },
+ {
+  "f": "Fidelity <fidelity.alerts@fidelity.com>",
+  "s": "Your trade confirmation",
+  "x": "Finance/Investments",
+  "r": null
+ },
+ {
+  "f": "Coinbase <no-reply@coinbase.com>",
+  "s": "You've received 0.01 BTC",
+  "x": "Finance/Crypto",
+  "r": null
+ },
+ {
+  "f": "IRS <noreply@irs.gov>",
+  "s": "Your tax transcript is ready",
+  "x": "Finance/Taxes",
+  "r": null
+ },
+ {
+  "f": "TurboTax <noreply@turbotax.com>",
+  "s": "Finish your return before the deadline",
+  "x": "Finance/Taxes",
+  "r": null
+ },
+ {
+  "f": "GEICO <service@geico.com>",
+  "s": "Your auto insurance policy documents",
+  "x": "Finance/Insurance",
+  "r": null
+ },
+ {
+  "f": "Navient <noreply@navient.com>",
+  "s": "Your student loan statement",
+  "x": "Finance/Loans & Mortgage",
+  "r": null
+ },
+ {
+  "f": "Credit Karma <noreply@creditkarma.com>",
+  "s": "Your credit score changed",
+  "x": "Finance/Credit & Reporting",
+  "r": null
+ },
+ {
+  "f": "YNAB <hello@ynab.com>",
+  "s": "Your budget is waiting",
+  "x": "Finance/Budgeting",
+  "r": null
+ },
+ {
+  "f": "Stripe <receipts@stripe.com>",
+  "s": "Your receipt from Acme #1234-5678",
+  "x": "Finance/Receipts",
+  "r": null
+ },
+ {
+  "f": "Apple <no_reply@email.apple.com>",
+  "s": "Your receipt from Apple",
+  "x": "Finance/Receipts",
+  "r": null
+ },
+ {
+  "f": "Netflix <info@mailer.netflix.com>",
+  "s": "Your Netflix payment is coming up",
+  "x": "Finance/Subscriptions",
+  "r": null
+ },
+ {
+  "f": "Spotify <no-reply@spotify.com>",
+  "s": "Your Spotify Premium receipt",
+  "x": "Finance/Subscriptions",
+  "r": null
+ },
+ {
+  "f": "Dropbox <no-reply@dropbox.com>",
+  "s": "Your Dropbox Plus subscription will renew soon",
+  "x": "Finance/Subscriptions",
+  "r": null
+ },
+ {
+  "f": "The New York Times <nytimes@e.newyorktimes.com>",
+  "s": "Your subscription renewal",
+  "x": "Finance/Subscriptions",
+  "r": null
+ },
+ {
+  "f": "Hulu <hulu@hulumail.com>",
+  "s": "Your free trial is ending",
+  "x": "Finance/Subscriptions",
+  "r": "expiry"
+ },
+ {
+  "f": "Con Edison <billing@coned.com>",
+  "s": "Your electric bill is ready",
+  "x": "Bills/Utilities",
+  "r": null
+ },
+ {
+  "f": "PG&E <no-reply@pge.com>",
+  "s": "Your energy statement is available",
+  "x": "Bills/Utilities",
+  "r": null
+ },
+ {
+  "f": "Xfinity <noreply@xfinity.com>",
+  "s": "Your internet bill is due on Dec 20",
+  "x": "Bills/Utilities",
+  "r": "bill_due"
+ },
+ {
+  "f": "Landlord <rent@propertyco.com>",
+  "s": "Rent is due on the 1st",
+  "x": "Bills/Rent & Housing",
+  "r": "bill_due"
+ },
+ {
+  "f": "City Water <noreply@cityutilities.org>",
+  "s": "Water service outage in your area",
+  "x": "Bills/Utilities",
+  "r": "service_disruption"
+ },
+ {
+  "f": "Acme Billing <billing@acmecorp.com>",
+  "s": "Invoice #4821 is overdue",
+  "x": "Bills/Bill Due",
+  "r": "bill_due"
+ },
+ {
+  "f": "Amazon.com <shipment-tracking@amazon.com>",
+  "s": "Your package has shipped",
+  "x": "Shopping/Shipping",
+  "r": null
+ },
+ {
+  "f": "Amazon.com <auto-confirm@amazon.com>",
+  "s": "Your Amazon.com order of Anker USB-C cable",
+  "x": "Shopping/Orders",
+  "r": null
+ },
+ {
+  "f": "UPS <pkginfo@ups.com>",
+  "s": "UPS Update: Package Scheduled for Delivery Today",
+  "x": "Shopping/Shipping",
+  "r": null
+ },
+ {
+  "f": "USPS <USPSInformeddelivery@email.informeddelivery.usps.com>",
+  "s": "Your Daily Digest for Fri, Dec 18",
+  "x": "Shopping/Shipping",
+  "r": null
+ },
+ {
+  "f": "FedEx <TrackingUpdates@fedex.com>",
+  "s": "FedEx Shipment 7771234 delivered",
+  "x": "Shopping/Shipping",
+  "r": null
+ },
+ {
+  "f": "Best Buy <BestBuy@emailinfo.bestbuy.com>",
+  "s": "Thanks for your order, we've got it!",
+  "x": "Shopping/Orders",
+  "r": null
+ },
+ {
+  "f": "Target <orders@oe1.target.com>",
+  "s": "Your Target order has been placed",
+  "x": "Shopping/Orders",
+  "r": null
+ },
+ {
+  "f": "Nike <nike@official.nike.com>",
+  "s": "Return received: your refund is on the way",
+  "x": "Shopping/Returns & Refunds",
+  "r": null
+ },
+ {
+  "f": "Zappos <cs@zappos.com>",
+  "s": "Your return label is ready",
+  "x": "Shopping/Returns & Refunds",
+  "r": null
+ },
+ {
+  "f": "Etsy <transaction@etsy.com>",
+  "s": "Your order from CraftShop has shipped",
+  "x": "Shopping/Shipping",
+  "r": null
+ },
+ {
+  "f": "eBay <ebay@ebay.com>",
+  "s": "You won the item: Vintage camera",
+  "x": "Shopping/Marketplaces",
+  "r": null
+ },
+ {
+  "f": "Wayfair <wayfair@email.wayfair.com>",
+  "s": "60% off sofas ends tonight",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Old Navy <oldnavy@email.oldnavy.com>",
+  "s": "Extra 40% off everything",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Sephora <sephora@e.sephora.com>",
+  "s": "Free shipping on all orders this weekend",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Random Shop <hello@somestore.example>",
+  "s": "Flash sale: 30% off storewide",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Costco <costco@email.costco.com>",
+  "s": "Your order has been delivered",
+  "x": "Shopping/Shipping",
+  "r": null
+ },
+ {
+  "f": "Google <no-reply@accounts.google.com>",
+  "s": "Security alert",
+  "x": "Accounts/Security Alerts",
+  "r": "signin_alert"
+ },
+ {
+  "f": "Google <no-reply@accounts.google.com>",
+  "s": "New sign-in to your Google Account",
+  "x": "Accounts/Security Alerts",
+  "r": "signin_alert"
+ },
+ {
+  "f": "GitHub <noreply@github.com>",
+  "s": "[GitHub] A new SSH key was added to your account",
+  "x": "Dev/Code Hosting",
+  "r": null
+ },
+ {
+  "f": "GitHub <noreply@github.com>",
+  "s": "[GitHub] Please verify your device",
+  "x": "Accounts/Verify & Activate",
+  "r": null
+ },
+ {
+  "f": "Microsoft account team <account-security-noreply@accountprotection.microsoft.com>",
+  "s": "Microsoft account security info was added",
+  "x": "Accounts/Security Alerts",
+  "r": null
+ },
+ {
+  "f": "Uber <noreply@uber.com>",
+  "s": "Your verification code is 482913",
+  "x": "Accounts/Verification Codes",
+  "r": null
+ },
+ {
+  "f": "Instagram <security@mail.instagram.com>",
+  "s": "482913 is your Instagram code",
+  "x": "Accounts/Verification Codes",
+  "r": null
+ },
+ {
+  "f": "Bank <alerts@somebank.example>",
+  "s": "Your one-time passcode",
+  "x": "Accounts/Verification Codes",
+  "r": null
+ },
+ {
+  "f": "Apple <noreply@apple.com>",
+  "s": "Your Apple ID was used to sign in to iCloud on a new device",
+  "x": "Accounts/Security Alerts",
+  "r": "signin_alert"
+ },
+ {
+  "f": "Dropbox <no-reply@dropbox.com>",
+  "s": "Reset your Dropbox password",
+  "x": "Accounts/Password Resets",
+  "r": null
+ },
+ {
+  "f": "Slack <feedback@slack.com>",
+  "s": "Confirm your email address on Slack",
+  "x": "Accounts/Verify & Activate",
+  "r": null
+ },
+ {
+  "f": "Notion <team@makenotion.com>",
+  "s": "Welcome to Notion!",
+  "x": "Accounts/Welcome & Onboarding",
+  "r": null
+ },
+ {
+  "f": "Duolingo <hello@duolingo.com>",
+  "s": "Thanks for signing up",
+  "x": "Accounts/Welcome & Onboarding",
+  "r": null
+ },
+ {
+  "f": "Spotify <no-reply@spotify.com>",
+  "s": "Updates to our Terms of Use",
+  "x": "Accounts/Policy Updates",
+  "r": null
+ },
+ {
+  "f": "PayPal <service@paypal.com>",
+  "s": "We're updating our user agreement",
+  "x": "Accounts/Policy Updates",
+  "r": null
+ },
+ {
+  "f": "Acme <no-reply@acme.example>",
+  "s": "Your account will be closed on Jan 15",
+  "x": "Accounts/Account Status",
+  "r": "account_closure"
+ },
+ {
+  "f": "Bank <security@somebank.example>",
+  "s": "Your account has been suspended",
+  "x": "Accounts/Account Status",
+  "r": "account_closure"
+ },
+ {
+  "f": "Service <help@vendor.example>",
+  "s": "Important: your account is locked",
+  "x": "Accounts/Account Status",
+  "r": "account_closure"
+ },
+ {
+  "f": "Adobe <mail@mail.adobe.com>",
+  "s": "Your Adobe account password was changed",
+  "x": "Accounts/Security Alerts",
+  "r": "credential_change"
+ },
+ {
+  "f": "Google Calendar <calendar-notification@google.com>",
+  "s": "Invitation: Team sync @ Mon Dec 21",
+  "x": "Calendar/Invites",
+  "r": null
+ },
+ {
+  "f": "Google Calendar <calendar-notification@google.com>",
+  "s": "Updated invitation: Standup",
+  "x": "Calendar/Invites",
+  "r": null
+ },
+ {
+  "f": "Alice <alice@gmail.com>",
+  "s": "Accepted: Lunch @ Fri 12pm",
+  "x": "Calendar/Invites",
+  "r": null
+ },
+ {
+  "f": "Google Calendar <calendar-notification@google.com>",
+  "s": "Reminder: Dentist @ Tue 3pm",
+  "x": "Calendar/Reminders",
+  "r": null
+ },
+ {
+  "f": "Zoom <no-reply@zoom.us>",
+  "s": "Your meeting recording is ready",
+  "x": "Work/Meetings",
+  "r": null
+ },
+ {
+  "f": "Calendly <notifications@calendly.com>",
+  "s": "New Event: Sam Lee - 30 Minute Meeting",
+  "x": "Calendar/Invites",
+  "r": null
+ },
+ {
+  "f": "DocuSign <dse@docusign.net>",
+  "s": "Please sign: Lease Agreement",
+  "x": "Work/Documents & Signing",
+  "r": null
+ },
+ {
+  "f": "Slack <notification@slack.com>",
+  "s": "New messages in #general",
+  "x": "Work/Collaboration",
+  "r": null
+ },
+ {
+  "f": "Asana <no-reply@asana.com>",
+  "s": "Task assigned to you: Update roadmap",
+  "x": "Work/Collaboration",
+  "r": null
+ },
+ {
+  "f": "Jira <jira@acme.atlassian.net>",
+  "s": "[JIRA] (ACME-12) Fix login bug",
+  "x": "Work/Collaboration",
+  "r": null
+ },
+ {
+  "f": "Gusto <no-reply@gusto.com>",
+  "s": "Your paystub is ready",
+  "x": "Work/Payroll & HR",
+  "r": null
+ },
+ {
+  "f": "Indeed <alert@indeed.com>",
+  "s": "10 new Software Engineer jobs",
+  "x": "Work/Jobs & Recruiting",
+  "r": null
+ },
+ {
+  "f": "LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>",
+  "s": "Python Developer: 12 new jobs",
+  "x": "Work/Jobs & Recruiting",
+  "r": null
+ },
+ {
+  "f": "LinkedIn <messages-noreply@linkedin.com>",
+  "s": "Sam sent you a message",
+  "x": "Social/Professional",
+  "r": null
+ },
+ {
+  "f": "Greenhouse <no-reply@greenhouse.io>",
+  "s": "Thanks for applying to Acme",
+  "x": "Work/Jobs & Recruiting",
+  "r": null
+ },
+ {
+  "f": "Salesforce <no-reply@salesforce.com>",
+  "s": "Your trial ends in 3 days",
+  "x": "Finance/Subscriptions",
+  "r": "expiry"
+ },
+ {
+  "f": "Facebook <notification@facebookmail.com>",
+  "s": "Sam commented on your photo",
+  "x": "Social/Networks",
+  "r": null
+ },
+ {
+  "f": "Reddit <noreply@redditmail.com>",
+  "s": "New post in r/python",
+  "x": "Social/Networks",
+  "r": null
+ },
+ {
+  "f": "X <info@x.com>",
+  "s": "You have new followers",
+  "x": "Social/Networks",
+  "r": null
+ },
+ {
+  "f": "Pinterest <pinbot@explore.pinterest.com>",
+  "s": "Ideas you might love",
+  "x": "Social/Networks",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Discord <noreply@discord.com>",
+  "s": "Sam mentioned you in Game Night",
+  "x": "Social/Networks",
+  "r": null
+ },
+ {
+  "f": "Tinder <noreply@gotinder.com>",
+  "s": "You have a new match",
+  "x": "Social/Dating",
+  "r": null
+ },
+ {
+  "f": "Hinge <hello@hinge.co>",
+  "s": "Someone liked you",
+  "x": "Social/Dating",
+  "r": null
+ },
+ {
+  "f": "Netflix <info@mailer.netflix.com>",
+  "s": "New arrivals this week on Netflix",
+  "x": "Media & Entertainment/Streaming",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Spotify <no-reply@spotify.com>",
+  "s": "Your Discover Weekly is ready",
+  "x": "Media & Entertainment/Streaming",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "YouTube <noreply@youtube.com>",
+  "s": "New video from Veritasium",
+  "x": "Media & Entertainment/Streaming",
+  "r": null
+ },
+ {
+  "f": "Steam <noreply@steampowered.com>",
+  "s": "Steam Winter Sale starts now",
+  "x": "Media & Entertainment/Gaming",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Epic Games <help@epicgames.com>",
+  "s": "Your Epic Games receipt",
+  "x": "Finance/Receipts",
+  "r": null
+ },
+ {
+  "f": "Ticketmaster <customer_support@email.ticketmaster.com>",
+  "s": "Your tickets for Radiohead",
+  "x": "Media & Entertainment/Events & Tickets",
+  "r": null
+ },
+ {
+  "f": "Eventbrite <noreply@eventbrite.com>",
+  "s": "Your order for Tech Meetup is confirmed",
+  "x": "Media & Entertainment/Events & Tickets",
+  "r": null
+ },
+ {
+  "f": "Audible <no-reply@audible.com>",
+  "s": "Your new book credit is ready",
+  "x": "Media & Entertainment/Books & Audio",
+  "r": null
+ },
+ {
+  "f": "Delta Air Lines <DeltaAirLines@e.delta.com>",
+  "s": "Check-in is now open for your flight",
+  "x": "Travel/Flights",
+  "r": null
+ },
+ {
+  "f": "United Airlines <unitedairlines@united.com>",
+  "s": "Your flight itinerary and receipt",
+  "x": "Finance/Receipts",
+  "r": null
+ },
+ {
+  "f": "Southwest <southwest@iluv.southwest.com>",
+  "s": "Flight cancelled: Your trip to Denver has changed",
+  "x": "Travel/Flights",
+  "r": "travel_disruption"
+ },
+ {
+  "f": "Marriott Bonvoy <marriott@email-marriott.com>",
+  "s": "Your reservation confirmation",
+  "x": "Travel/Bookings",
+  "r": null
+ },
+ {
+  "f": "Airbnb <automated@airbnb.com>",
+  "s": "Reservation confirmed - Lisbon",
+  "x": "Travel/Bookings",
+  "r": null
+ },
+ {
+  "f": "Expedia <travel@expediamail.com>",
+  "s": "Booking confirmation for Rome",
+  "x": "Travel/Bookings",
+  "r": null
+ },
+ {
+  "f": "Uber <uber.us@uber.com>",
+  "s": "Your Thursday evening trip with Uber",
+  "x": "Travel/Cars & Rides",
+  "r": null
+ },
+ {
+  "f": "Uber Eats <uber.us@uber.com>",
+  "s": "Your Uber Eats order from Taco Bell",
+  "x": "Food & Dining/Delivery",
+  "r": null
+ },
+ {
+  "f": "Lyft <no-reply@lyftmail.com>",
+  "s": "Your ride with Sam",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Amtrak <no-reply@amtrak.com>",
+  "s": "Your trip reservation",
+  "x": "Travel/Trains & Buses",
+  "r": null
+ },
+ {
+  "f": "Hertz <hertz@email.hertz.com>",
+  "s": "Your rental reservation",
+  "x": "Travel/Cars & Rides",
+  "r": null
+ },
+ {
+  "f": "DoorDash <no-reply@doordash.com>",
+  "s": "Your order is on the way",
+  "x": "Food & Dining/Delivery",
+  "r": null
+ },
+ {
+  "f": "Grubhub <orders@grubhub.com>",
+  "s": "Your Grubhub order confirmation",
+  "x": "Food & Dining/Delivery",
+  "r": null
+ },
+ {
+  "f": "Instacart <no-reply@instacart.com>",
+  "s": "Your Instacart order is being shopped",
+  "x": "Food & Dining/Delivery",
+  "r": null
+ },
+ {
+  "f": "OpenTable <reservations@opentable.com>",
+  "s": "Reservation reminder for tonight",
+  "x": "Food & Dining/Restaurants",
+  "r": null
+ },
+ {
+  "f": "HelloFresh <hello@hellofresh.com>",
+  "s": "Your box ships tomorrow",
+  "x": "Food & Dining/Meal Kits",
+  "r": null
+ },
+ {
+  "f": "Starbucks <starbucks@email.starbucks.com>",
+  "s": "Double Star Days are here",
+  "x": "Food & Dining/Restaurants",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "GitHub <noreply@github.com>",
+  "s": "[acme/repo] Pull request #42: Fix typo",
+  "x": "Dev/Code Hosting",
+  "r": null
+ },
+ {
+  "f": "CircleCI <builds@circleci.com>",
+  "s": "Failed: acme/repo #118",
+  "x": "Dev/CI & Builds",
+  "r": null
+ },
+ {
+  "f": "AWS <no-reply-aws@amazon.com>",
+  "s": "Your AWS bill is available",
+  "x": "Bills/Bill Due",
+  "r": null
+ },
+ {
+  "f": "Amazon Web Services <no-reply@aws.amazon.com>",
+  "s": "AWS Notification - Maintenance",
+  "x": "Dev/Cloud & Hosting",
+  "r": null
+ },
+ {
+  "f": "Vercel <notifications@vercel.com>",
+  "s": "Deployment failed for my-app",
+  "x": "Dev/Cloud & Hosting",
+  "r": null
+ },
+ {
+  "f": "npm <support@npmjs.com>",
+  "s": "New version of left-pad published",
+  "x": "Dev/Packages & Registries",
+  "r": null
+ },
+ {
+  "f": "Namecheap <support@namecheap.com>",
+  "s": "Your domain example.com expires in 30 days",
+  "x": "Dev/Domains & Hosting",
+  "r": "expiry"
+ },
+ {
+  "f": "Cloudflare <noreply@notify.cloudflare.com>",
+  "s": "SSL certificate expiring soon for example.com",
+  "x": "Dev/Cloud & Hosting",
+  "r": "expiry"
+ },
+ {
+  "f": "OpenAI <noreply@tm.openai.com>",
+  "s": "Your OpenAI API usage report",
+  "x": "Software & Services/AI Tools",
+  "r": null
+ },
+ {
+  "f": "1Password <hello@1password.com>",
+  "s": "A new device was authorized",
+  "x": "Accounts/Security Alerts",
+  "r": "signin_alert"
+ },
+ {
+  "f": "Dropbox <no-reply@dropbox.com>",
+  "s": "You're running out of space",
+  "x": "Software & Services/Cloud Storage",
+  "r": null
+ },
+ {
+  "f": "Microsoft <MicrosoftOffice@email.microsoft.com>",
+  "s": "Get more from Microsoft 365",
+  "x": "Software & Services/Product Updates",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Proton <no-reply@proton.me>",
+  "s": "Introducing Proton Pass updates",
+  "x": "Software & Services/Product Updates",
+  "r": null
+ },
+ {
+  "f": "Todoist <hello@todoist.com>",
+  "s": "Your weekly productivity report",
+  "x": "Software & Services/Productivity",
+  "r": null
+ },
+ {
+  "f": "CVS Pharmacy <cvspharmacy@cvs.com>",
+  "s": "Your prescription is ready for pickup",
+  "x": "Health/Pharmacy & Care",
+  "r": null
+ },
+ {
+  "f": "MyChart <mychartnoreply@epic.com>",
+  "s": "You have a new test result",
+  "x": "Health/Appointments & Records",
+  "r": "health_urgent"
+ },
+ {
+  "f": "Dr. Smith <office@smithdental.example>",
+  "s": "Appointment reminder for tomorrow at 9am",
+  "x": "Health/Appointments & Records",
+  "r": "health_urgent"
+ },
+ {
+  "f": "Strava <no-reply@strava.com>",
+  "s": "Sam gave you kudos",
+  "x": "Health/Fitness",
+  "r": null
+ },
+ {
+  "f": "Headspace <hello@headspace.com>",
+  "s": "Your daily meditation",
+  "x": "Health/Wellness",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Aetna <member@aetna.com>",
+  "s": "Your explanation of benefits is available",
+  "x": "Finance/Insurance",
+  "r": null
+ },
+ {
+  "f": "Coursera <no-reply@coursera.org>",
+  "s": "Your course certificate is ready",
+  "x": "Education/Courses & School",
+  "r": null
+ },
+ {
+  "f": "Registrar <registrar@stateuniv.edu>",
+  "s": "Fall registration opens Monday",
+  "x": "Education/Courses & School",
+  "r": null
+ },
+ {
+  "f": "Khan Academy <noreply@khanacademy.org>",
+  "s": "Keep your streak going",
+  "x": "Education/Courses & School",
+  "r": null
+ },
+ {
+  "f": "DMV <noreply@dmv.ca.gov>",
+  "s": "Your vehicle registration renewal",
+  "x": "Government/Official Notices",
+  "r": "expiry"
+ },
+ {
+  "f": "City of Austin <noreply@austintexas.gov>",
+  "s": "Notice of property assessment",
+  "x": "Government/Official Notices",
+  "r": null
+ },
+ {
+  "f": "Social Security <noreply@ssa.gov>",
+  "s": "Your my Social Security statement",
+  "x": "Government/Official Notices",
+  "r": null
+ },
+ {
+  "f": "ActBlue <info@actblue.com>",
+  "s": "Donate before midnight to double your impact",
+  "x": "Causes & Politics/Political",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Red Cross <info@redcross.org>",
+  "s": "Your donation receipt",
+  "x": "Finance/Receipts",
+  "r": null
+ },
+ {
+  "f": "GoFundMe <noreply@gofundme.com>",
+  "s": "New donation to your fundraiser",
+  "x": "Causes & Politics/Donations & Charity",
+  "r": null
+ },
+ {
+  "f": "Zillow <noreply@mail.zillow.com>",
+  "s": "New homes in Austin, TX",
+  "x": "Home & Auto/Real Estate & Home",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Tesla <no-reply@tesla.com>",
+  "s": "Your Tesla app update",
+  "x": "Home & Auto/Vehicles",
+  "r": null
+ },
+ {
+  "f": "Morning Brew <crew@morningbrew.com>",
+  "s": "Your Friday briefing",
+  "x": "Newsletters/News",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Substack <no-reply@substack.com>",
+  "s": "New post from Astral Codex Ten",
+  "x": "Newsletters/Creators & Blogs",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "TLDR <dan@tldrnewsletter.com>",
+  "s": "TLDR 2026-12-18",
+  "x": "Newsletters/News",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Medium Daily Digest <noreply@medium.com>",
+  "s": "Stories for you",
+  "x": "Newsletters/Creators & Blogs",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Tech Weekly <hello@techweekly.example>",
+  "s": "Weekly digest: issue #212",
+  "x": "Newsletters/General",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Acme Co <hello@acme.example>",
+  "s": "We'd love your feedback",
+  "x": "Marketing/Surveys & Feedback",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Qualtrics <noreply@qualtrics.example>",
+  "s": "Take our 2-minute survey",
+  "x": "Marketing/Surveys & Feedback",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Mailer-Daemon <MAILER-DAEMON@mail.example.com>",
+  "s": "Delivery Status Notification (Failure)",
+  "x": "Mail System/Bounces",
+  "r": null
+ },
+ {
+  "f": "Sam Lee <sam@acme.example>",
+  "s": "Automatic reply: Out of office",
+  "x": "Mail System/Auto-replies",
+  "r": null
+ },
+ {
+  "f": "Mom <mom.smith@gmail.com>",
+  "s": "Re: Thanksgiving plans",
+  "x": "Personal/People",
+  "r": null,
+  "reply": 1
+ },
+ {
+  "f": "Friend <friend@yahoo.com>",
+  "s": "Hey, are you free Saturday?",
+  "x": "Personal/People",
+  "r": null
+ },
+ {
+  "f": "Bob <bob@outlook.com>",
+  "s": "photos from the trip",
+  "x": "Personal/People",
+  "r": null
+ },
+ {
+  "f": "Prize Dept <claims@lucky-winners.example>",
+  "s": "Congratulations! You've won a $1000 gift card",
+  "x": "Junk/Suspected Spam",
+  "r": null
+ },
+ {
+  "f": "Dr Okafor <barrister@legalfirm.example>",
+  "s": "Unclaimed funds and inheritance - urgent business proposal",
+  "x": "Junk/Suspected Spam",
+  "r": null
+ },
+ {
+  "f": "Unknown <x@random.example>",
+  "s": "Quarterly widget update",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Mystery Co <hello@mystery.example>",
+  "s": "News from our team",
+  "x": "Marketing/Bulk Mail",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Gap <gap@email.gap.com>",
+  "s": "Last chance: 50% off ends tonight",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Lowes <lowes@email.lowes.com>",
+  "s": "Limited time offer: save up to 40%",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Peloton <hello@onepeloton.com>",
+  "s": "Your account is ready - start your free trial",
+  "x": "Accounts/Welcome & Onboarding",
+  "r": null
+ },
+ {
+  "f": "Newsletter <news@startup.example>",
+  "s": "How to protect your account from hackers (tips)",
+  "x": "Newsletters/General",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Webinar <events@vendor.example>",
+  "s": "Webinar: preventing fraud and identity theft",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Sale <deals@shop.example>",
+  "s": "Urgent: our biggest sale ends tonight",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Blog <hello@blog.example>",
+  "s": "Why we deleted our account system",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Bank <marketing@somebank.example>",
+  "s": "Open a savings account and earn 4.5% APY",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Kroger <kroger@email.kroger.com>",
+  "s": "Your weekly digital coupons",
+  "x": "Food & Dining/Delivery",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Xfinity <noreply@xfinity.com>",
+  "s": "Your payment failed - update your payment method",
+  "x": "Bills/Bill Due",
+  "r": "payment_failed"
+ },
+ {
+  "f": "Netflix <info@mailer.netflix.com>",
+  "s": "Your payment was declined",
+  "x": "Finance/Subscriptions",
+  "r": "payment_failed"
+ },
+ {
+  "f": "Chase <no-reply@alertsp.chase.com>",
+  "s": "Suspicious transaction on your card",
+  "x": "Finance/Banking",
+  "r": "fraud_alert"
+ },
+ {
+  "f": "Bank <fraud@somebank.example>",
+  "s": "Fraud alert: unauthorized charge of $482.10",
+  "x": null,
+  "r": "fraud_alert"
+ },
+ {
+  "f": "HaveIBeenPwned <noreply@haveibeenpwned.com>",
+  "s": "Notice of data breach: your email was exposed",
+  "x": "Software & Services/Security & Privacy",
+  "r": "data_breach"
+ },
+ {
+  "f": "Vendor <security@vendor.example>",
+  "s": "Notice of a security incident affecting your data",
+  "x": null,
+  "r": "data_breach"
+ },
+ {
+  "f": "Collections <notice@recoveryagency.example>",
+  "s": "Final notice from a debt collector",
+  "x": "Bills/Bill Due",
+  "r": "collections"
+ },
+ {
+  "f": "County Court <noreply@county.gov>",
+  "s": "Jury duty summons for January",
+  "x": "Government/Official Notices",
+  "r": "legal_notice"
+ },
+ {
+  "f": "IRS <noreply@irs.gov>",
+  "s": "Notice CP14: you have a balance due",
+  "x": "Finance/Taxes",
+  "r": "bill_due"
+ },
+ {
+  "f": "City Parking <tickets@citypark.example>",
+  "s": "Parking violation notice - pay by Dec 30",
+  "x": null,
+  "r": "legal_notice"
+ },
+ {
+  "f": "Landlord <office@propco.example>",
+  "s": "Notice to vacate - lease ending",
+  "x": "Bills/Rent & Housing",
+  "r": "collections"
+ },
+ {
+  "f": "State Farm <no-reply@statefarm.com>",
+  "s": "Your policy will lapse on Jan 2 - payment required",
+  "x": "Finance/Insurance",
+  "r": "expiry"
+ },
+ {
+  "f": "Visa Center <info@travel.example>",
+  "s": "Your passport expires in 60 days",
+  "x": null,
+  "r": "expiry"
+ },
+ {
+  "f": "Uber <noreply@uber.com>",
+  "s": "Delivery failed - action needed",
+  "x": "Travel/Cars & Rides",
+  "r": "delivery_issue"
+ },
+ {
+  "f": "DHL <noreply@dhl.com>",
+  "s": "Customs fee required for your shipment",
+  "x": "Shopping/Shipping",
+  "r": "delivery_issue"
+ },
+ {
+  "f": "United <unitedairlines@united.com>",
+  "s": "Important travel update: your flight has been delayed",
+  "x": "Travel/Flights",
+  "r": "travel_disruption"
+ },
+ {
+  "f": "Equifax <noreply@equifax.com>",
+  "s": "Credit report alert: new account opened",
+  "x": "Finance/Credit & Reporting",
+  "r": "identity_verification"
+ },
+ {
+  "f": "Bank <verify@somebank.example>",
+  "s": "Verify your identity to keep your account active",
+  "x": "Accounts/Verify & Activate",
+  "r": "identity_verification"
+ },
+ {
+  "f": "Accounts <no-reply@example-service.example>",
+  "s": "Action required: confirm your billing details",
+  "x": "Finance/Subscriptions",
+  "r": "action_required"
+ },
+ {
+  "f": "Ford <recall@ford.com>",
+  "s": "Safety recall notice for your vehicle",
+  "x": "Home & Auto/Vehicles",
+  "r": "safety_recall"
+ },
+ {
+  "f": "PayPal Security <service@paypa1-secure.example>",
+  "s": "Your PayPal account has been limited",
+  "x": "Accounts/Account Status",
+  "r": "account_closure"
+ },
+ {
+  "f": "Amazon Support <help@weird-domain.example>",
+  "s": "Your Amazon account will be suspended",
+  "x": "Accounts/Account Status",
+  "r": "account_closure"
+ },
+ {
+  "f": "PayPal <service@paypal.com>",
+  "s": "Your account was accessed from a new device",
+  "x": "Accounts/Security Alerts",
+  "r": "signin_alert"
+ },
+ {
+  "f": "Dropbox <no-reply@dropbox.com>",
+  "s": "Your Dropbox password was changed",
+  "x": "Accounts/Security Alerts",
+  "r": "credential_change"
+ },
+ {
+  "f": "Google <no-reply@accounts.google.com>",
+  "s": "2-Step Verification turned off",
+  "x": "Accounts/Security Alerts",
+  "r": "credential_change"
+ },
+ {
+  "f": "Acme Utilities <noreply@acmepower.example>",
+  "s": "Disconnection notice: pay by Friday to avoid shut-off",
+  "x": null,
+  "r": "bill_due"
+ },
+ {
+  "f": "Spectrum <noreply@spectrum.example>",
+  "s": "Your bill is past due",
+  "x": "Bills/Bill Due",
+  "r": "bill_due"
+ },
+ {
+  "f": "Bank <alerts@somebank.example>",
+  "s": "Overdraft notice: your account is overdrawn",
+  "x": "Finance/Banking",
+  "r": "low_balance"
+ },
+ {
+  "f": "Gmail Team <mail-noreply@google.com>",
+  "s": "Your Gmail storage is almost full",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Store <deals@store.example>",
+  "s": "Your cart is expiring soon - 20% off inside",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Brand <hello@brand.example>",
+  "s": "Last chance to save before your offer expires",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Retailer <email@retail.example>",
+  "s": "Your rewards points are expiring - shop now",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Magazine <news@mag.example>",
+  "s": "Your subscription: 5 reasons to renew early and save",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Bank <news@somebank.example>",
+  "s": "How to spot a fraudulent text message",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Security Blog <news@secblog.example>",
+  "s": "This week in data breach news",
+  "x": "Newsletters/General",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Friend <pal@gmail.com>",
+  "s": "my account got hacked lol",
+  "x": "Personal/People",
+  "r": null
+ },
+ {
+  "f": "Coworker <jo@acme.example>",
+  "s": "Re: invoice for the offsite",
+  "x": "Finance/Receipts",
+  "r": null,
+  "reply": 1
+ },
+ {
+  "f": "Team <team@acme.example>",
+  "s": "Lunch on Friday?",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Docs <noreply@docs.example>",
+  "s": "Your document was shared with you",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Airline <promo@airline.example>",
+  "s": "Flight deals to Europe from $299",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Hotel <deals@hotel.example>",
+  "s": "Book now: weekend getaway sale",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Charity <hello@charity.example>",
+  "s": "Your support makes a difference - donate today",
+  "x": "Causes & Politics/Donations & Charity",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "School <office@school.example>",
+  "s": "Reminder: picture day is tomorrow",
+  "x": "Calendar/Reminders",
+  "r": null
+ },
+ {
+  "f": "Utility <news@utility.example>",
+  "s": "Tips to lower your energy usage this winter",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Podcast <hello@pod.example>",
+  "s": "New episode: the end of the world as we know it",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Game <news@game.example>",
+  "s": "Season ends soon - claim your free rewards",
+  "x": "Shopping/Promotions",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Dev <hello@dev.example>",
+  "s": "We deleted 3 legacy endpoints in v2",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Alerts <alerts@status.example>",
+  "s": "Resolved: scheduled maintenance completed",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Crypto Daily <hello@cryptodaily.example>",
+  "s": "Bitcoin hits new high: is it too late to buy?",
+  "x": "Newsletters/General",
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Real Bank <alerts@realbank.example>",
+  "s": "Your monthly statement is ready",
+  "x": "Finance/Banking",
+  "r": null
+ },
+ {
+  "f": "HR <hr@acme.example>",
+  "s": "Open enrollment ends Friday",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Landlord <office@propco.example>",
+  "s": "Pool closed for the winter",
+  "x": null,
+  "r": null
+ },
+ {
+  "f": "Gym <hello@gym.example>",
+  "s": "Your free trial class is waiting",
+  "x": null,
+  "r": null,
+  "u": 1
+ },
+ {
+  "f": "Shop <orders@shop.example>",
+  "s": "Your order is delayed - sorry!",
+  "x": "Shopping/Orders",
+  "r": null
+ },
+ {
+  "f": "PayPal <service@paypal.com>",
+  "s": "You have a new message from PayPal",
+  "x": "Finance/Payments",
+  "r": null
+ },
+ {
+  "f": "PayPal <service@paypal.com>",
+  "s": "Your account statement for December",
+  "x": "Finance/Payments",
+  "r": null
+ },
+ {
+  "f": "Amazon <no-reply@amazon.com>",
+  "s": "Your account: how to manage your Prime membership",
+  "x": "Shopping/Orders",
+  "r": null
+ },
+ {
+  "f": "Google Play <googleplay-noreply@google.com>",
+  "s": "Your Google Play Order Receipt",
+  "x": "Finance/Receipts",
+  "r": null
+ },
+ {
+  "f": "Microsoft <no-reply@microsoft.com>",
+  "s": "Your Microsoft 365 subscription has been renewed",
+  "x": "Finance/Subscriptions",
+  "r": null
+ },
+ {
+  "f": "Chase <no-reply@chase.com>",
+  "s": "Your Chase credit card payment is due",
+  "x": "Finance/Banking",
+  "r": "bill_due"
+ },
+ {
+  "f": "Dropbox Security <no-reply@dropbox.com>",
+  "s": "Important notice about your account",
+  "x": "Software & Services/Cloud Storage",
+  "r": "data_breach",
+  "b": "We recently discovered unauthorized access to our systems. Your email addresses, names and hashed passwords may have been exposed. Please reset your password and turn on two-factor authentication. Be cautious of phishing emails."
+ },
+ {
+  "f": "Acme Health <privacy@acmehealth.example>",
+  "s": "Notice of data breach affecting patients",
+  "x": null,
+  "r": "data_breach",
+  "b": "A data breach exposed your name, date of birth, home address and medical records. We are offering free credit monitoring."
+ },
+ {
+  "f": "Security Blog <news@secblog.example>",
+  "s": "Why breach notifications matter",
+  "x": "Marketing/Bulk Mail",
+  "r": null,
+  "u": 1,
+  "b": "In this issue: how companies write breach notifications, and a roundup of this month's incident reports."
+ }
+]

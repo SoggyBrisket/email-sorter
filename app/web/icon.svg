@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a78e6"/><stop offset="1" stop-color="#1d4cb3"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <!-- sorted category tabs peeking out to the right -->
+  <rect x="128" y="68" width="92" height="30" rx="10" fill="#34c27a"/>
+  <rect x="128" y="106" width="92" height="30" rx="10" fill="#f5b52e"/>
+  <rect x="128" y="144" width="92" height="30" rx="10" fill="#ef5d6c"/>
+  <!-- the envelope -->
+  <rect x="36" y="84" width="150" height="112" rx="14" fill="#ffffff"/>
+  <path d="M47 99 L111 147 L175 99" fill="none" stroke="#2457c5" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

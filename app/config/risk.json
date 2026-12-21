@@ -1,0 +1,773 @@
+{
+  "_help": [
+    "Urgent-email checks. They run on every email regardless of category. level: critical, high or medium.",
+    "Same match language as the rule files. 'brands' flags a sender whose display name says a brand but whose domain is not one of that brand's."
+  ],
+  "types": {
+    "account_closure": "Account closure or suspension",
+    "fraud_alert": "Fraud or compromise",
+    "signin_alert": "Sign-in alert",
+    "credential_change": "Password or 2-step change",
+    "bill_due": "Bill due",
+    "payment_failed": "Payment failed",
+    "low_balance": "Low balance",
+    "collections": "Collections or default",
+    "legal_notice": "Legal or government notice",
+    "tax_notice": "Tax",
+    "data_breach": "Data breach",
+    "identity_verification": "Identity verification",
+    "expiry": "Expiring",
+    "delivery_issue": "Delivery problem",
+    "travel_disruption": "Travel disruption",
+    "service_disruption": "Service interruption",
+    "safety_recall": "Recall",
+    "health_urgent": "Health",
+    "action_required": "Action required",
+    "lookalike_sender": "Look-alike sender",
+    "spoof_suspect": "Possible phishing"
+  },
+  "brand_level": "medium",
+  "rules": [
+    {
+      "id": "risk-closure",
+      "type": "account_closure",
+      "level": "critical",
+      "label": "Account closure, suspension or lock",
+      "match": {
+        "subject_regex": [
+          "\\b(account|membership|subscription|access|profile)\\b.{0,45}\\b(clos(ed|ing|ure)|terminat(ed|ing|ion)|suspend(ed|ing)|suspension|deactivat(ed|ing|ion)|delet(ed|ing|ion)|disabled|locked|restricted|on hold)\\b",
+          "\\b(clos(ing|ure)|terminat(ing|ion)|suspen(d|ding|sion)|deactivat(ing|ion)|delet(ing|ion)|lock(ing|ed)) (of )?(your|the|this) (\\w+ )?(account|membership|access)\\b",
+          "\\b(inactive|dormant) account\\b",
+          "\\b(account|access) (has been |is |was |will be )?(temporarily |permanently )?limited\\b",
+          "\\baccount (will be|is being|has been|was) (permanently )?(closed|deleted|terminated|suspended|deactivated|locked)"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bunlocked\\b",
+          "\\bhow to\\b",
+          "\\bsale\\b",
+          "\\b\\d+% off\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-closure-body",
+      "type": "account_closure",
+      "level": "high",
+      "label": "Account may be closed or suspended (from message text)",
+      "match": {
+        "any_contains": [
+          "account"
+        ],
+        "body_regex": [
+          "\\b(your )?(\\w+ )?account (will|may|has|have|is|was|could|might)( soon)?( be| been| being)? (permanently )?(clos|terminat|suspend|deactivat|delet|disabl|lock)\\w*",
+          "\\b(we|have) (clos|terminat|suspend|deactivat|disabl|restrict)\\w* your (\\w+ )?account",
+          "\\bfailure to (respond|verify|update|confirm).{0,40}(clos|suspen|terminat|deactivat|delet|lock)"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bunlocked\\b",
+          "\\bnewsletter\\b",
+          "\\b\\d+% off\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-compromised",
+      "type": "fraud_alert",
+      "level": "critical",
+      "label": "Account or card possibly compromised",
+      "match": {
+        "any_regex": [
+          "\\b(account|password|email|card|identity|data|information) (was |has been |may have been |have been |is |were )?(compromised|hacked|breached|stolen|exposed|leaked)\\b",
+          "\\b(unauthorized|fraudulent|fraud)\\b",
+          "\\bidentity theft\\b",
+          "\\bsuspicious (transaction|charge|purchase|login|sign-?in|activity)\\b",
+          "\\bsomeone (else )?(is |may be |might be )?(using|accessed|logged into|tried to (sign|log) ?in)\\b",
+          "\\b(fraud|security) (alert|notice|warning|department)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bhow to\\b",
+          "\\btips\\b",
+          "\\bprotect yourself\\b",
+          "\\b\\d+% off\\b",
+          "\\bnewsletter\\b",
+          "\\bwebinar\\b",
+          "\\bprevent(ing)?\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-signin-unusual",
+      "type": "signin_alert",
+      "level": "high",
+      "label": "Unusual or unrecognized sign-in",
+      "match": {
+        "subject_regex": [
+          "\\b(unusual|unrecognized|suspicious|unfamiliar|unexpected|new) (sign|log)[- ]?in\\b",
+          "\\bnew (device|browser|location) (sign|log)",
+          "\\b(sign|log)[- ]?in (attempt|alert|from|detected|blocked|notification)\\b",
+          "\\bwas this you\\b",
+          "\\bunrecognized (device|activity)\\b",
+          "\\bnew (sign|log)[- ]?in\\b",
+          "\\bsecurity alert\\b",
+          "\\bsomeone (tried|attempted)\\b",
+          "\\bwas just used to (sign|log) ?in\\b",
+          "\\bnew device\\b",
+          "\\bverify (it'?s|that it'?s) you\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-credential",
+      "type": "credential_change",
+      "level": "high",
+      "label": "Password, recovery or 2-step setting changed",
+      "match": {
+        "subject_regex": [
+          "\\b(password|passcode|pin)\\b.{0,20}\\b(was |has been |have been )?(changed|updated|reset)\\b",
+          "\\brecovery (email|phone|info|address|options)\\b.{0,25}(changed|updated|added|removed)",
+          "(2[- ]?step|two[- ]?(factor|step)|multi[- ]?factor|mfa|2fa|passkey|authenticator)\\b.{0,40}\\b(disabled|turned off|removed|changed|reset)\\b",
+          "\\b(email|phone) (address |number )?(was |has been )?(changed|updated|added|removed)\\b.{0,20}(account)?",
+          "\\bapp password\\b",
+          "\\bpersonal access token\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bhow to\\b",
+          "\\bnewsletter\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-bill-due",
+      "type": "bill_due",
+      "level": "high",
+      "label": "Bill or payment due or overdue",
+      "match": {
+        "subject_regex": [
+          "\\b(bill|statement|invoice|payment|balance|rent|premium|tuition|taxes?)\\b.{0,25}\\b(is |are )?(due|overdue|past due|late|outstanding|unpaid|delinquent)\\b",
+          "\\b(past due|overdue|delinquent)\\b",
+          "\\bpayment (reminder|is due|due|required)\\b",
+          "\\bamount due\\b",
+          "\\bpay (now|your bill|by)\\b",
+          "\\bfinal (notice|reminder|warning|demand)\\b",
+          "\\bdue (today|tomorrow|soon|in \\d+ days|on \\w+ \\d+)\\b",
+          "\\bnotice of (late|overdue|delinquen|default|non-?payment)\\b",
+          "\\bbalance due\\b",
+          "\\bupcoming (payment|bill)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\b\\d+% off\\b",
+          "\\bsale\\b",
+          "\\bnewsletter\\b",
+          "\\bunsubscribe\\b",
+          "\\bcoupon\\b",
+          "\\bwebinar\\b",
+          "\\bnews\\b",
+          "\\bthis week\\b",
+          "\\bdigest\\b",
+          "\\broundup\\b",
+          "\\bpodcast\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-payment-failed",
+      "type": "payment_failed",
+      "level": "high",
+      "label": "Payment failed or declined",
+      "match": {
+        "subject_regex": [
+          "\\bpayment (failed|declined|unsuccessful|was declined|could not|couldn'?t|problem|issue|error|rejected|returned|bounced)\\b",
+          "\\b(card|payment method) (was )?(declined|expired|expiring|failed|rejected)\\b",
+          "\\bunable to (process|charge|collect)\\b",
+          "\\bauto-?pay (failed|unsuccessful|problem|issue)\\b",
+          "\\bupdate (your )?(payment|billing|card)\\b",
+          "\\b(billing|payment) (problem|issue|error)\\b",
+          "\\bfailed (payment|charge|transaction|transfer|deposit)\\b",
+          "\\b(insufficient|nsf) funds?\\b",
+          "\\bpast.due\\b.{0,20}\\bservice\\b",
+          "\\bservice (will be )?(suspended|interrupted|disconnected|cancel+ed) (for|due to) (non-?)?payment"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bhow to\\b",
+          "\\bnewsletter\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-low-balance",
+      "type": "low_balance",
+      "level": "high",
+      "label": "Low balance or overdraft",
+      "match": {
+        "subject_regex": [
+          "\\b(low|negative) balance\\b",
+          "\\boverdraft\\b",
+          "\\boverdrawn\\b",
+          "\\bbalance (is )?(below|under|low)\\b",
+          "\\binsufficient funds\\b",
+          "\\baccount (is )?overdrawn\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-collections",
+      "type": "collections",
+      "level": "critical",
+      "label": "Collections, default or final demand",
+      "match": {
+        "any_regex": [
+          "\\bcollection (agency|agent|notice|account)\\b",
+          "\\bdebt collect",
+          "\\bin default\\b",
+          "\\bfinal demand\\b",
+          "\\bwage garnish",
+          "\\blegal action\\b",
+          "\\bsent to collections\\b",
+          "\\bcharged[- ]off\\b",
+          "\\brepossess",
+          "\\bforeclos",
+          "\\beviction\\b",
+          "\\bnotice to (quit|vacate|pay)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bnewsletter\\b",
+          "\\bhow to\\b",
+          "\\bwebinar\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-legal",
+      "type": "legal_notice",
+      "level": "critical",
+      "label": "Legal, court or government notice",
+      "match": {
+        "subject_regex": [
+          "\\b(subpoena|summons|court (date|notice|order|appearance|hearing)|jury (duty|summons)|lawsuit|legal notice|cease and desist|notice of (hearing|claim|violation|intent|assessment|audit|proposed))\\b",
+          "\\b(irs|ssa|dmv|uscis|hmrc|ato|cra)\\b.{0,30}\\b(notice|letter|audit|action required|important|deadline|response)\\b",
+          "\\b(notice|letter) from (the )?(irs|ssa|dmv|uscis|court|county|state|city)\\b",
+          "\\btraffic (ticket|citation|violation)\\b",
+          "\\bparking (ticket|citation|violation)\\b",
+          "\\bred light camera\\b",
+          "\\btoll (violation|notice|invoice)\\b",
+          "\\baudit\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bnewsletter\\b",
+          "\\bhow to\\b",
+          "\\bwebinar\\b",
+          "\\bsale\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-tax",
+      "type": "tax_notice",
+      "level": "high",
+      "label": "Tax deadline or notice",
+      "match": {
+        "subject_regex": [
+          "\\btax (deadline|due|notice|bill|payment|penalty|lien|levy)\\b",
+          "\\b(estimated|quarterly) tax\\b",
+          "\\bproperty tax (bill|due|notice|statement)\\b",
+          "\\b(file|filing) (your )?(taxes|return)\\b.{0,20}(deadline|by|before|extension)",
+          "\\bextension\\b.{0,20}\\btax\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\b\\d+% off\\b",
+          "\\bsale\\b",
+          "\\bnewsletter\\b",
+          "\\bunsubscribe\\b",
+          "\\bcoupon\\b",
+          "\\bwebinar\\b",
+          "\\bnews\\b",
+          "\\bthis week\\b",
+          "\\bdigest\\b",
+          "\\broundup\\b",
+          "\\bpodcast\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-breach",
+      "type": "data_breach",
+      "level": "critical",
+      "label": "Data breach or security incident",
+      "match": {
+        "subject_regex": [
+          "\\b(data|security) (breach|incident|event|compromise)\\b",
+          "\\bnotice of (a )?(data )?(breach|security incident)\\b",
+          "\\bunauthorized (access|activity|use)\\b",
+          "\\bsecurity incident\\b",
+          "\\bpersonal information (may have been|was|has been) (exposed|accessed|stolen|compromised)\\b",
+          "\\bwe (recently )?(discovered|detected|identified|learned of) (a|an|unauthorized)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\b\\d+% off\\b",
+          "\\bsale\\b",
+          "\\bnewsletter\\b",
+          "\\bunsubscribe\\b",
+          "\\bcoupon\\b",
+          "\\bwebinar\\b",
+          "\\bnews\\b",
+          "\\bthis week\\b",
+          "\\bdigest\\b",
+          "\\broundup\\b",
+          "\\bpodcast\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-breach-body",
+      "type": "data_breach",
+      "level": "high",
+      "label": "Data breach notice (from message text)",
+      "match": {
+        "any_contains": [
+          "breach",
+          "unauthorized",
+          "unauthorised",
+          "compromis",
+          "security incident"
+        ],
+        "body_regex": [
+          "\\b(data|security) (breach|incident)\\b.{0,160}\\b(your|customer|user|personal|account)\\b",
+          "\\b(your|customer|user|personal|account)\\b.{0,100}\\b(information|data|details|password|email)\\b.{0,60}\\b(was|were|has been|have been|may have been|might have been) (accessed|exposed|stolen|acquired|compromised|leaked|obtained)\\b",
+          "\\bunauthori[sz]ed (party|person|third party|actor|individual|access to)\\b.{0,120}\\b(your|our (systems|network|database))"
+        ],
+        "has_unsubscribe": false
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\b\\d+% off\\b",
+          "\\bsale\\b",
+          "\\bnewsletter\\b",
+          "\\bunsubscribe\\b",
+          "\\bcoupon\\b",
+          "\\bwebinar\\b",
+          "\\bnews\\b",
+          "\\bthis week\\b",
+          "\\bdigest\\b",
+          "\\broundup\\b",
+          "\\bpodcast\\b",
+          "\\bhow to\\b",
+          "\\bprevent(ing)?\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-identity",
+      "type": "identity_verification",
+      "level": "high",
+      "label": "Identity or account verification required",
+      "match": {
+        "subject_regex": [
+          "\\bverify your (identity|account|information|details)\\b",
+          "\\bidentity (verification|check|confirmation)\\b",
+          "\\bconfirm your (identity|account details)\\b",
+          "\\bsuspicious activity\\b",
+          "\\bnew account (opened|was opened|has been opened)\\b",
+          "\\bcredit (report|inquiry) alert\\b",
+          "\\bhard inquiry\\b",
+          "\\bkyc\\b",
+          "\\bproof of (identity|address)\\b",
+          "\\baccount review\\b",
+          "\\bwe (need|require) (more |additional )?(information|documents|verification)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bnewsletter\\b",
+          "\\bhow to\\b",
+          "\\b\\d+% off\\b",
+          "\\bwelcome\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-expiry",
+      "type": "expiry",
+      "level": "high",
+      "label": "Domain, certificate, card, policy or license expiring",
+      "match": {
+        "subject_regex": [
+          "\\b(domain|certificate|ssl|tls|cert|license|licence|passport|registration|policy|coverage|card|insurance|visa|permit|contract|lease|api key|token)\\b.{0,30}\\b(expir(es|ed|ing|ation|y)|lapse[sd]?|renew(al)? (required|needed|due|notice|reminder)|about to)\\b",
+          "\\b(registration|license|licence|passport|policy|insurance|permit|visa|domain)\\b.{0,15}\\brenewals?\\b",
+          "\\bexpir(es|ed|ing|ation) (soon|today|tomorrow|in \\d+|on)\\b",
+          "\\b(action required|urgent)\\b.{0,30}\\bexpir",
+          "\\bexpiring (soon|domain|certificate|card)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\b\\d+% off\\b",
+          "\\bsale\\b",
+          "\\bnewsletter\\b",
+          "\\bunsubscribe\\b",
+          "\\bcoupon\\b",
+          "\\bwebinar\\b",
+          "\\bnews\\b",
+          "\\bthis week\\b",
+          "\\bdigest\\b",
+          "\\broundup\\b",
+          "\\bpodcast\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-expiry-soft",
+      "type": "expiry",
+      "level": "medium",
+      "label": "Membership, trial or subscription ending",
+      "match": {
+        "subject_regex": [
+          "\\b(membership|subscription|trial|plan|service|password|warranty|prescription)\\b.{0,30}\\b(expir(es|ed|ing|ation)|lapse[sd]?|ends|ending|about to)\\b",
+          "\\b(renew|renewal) (now|today|required|needed|notice|reminder|by)\\b",
+          "\\bdon'?t let your\\b.{0,30}\\b(expire|lapse)\\b",
+          "\\btrial (ends|ending|expires|expiring)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\b\\d+% off\\b",
+          "\\bsale\\b",
+          "\\bnewsletter\\b",
+          "\\bunsubscribe\\b",
+          "\\bcoupon\\b",
+          "\\bwebinar\\b",
+          "\\bnews\\b",
+          "\\bthis week\\b",
+          "\\bdigest\\b",
+          "\\broundup\\b",
+          "\\bpodcast\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-delivery",
+      "type": "delivery_issue",
+      "level": "medium",
+      "label": "Delivery problem or action needed",
+      "match": {
+        "subject_regex": [
+          "\\bdelivery (failed|exception|attempt (failed|unsuccessful)|problem|issue|delayed)\\b",
+          "\\bpackage (is |was )?(held|delayed|lost|stolen|returned|undeliverable|damaged|missing)\\b",
+          "\\b(missed|failed) delivery\\b",
+          "\\baction required\\b.{0,30}\\b(delivery|package|shipment|customs)\\b",
+          "\\bcustoms (fee|duty|clearance|hold|payment)\\b",
+          "\\bshipment (delayed|exception|on hold|held|returned|lost)\\b",
+          "\\bunable to deliver\\b",
+          "\\baddress (issue|problem|correction)\\b",
+          "\\bdelivery (reschedule|rescheduled|required|confirmation needed)\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-travel",
+      "type": "travel_disruption",
+      "level": "high",
+      "label": "Travel change, delay or cancellation",
+      "match": {
+        "subject_regex": [
+          "\\bflight\\b.{0,30}\\b(cancel+ed|delayed|rebooked|changed|schedule change|disruption|diverted)\\b",
+          "\\b(cancel+ed|delayed) flight\\b",
+          "\\bgate change\\b",
+          "\\b(schedule|itinerary|reservation|booking) (change|update|cancel+ed|cancel+ation)\\b",
+          "\\bimportant (travel|flight) (update|information|notice|alert|change)\\b",
+          "\\b(hotel|reservation|booking|stay) (cancel+ed|cancel+ation)\\b",
+          "\\btravel (alert|advisory|warning|disruption)\\b",
+          "\\byour (trip|flight|booking|reservation) (has been|was|is) (cancel+ed|changed|delayed)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bsale\\b",
+          "\\bdeals?\\b",
+          "\\bnewsletter\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-service",
+      "type": "service_disruption",
+      "level": "medium",
+      "label": "Service outage or interruption affecting you",
+      "match": {
+        "subject_regex": [
+          "\\b(service|power|water|gas|internet) (outage|disruption|interruption|shut-?off|disconnection|termination)\\b",
+          "\\bdisconnect(ion)? notice\\b",
+          "\\bshut-?off notice\\b",
+          "\\bscheduled (outage|maintenance)\\b.{0,30}\\b(your|account)\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-recall",
+      "type": "safety_recall",
+      "level": "high",
+      "label": "Safety recall or health alert",
+      "match": {
+        "subject_regex": [
+          "\\b(safety )?recall\\b.{0,30}\\b(notice|alert|your|vehicle|product)\\b",
+          "\\bproduct recall\\b",
+          "\\brecall (notice|alert)\\b",
+          "\\bhealth (alert|advisory)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bnewsletter\\b",
+          "\\bsale\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-health-denied",
+      "type": "health_urgent",
+      "level": "high",
+      "label": "Medical claim, prescription or bill problem",
+      "match": {
+        "subject_regex": [
+          "\\bprescription\\b.{0,30}\\b(expir|denied|problem|transfer)",
+          "\\b(claim|prior authorization|coverage) (denied|rejected|declined)\\b",
+          "\\bbalance due\\b.{0,20}\\b(medical|patient|hospital|clinic)\\b",
+          "\\b(medical|hospital|patient) bill\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bnewsletter\\b",
+          "\\bsale\\b",
+          "\\b\\d+% off\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-health-results",
+      "type": "health_urgent",
+      "level": "medium",
+      "label": "Medical results or appointment",
+      "match": {
+        "subject_regex": [
+          "\\b(test|lab) results?\\b",
+          "\\bappointment\\b.{0,25}\\b(cancel+ed|rescheduled|reminder|tomorrow|today|confirm)\\b",
+          "\\bnew (message|result|document)s? (from|in) (your )?(doctor|provider|care team|patient portal|mychart)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\bnewsletter\\b",
+          "\\bsale\\b",
+          "\\b\\d+% off\\b",
+          "\\bbook (your|an)\\b"
+        ]
+      }
+    },
+    {
+      "id": "risk-action",
+      "type": "action_required",
+      "level": "medium",
+      "label": "Action or response required",
+      "match": {
+        "subject_regex": [
+          "\\baction required\\b",
+          "\\bresponse required\\b",
+          "\\burgent\\b",
+          "\\bimmediate (action|attention|response)\\b",
+          "\\btime[- ]sensitive\\b",
+          "\\bfinal (notice|warning|reminder|call)\\b",
+          "\\bimportant (notice|information|update|reminder)\\b",
+          "\\b(attention|alert)\\s*:",
+          "\\bplease (respond|reply|confirm|review) (by|within|today|asap|immediately)\\b",
+          "\\bwithin \\d+ (hours|days)\\b.{0,20}\\b(respond|reply|confirm|verify|pay|update)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\b\\d+% off\\b",
+          "\\bsale\\b",
+          "\\bdeals?\\b",
+          "\\bnewsletter\\b",
+          "\\blast chance\\b",
+          "\\bwebinar\\b",
+          "\\bfree\\b",
+          "\\bsave\\b",
+          "\\bexclusive\\b",
+          "\\bpromo\\b",
+          "\\blimited time\\b",
+          "\\bends (tonight|today|soon)\\b",
+          "\\b(proposal|inheritance|unclaimed|beneficiary|lottery|winner|prize|gift card)\\b"
+        ]
+      }
+    }
+  ],
+  "brands": {
+    "PayPal": [
+      "paypal.com",
+      "paypal.me"
+    ],
+    "Amazon": [
+      "amazon.com",
+      "amazon.co.uk",
+      "amazon.de",
+      "amazon.ca",
+      "amazon.in",
+      "amazon.co.jp",
+      "amazon.fr",
+      "amazon.it",
+      "amazon.es",
+      "amazon.com.au",
+      "amazonses.com",
+      "amazon.com.mx"
+    ],
+    "Apple": [
+      "apple.com",
+      "icloud.com",
+      "me.com"
+    ],
+    "Microsoft": [
+      "microsoft.com",
+      "microsoftonline.com",
+      "outlook.com",
+      "live.com",
+      "office.com",
+      "office365.com",
+      "hotmail.com",
+      "msn.com"
+    ],
+    "Google": [
+      "google.com",
+      "gmail.com",
+      "googlemail.com",
+      "youtube.com",
+      "withgoogle.com"
+    ],
+    "Netflix": [
+      "netflix.com"
+    ],
+    "Chase": [
+      "chase.com",
+      "jpmorgan.com",
+      "jpmorganchase.com"
+    ],
+    "Bank of America": [
+      "bankofamerica.com",
+      "bofa.com",
+      "ml.com",
+      "merrill.com"
+    ],
+    "Wells Fargo": [
+      "wellsfargo.com",
+      "wf.com"
+    ],
+    "Citibank": [
+      "citi.com",
+      "citibank.com",
+      "citicards.com"
+    ],
+    "Capital One": [
+      "capitalone.com"
+    ],
+    "American Express": [
+      "americanexpress.com",
+      "aexp.com"
+    ],
+    "Venmo": [
+      "venmo.com",
+      "paypal.com"
+    ],
+    "Coinbase": [
+      "coinbase.com"
+    ],
+    "DocuSign": [
+      "docusign.com",
+      "docusign.net"
+    ],
+    "DHL": [
+      "dhl.com",
+      "dhl.de"
+    ],
+    "FedEx": [
+      "fedex.com"
+    ],
+    "UPS": [
+      "ups.com"
+    ],
+    "USPS": [
+      "usps.com",
+      "usps.gov"
+    ],
+    "IRS": [
+      "irs.gov"
+    ],
+    "Dropbox": [
+      "dropbox.com",
+      "dropboxmail.com"
+    ],
+    "LinkedIn": [
+      "linkedin.com"
+    ],
+    "Facebook": [
+      "facebook.com",
+      "facebookmail.com",
+      "meta.com",
+      "fb.com"
+    ],
+    "Instagram": [
+      "instagram.com",
+      "facebookmail.com",
+      "meta.com"
+    ],
+    "Zelle": [
+      "zellepay.com",
+      "zelle.com"
+    ],
+    "Walmart": [
+      "walmart.com"
+    ],
+    "eBay": [
+      "ebay.com"
+    ],
+    "Adobe": [
+      "adobe.com"
+    ],
+    "Proton": [
+      "proton.me",
+      "protonmail.com",
+      "pm.me",
+      "proton.ch"
+    ],
+    "Norton": [
+      "norton.com",
+      "nortonlifelock.com",
+      "gen.digital"
+    ],
+    "McAfee": [
+      "mcafee.com"
+    ],
+    "Geek Squad": [
+      "bestbuy.com",
+      "geeksquad.com"
+    ]
+  }
+}

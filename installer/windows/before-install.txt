@@ -1,0 +1,11 @@
+Before you install
+
+Email Sorter runs entirely on this computer. It listens only on 127.0.0.1, so nothing on your network can reach it.
+
+It never changes your mail exports, never deletes anything from a mailbox and never applies filters outside the app. It only sends an email when you turn sending on in two places and press Send.
+
+The optional Claude API step sends sender addresses, subjects and short previews to Anthropic. It is off until you choose it in Settings > AI. Ollama keeps everything on this computer.
+
+Source code and license: Email Sorter is free software under the GNU AGPL-3.0. The complete source is at https://github.com/SoggyBrisket/email-sorter
+
+Where it installs: your own user folder (no administrator rights). Your database and settings live in the "data" and "config" folders inside the install folder and are kept when you update. The uninstaller asks before it deletes them.

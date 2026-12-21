@@ -1,0 +1,2252 @@
+{
+  "_help": [
+    "Shared rules for every account. First match wins, top to bottom (rules with a 'tier' are sorted by it first; your own rules always run before these).",
+    "Each rule: id, name, category, subcategory, confidence (below 0.6 means the AI step takes a second look), match (all keys must match; a list means any value), optional exclude.",
+    "Keys: subject_contains subject_regex from_contains from_regex name_contains name_regex domain_is domain_suffix domain_contains local_is local_contains local_regex body_contains body_regex any_contains any_regex list_id_contains has_unsubscribe has_attachment has_calendar is_reply is_bulk is_auto freemail labels_any labels_none folder_is auth account",
+    "Set \"enabled\": false on a rule to switch it off."
+  ],
+  "rules": [
+    {
+      "id": "sys-bounce-sender",
+      "name": "sys-bounce-sender",
+      "category": "Mail System",
+      "subcategory": "Bounces",
+      "confidence": 0.95,
+      "match": {
+        "local_is": ["mailer-daemon", "postmaster", "mail-daemon", "mailerdaemon"]
+      }
+    },
+    {
+      "id": "sys-bounce-subject",
+      "name": "sys-bounce-subject",
+      "category": "Mail System",
+      "subcategory": "Bounces",
+      "confidence": 0.95,
+      "match": {
+        "subject_contains": [
+          "undelivered mail returned to sender", "delivery status notification",
+          "mail delivery failed", "mail delivery subsystem", "returned mail:",
+          "delivery has failed", "message not delivered", "undeliverable:", "failure notice",
+          "couldn't be delivered", "could not be delivered"
+        ]
+      }
+    },
+    {
+      "id": "sys-autoreply",
+      "name": "sys-autoreply",
+      "category": "Mail System",
+      "subcategory": "Auto-replies",
+      "confidence": 0.92,
+      "match": {
+        "subject_regex": [
+          "^(automatic reply|auto[- ]?reply|autoreply|out of (the )?office|ooo\\b|away from (the )?office|vacation (reply|response))\\s*[:\\-]?"
+        ]
+      }
+    },
+    {
+      "id": "acct-codes",
+      "name": "acct-codes",
+      "category": "Accounts",
+      "subcategory": "Verification Codes",
+      "confidence": 0.93,
+      "match": {
+        "subject_regex": [
+          "\\b(verification|security|confirmation|login|log-in|sign[- ]?in|one[- ]?time|access|authentication|authorization|auth|activation|passcode|temporary|secret) (code|pin|passcode|password)\\b",
+          "\\b(2fa|otp|mfa)\\b", "\\byour [\\w .&'-]{0,25} code( is|:)?",
+          "\\b\\d{4,8}\\b is your\\b", "\\b(code|pin)\\b[:\\s]{1,3}\\d{4,8}\\b",
+          "\\b(use|enter) (this|the) (code|pin)\\b", "\\bcode to (sign|log) ?in\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "promo(tion(al)?)? code", "coupon", "discount code", "referral code", "gift ?card",
+          "zip code", "% off", "save "
+        ]
+      }
+    },
+    {
+      "id": "acct-reset",
+      "name": "acct-reset",
+      "category": "Accounts",
+      "subcategory": "Password Resets",
+      "confidence": 0.93,
+      "match": {
+        "subject_regex": [
+          "reset (your |the |my )?([\\w.&\\x27-]+ ){0,3}password", "password reset",
+          "forgot(ten)? (your )?password", "(set ?up|create|choose) a new password",
+          "change (your )?([\\w.&\\x27-]+ ){0,3}password", "password recovery",
+          "recover your account"
+        ]
+      }
+    },
+    {
+      "id": "acct-security",
+      "name": "acct-security",
+      "category": "Accounts",
+      "subcategory": "Security Alerts",
+      "confidence": 0.92,
+      "match": {
+        "subject_regex": [
+          "\\bnew (sign|log)[- ]?in\\b", "\\bnew (device|browser|location)\\b",
+          "(sign|log)[- ]?in (attempt|alert|notification|from|detected|activity|to your)",
+          "\\bunusual (sign|log)[- ]?in\\b",
+          "\\bsecurity (alert|notice|notification|warning|update|check)\\b",
+          "\\bsuspicious (activity|sign|log)",
+          "\\b(password|passcode|pin)\\b.{0,20}\\b(was |has been |have been )?(changed|updated|reset successfully)\\b",
+          "\\brecovery (email|phone|info|address|options)\\b.{0,25}(changed|updated|added|removed)",
+          "(2[- ]?step|two[- ]?(factor|step)|multi[- ]?factor|mfa|2fa|passkey|authenticator)\\b.{0,40}\\b(enabled|disabled|turned (on|off)|added|removed|changed|reset)\\b",
+          "was just used to (sign|log) ?in", "someone (tried|attempted|else|may have)",
+          "(your )?account (was )?accessed",
+          "your account (was |has been |may have been )?(hacked|compromised|breached)",
+          "we noticed (a |an )?(new|recent|unusual|unrecognized)",
+          "(verify|confirm) (that )?it'?s you", "was this you\\??",
+          "unrecognized (device|sign|log|activity)", "critical security", "\\bsecurity info\\b",
+          "app password", "api key (was )?(created|exposed|revoked)", "personal access token"
+        ]
+      }
+    },
+    {
+      "id": "acct-closure",
+      "name": "acct-closure",
+      "category": "Accounts",
+      "subcategory": "Account Status",
+      "confidence": 0.9,
+      "match": {
+        "subject_regex": [
+          "\\b(account|membership|subscription|access|profile)\\b.{0,45}\\b(clos(ed|ing|ure)|terminat(ed|ing|ion)|suspend(ed|ing)|suspension|deactivat(ed|ing|ion)|delet(ed|ing|ion)|disabled|locked|restricted|on hold)\\b",
+          "\\b(clos(ing|ure)|terminat(ing|ion)|suspen(d|ding|sion)|deactivat(ing|ion)|delet(ing|ion)|lock(ing|ed)) (of )?(your|the|this) (\\w+ )?(account|membership|access)\\b",
+          "\\b(inactive|dormant) account\\b",
+          "\\b(account|access) (has been |is |was |will be )?(temporarily |permanently )?limited\\b",
+          "\\bverify (your )?(account )?to (keep|avoid|prevent|continue|restore)\\b",
+          "\\bmust (verify|confirm|update)\\b.{0,30}\\b(account|information|identity)\\b"
+        ]
+      }
+    },
+    {
+      "id": "acct-verify",
+      "name": "acct-verify",
+      "category": "Accounts",
+      "subcategory": "Verify & Activate",
+      "confidence": 0.9,
+      "match": {
+        "subject_regex": [
+          "\\b(verify|confirm|validate|activate) your (e-?mail|email address|account|address|identity|phone|registration|sign-?up|profile|subscription)\\b",
+          "\\bplease (verify|confirm|activate)\\b",
+          "\\bcomplete your (registration|sign-?up|profile|account)\\b",
+          "\\bconfirm (your )?email\\b"
+        ]
+      }
+    },
+    {
+      "id": "acct-welcome",
+      "name": "acct-welcome",
+      "category": "Accounts",
+      "subcategory": "Welcome & Onboarding",
+      "confidence": 0.88,
+      "match": {
+        "subject_regex": [
+          "^welcome( to| aboard|!|,)",
+          "\\bthanks for (signing up|registering|joining|creating|subscribing)\\b",
+          "\\bthank you for (signing up|registering|joining|creating an account|subscribing)\\b",
+          "\\byou'?re (all set|in!|ready|almost there)\\b", "\\bget started with\\b",
+          "\\bfinish (setting up|your setup)\\b",
+          "\\byour (new )?account (has been |is |was )?(created|ready|activated|set up)\\b",
+          "\\bgetting started\\b"
+        ]
+      }
+    },
+    {
+      "id": "acct-policy",
+      "name": "acct-policy",
+      "category": "Accounts",
+      "subcategory": "Policy Updates",
+      "confidence": 0.9,
+      "match": {
+        "subject_regex": [
+          "\\b(updates?|changes?|updating|changing) (to |of )?(our|the|your)? ?(terms|privacy|policy|policies|user agreement|tos|cookie)",
+          "\\bterms (of (service|use)|and conditions|& conditions) (update|change|are changing)",
+          "\\bprivacy (policy|notice|statement) (update|change)",
+          "\\b(updated|new|revised) (terms|privacy|policy|policies|user agreement)\\b",
+          "\\bimportant (update|changes?) (to|about) (your|our)\\b"
+        ]
+      }
+    },
+    {
+      "id": "acct-profile",
+      "name": "acct-profile",
+      "category": "Accounts",
+      "subcategory": "Profile & Settings",
+      "confidence": 0.85,
+      "match": {
+        "subject_regex": [
+          "\\byour (profile|settings|preferences|account|email|address|phone( number)?|name) (has been |was |is )?(updated|changed|saved|confirmed)\\b",
+          "\\b(email|phone|address) (address )?(changed|updated)\\b",
+          "\\bnotification (settings|preferences)\\b", "\\bupdate your (profile|preferences)\\b"
+        ]
+      }
+    },
+    {
+      "id": "cal-invite",
+      "name": "cal-invite",
+      "category": "Calendar",
+      "subcategory": "Invites",
+      "confidence": 0.95,
+      "match": {
+        "subject_regex": [
+          "^(updated )?invitation( from)?\\s*[:\\-]",
+          "^(accepted|declined|tentative(ly accepted)?|canceled|cancelled)( event)?\\s*:",
+          "^(new )?event\\s*:", "\\bhas invited you to\\b",
+          "\\binvited you to (a|the|an) (meeting|event|call|webinar)\\b",
+          "\\b(calendar|meeting) invit(e|ation)\\b", "^updated event\\b",
+          "\\binvitation to (join|attend)\\b"
+        ]
+      }
+    },
+    {
+      "id": "cal-reminder",
+      "name": "cal-reminder",
+      "category": "Calendar",
+      "subcategory": "Reminders",
+      "confidence": 0.88,
+      "match": {
+        "subject_regex": [
+          "^reminder\\s*:", "^(upcoming|today'?s|tomorrow'?s) (event|meeting|agenda)",
+          "\\byour (daily|weekly) agenda\\b", "^notification\\s*:", "\\bevent starts? in\\b"
+        ]
+      }
+    },
+    {
+      "id": "cal-sender",
+      "name": "cal-sender",
+      "category": "Calendar",
+      "subcategory": "Reminders",
+      "confidence": 0.88,
+      "match": {
+        "local_is": ["calendar-notification", "calendar-server", "calendar"]
+      }
+    },
+    {
+      "id": "cal-ics",
+      "name": "cal-ics",
+      "category": "Calendar",
+      "subcategory": "Invites",
+      "confidence": 0.8,
+      "match": {
+        "has_calendar": true
+      },
+      "exclude": {
+        "is_bulk": true
+      }
+    },
+    {
+      "id": "fin-cards",
+      "name": "fin-cards",
+      "category": "Finance",
+      "subcategory": "Credit Cards",
+      "confidence": 0.92,
+      "match": {
+        "domain_is": [
+          "americanexpress.com", "aexp.com", "discover.com", "synchrony.com", "synchronybank.com",
+          "barclaycardus.com", "citicards.com", "creditonebank.com", "mycardstatement.com",
+          "breadfinancial.com", "comenity.net", "firstpremier.com", "merrick.com",
+          "biltrewards.com", "bilt.com", "petal.com", "tomo.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-credit",
+      "name": "fin-credit",
+      "category": "Finance",
+      "subcategory": "Credit & Reporting",
+      "confidence": 0.92,
+      "match": {
+        "domain_is": [
+          "creditkarma.com", "experian.com", "equifax.com", "transunion.com",
+          "annualcreditreport.com", "myfico.com", "identityiq.com", "lifelock.com", "aura.com",
+          "privacyguard.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-banks",
+      "name": "fin-banks",
+      "category": "Finance",
+      "subcategory": "Banking",
+      "confidence": 0.92,
+      "match": {
+        "domain_is": [
+          "chase.com", "bankofamerica.com", "bofa.com", "wellsfargo.com", "citi.com",
+          "citibank.com", "usbank.com", "capitalone.com", "pnc.com", "tdbank.com", "td.com",
+          "truist.com", "ally.com", "marcus.com", "sofi.com", "chime.com", "navyfederal.org",
+          "usaa.com", "regions.com", "53.com", "key.com", "huntington.com", "citizensbank.com",
+          "mtb.com", "santander.com", "santanderbank.com", "hsbc.com", "hsbc.co.uk", "barclays.com",
+          "barclays.co.uk", "lloydsbank.com", "natwest.com", "rbs.co.uk", "nationwide.co.uk",
+          "monzo.com", "revolut.com", "starlingbank.com", "n26.com", "ing.com", "ing.nl", "rbc.com",
+          "royalbank.com", "bmo.com", "scotiabank.com", "cibc.com", "td.ca", "tangerine.ca",
+          "simplii.com", "commbank.com.au", "westpac.com.au", "anz.com", "nab.com.au", "schwab.com",
+          "bbva.com", "bbvausa.com", "firstcitizens.com", "synovus.com", "zionsbank.com",
+          "bankofthewest.com", "umpquabank.com", "firsthorizon.com", "woodforest.com",
+          "credit-agricole.fr", "bnpparibas.com", "societegenerale.fr", "dkb.de", "commerzbank.de",
+          "deutsche-bank.de", "sparkasse.de", "americafirst.com", "penfed.org",
+          "alliantcreditunion.org", "becu.org", "schoolsfirstfcu.org", "sccu.com", "golden1.com",
+          "firsttech.org", "dcu.org", "suncoastcreditunion.com", "mountainamerica.org",
+          "varomoney.com", "currentbank.com", "dave.com", "moneylion.com", "brigit.com",
+          "aspiration.com", "axosbank.com", "discoverbank.com", "ent.com", "greendot.com",
+          "netspend.com", "bluebird.com", "wealthsimple.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-invest",
+      "name": "fin-invest",
+      "category": "Finance",
+      "subcategory": "Investments",
+      "confidence": 0.92,
+      "match": {
+        "domain_is": [
+          "fidelity.com", "vanguard.com", "etrade.com", "robinhood.com", "webull.com",
+          "tdameritrade.com", "merrilledge.com", "merrill.com", "ml.com", "interactivebrokers.com",
+          "wealthfront.com", "betterment.com", "acorns.com", "m1.com", "m1finance.com",
+          "public.com", "stash.com", "tastytrade.com", "tradestation.com", "ameriprise.com",
+          "edwardjones.com", "tiaa.org", "empower.com", "personalcapital.com", "principal.com",
+          "transamerica.com", "troweprice.com", "blackrock.com", "ishares.com", "morganstanley.com",
+          "jpmorgan.com", "jpmorganfunds.com", "goldmansachs.com", "gs.com", "stockpile.com",
+          "moomoo.com", "futuunn.com", "sofi.com", "carta.com", "angellist.com", "republic.com",
+          "wefunder.com", "fundrise.com", "masterworks.com", "yieldstreet.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-crypto",
+      "name": "fin-crypto",
+      "category": "Finance",
+      "subcategory": "Crypto",
+      "confidence": 0.92,
+      "match": {
+        "domain_is": [
+          "coinbase.com", "binance.com", "binance.us", "kraken.com", "gemini.com", "crypto.com",
+          "blockchain.com", "ledger.com", "trezor.io", "bitstamp.net", "bitfinex.com", "okx.com",
+          "kucoin.com", "bybit.com", "uphold.com", "exodus.com", "metamask.io", "phantom.app",
+          "opensea.io", "etherscan.io", "bitpay.com", "strike.me", "river.com", "swanbitcoin.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-taxes",
+      "name": "fin-taxes",
+      "category": "Finance",
+      "subcategory": "Taxes",
+      "confidence": 0.92,
+      "match": {
+        "domain_is": [
+          "irs.gov", "turbotax.com", "hrblock.com", "taxact.com", "freetaxusa.com", "taxslayer.com",
+          "ftb.ca.gov", "cpa.texas.gov", "tax.ny.gov", "revenue.state.mn.us", "hmrc.gov.uk",
+          "canada.ca", "cra-arc.gc.ca", "ato.gov.au", "taxjar.com", "avalara.com", "cloudtax.ca",
+          "ufile.ca", "wealthsimple.tax", "taxcaster.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-insurance",
+      "name": "fin-insurance",
+      "category": "Finance",
+      "subcategory": "Insurance",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "geico.com", "progressive.com", "statefarm.com", "allstate.com", "libertymutual.com",
+          "nationwide.com", "farmers.com", "lemonade.com", "metlife.com", "prudential.com",
+          "newyorklife.com", "thehartford.com", "travelers.com", "amica.com", "esurance.com",
+          "root.com", "hippo.com", "stateauto.com", "erieinsurance.com", "safeco.com", "mapfre.com",
+          "aviva.com", "directline.com", "admiral.com", "axa.com", "allianz.com", "zurich.com",
+          "chubb.com", "guardianlife.com", "pacificlife.com", "lincolnfinancial.com",
+          "massmutual.com", "northwesternmutual.com", "unum.com", "assurant.com",
+          "policygenius.com", "thezebra.com", "everquote.com", "jerry.ai", "bestow.com",
+          "ethoslife.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-loans",
+      "name": "fin-loans",
+      "category": "Finance",
+      "subcategory": "Loans & Mortgage",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "navient.com", "nelnet.com", "mohela.com", "studentaid.gov", "studentloans.gov",
+          "rocketmortgage.com", "quickenloans.com", "lendingclub.com", "upstart.com", "prosper.com",
+          "carvana.com", "wellsfargohomemortgage.com", "lendingtree.com", "better.com",
+          "loandepot.com", "mrcooper.com", "newrez.com", "freedommortgage.com", "uwm.com",
+          "pennymac.com", "oportun.com", "avant.com", "happymoney.com", "earnest.com",
+          "commonbond.co", "splashfinancial.com", "credible.com", "lightstream.com", "ocwen.com",
+          "cenlar.com", "fairwayindependentmc.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-budget",
+      "name": "fin-budget",
+      "category": "Finance",
+      "subcategory": "Budgeting",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "mint.com", "ynab.com", "youneedabudget.com", "monarchmoney.com", "monarch.com",
+          "copilot.money", "simplifimoney.com", "goodbudget.com", "everydollar.com",
+          "ramseysolutions.com", "rocketmoney.com", "truebill.com", "emeraldfinance.com",
+          "tillerhq.com", "lunchmoney.app", "finicity.com", "plaid.com", "mx.com", "yodlee.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-sub-billing",
+      "name": "fin-sub-billing",
+      "category": "Finance",
+      "subcategory": "Subscriptions",
+      "confidence": 0.86,
+      "match": {
+        "domain_is": [
+          "netflix.com", "hulu.com", "disneyplus.com", "disney.com", "hbomax.com", "max.com",
+          "primevideo.com", "peacocktv.com", "paramountplus.com", "paramount.com", "spotify.com",
+          "youtube.com", "youtubemail.com", "twitch.tv", "crunchyroll.com", "pandora.com",
+          "tidal.com", "soundcloud.com", "deezer.com", "plex.tv", "vimeo.com", "dazn.com",
+          "espn.com", "sling.com", "fubo.tv", "philo.com", "appletv.com", "tv.apple.com",
+          "starz.com", "showtime.com", "amcplus.com", "amc.com", "britbox.com", "discoveryplus.com",
+          "curiositystream.com", "mubi.com", "criterionchannel.com", "shudder.com", "crackle.com",
+          "tubitv.com", "pluto.tv", "roku.com", "siriusxm.com", "iheart.com", "bandcamp.com",
+          "qobuz.com", "nebula.tv", "floatplane.com", "patreon.com", "kick.com", "masterclass.com",
+          "openai.com", "anthropic.com", "midjourney.com", "perplexity.ai", "mistral.ai",
+          "cohere.com", "cohere.ai", "replicate.com", "elevenlabs.io", "runwayml.com",
+          "stability.ai", "groq.com", "together.ai", "x.ai", "cursor.com", "cursor.sh",
+          "codeium.com", "windsurf.com", "tabnine.com", "sourcegraph.com", "poe.com",
+          "character.ai", "suno.com", "udio.com", "pika.art", "ideogram.ai", "leonardo.ai",
+          "lumalabs.ai", "krea.ai", "civitai.com", "gamma.app", "tome.app", "beautiful.ai",
+          "jasper.ai", "copy.ai", "writesonic.com", "notion.ai", "otter.ai", "fireflies.ai",
+          "descript.com", "synthesia.io", "heygen.com", "d-id.com", "deepl.com", "grammarly.com",
+          "quillbot.com", "wolframalpha.com", "wolfram.com", "lmstudio.ai", "ollama.com",
+          "ollama.ai", "openrouter.ai", "fireworks.ai", "anyscale.com", "modal.com", "lambda.ai",
+          "lambdalabs.com", "coreweave.com", "vast.ai", "runpod.io", "paperspace.com",
+          "weights-biases.com", "wandb.ai", "langchain.com", "llamaindex.ai", "pinecone.io",
+          "weaviate.io", "qdrant.tech", "chroma.com", "trychroma.com", "adobe.com", "autodesk.com",
+          "jetbrains.com", "dropbox.com", "nytimes.com", "wsj.com", "washingtonpost.com",
+          "substack.com"
+        ],
+        "subject_regex": [
+          "\\b(payment|billing|renew(al|s|ed)?|receipt|invoice|membership|price|subscription|trial|charged|charge)\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": ["\\bshipped\\b", "\\border (confirmation|#)\\b"]
+      }
+    },
+    {
+      "id": "fin-subscriptions",
+      "name": "fin-subscriptions",
+      "category": "Finance",
+      "subcategory": "Subscriptions",
+      "confidence": 0.86,
+      "match": {
+        "subject_regex": [
+          "\\bsubscription (renewal|renews|will renew|confirmation|receipt|cancel|has been|is (ending|expiring|renewing)|payment|invoice|update|paused|expired)",
+          "\\b(will|is going to|about to) (auto-?)?renew\\b", "\\bauto-?renew",
+          "\\bfree trial (is )?(ending|expires|ends|has|will)\\b",
+          "\\btrial (period )?(ends|ending|expir|has ended)", "\\byour membership\\b",
+          "\\bmembership (renewal|receipt|confirmation|expires|has)",
+          "\\b(price|plan) (change|increase|update)s?\\b",
+          "\\bbilling (update|issue|problem|information|details|cycle)",
+          "\\b(cancel+ation|cancel+ed) (of )?(your )?(subscription|membership|plan)\\b",
+          "\\byour (monthly|annual|yearly|weekly) (plan|subscription|payment|charge|invoice)\\b",
+          "\\bsubscription\\b.{0,30}\\b(receipt|invoice)\\b"
+        ]
+      }
+    },
+    {
+      "id": "bill-utilities",
+      "name": "bill-utilities",
+      "category": "Bills",
+      "subcategory": "Utilities",
+      "confidence": 0.86,
+      "match": {
+        "subject_regex": [
+          "\\b(electric|electricity|gas|water|sewer|trash|garbage|internet|cable|phone|wireless|mobile|energy|utility|utilities|broadband|fiber)\\b.{0,12}\\b(bill|statement|usage|service|account|payment|outage|rate)",
+          "\\b(power|service|water|internet) outage\\b", "\\bmeter reading\\b",
+          "\\bhome energy report\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": [
+          "\\btips?\\b", "\\bways to\\b", "\\bhow to\\b", "\\bsave\\b", "\\blower your\\b",
+          "\\bnewsletter\\b"
+        ]
+      }
+    },
+    {
+      "id": "bill-rent",
+      "name": "bill-rent",
+      "category": "Bills",
+      "subcategory": "Rent & Housing",
+      "confidence": 0.86,
+      "match": {
+        "subject_regex": [
+          "\\brent (is |payment |reminder )?(due|received|receipt|paid|increase|reminder)",
+          "\\blease (renewal|ending|expires|expiring)",
+          "\\bhoa\\b.{0,15}(dues|payment|statement|fee)", "\\bproperty tax\\b",
+          "\\bmaintenance request\\b", "\\bmove-?(in|out)\\b.{0,15}(inspection|checklist|date)"
+        ]
+      }
+    },
+    {
+      "id": "bill-due",
+      "name": "bill-due",
+      "category": "Bills",
+      "subcategory": "Bill Due",
+      "confidence": 0.88,
+      "match": {
+        "subject_regex": [
+          "\\b(bill|statement|invoice|payment|balance)\\b.{0,25}\\b(is |are )?(due|overdue|past due|reminder|upcoming|late|outstanding|unpaid)\\b",
+          "\\b(due|overdue|past due) (date|soon|today|tomorrow|on|in \\d+)\\b",
+          "\\b(your )?bill is (ready|available)\\b", "\\bpay your bill\\b", "\\bamount due\\b",
+          "\\bauto-?pay\\b", "\\bupcoming (payment|bill|charge)\\b", "\\bminimum payment\\b",
+          "\\bbalance due\\b", "\\bfinal (notice|reminder|warning)\\b", "\\b(new|latest) bill\\b",
+          "\\bpayment (reminder|scheduled|due|is due|past due)\\b",
+          "\\bpayment (failed|declined|unsuccessful|problem|issue|error|rejected)\\b",
+          "\\b(card|payment method) (was )?(declined|expired|failed)\\b",
+          "\\bunable to process (your )?payment\\b",
+          "\\bnotice of (payment|late|overdue|delinquen)"
+        ]
+      }
+    },
+    {
+      "id": "fin-tax-subject",
+      "name": "fin-tax-subject",
+      "category": "Finance",
+      "subcategory": "Taxes",
+      "confidence": 0.88,
+      "match": {
+        "subject_regex": [
+          "\\b(1099|w-?2|1098|1095|1040|k-?1)\\b",
+          "\\btax (document|form|return|refund|season|bill|notice|statement|transcript)s?\\b",
+          "\\b(e-?file|e-?filing)\\b", "\\bestimated tax"
+        ]
+      }
+    },
+    {
+      "id": "fin-insurance-subject",
+      "name": "fin-insurance-subject",
+      "category": "Finance",
+      "subcategory": "Insurance",
+      "confidence": 0.84,
+      "match": {
+        "subject_regex": [
+          "\\b(insurance|policy) (card|claim|renewal|quote|document|premium|cancel|lapse|coverage|declaration|payment|id)s?\\b",
+          "\\bclaim (status|number|#|received|update|has been)",
+          "\\byour (auto|home|renters|life|health|pet|travel) (insurance|policy)\\b",
+          "\\b(explanation of benefits|eob)\\b"
+        ]
+      }
+    },
+    {
+      "id": "fin-loan-subject",
+      "name": "fin-loan-subject",
+      "category": "Finance",
+      "subcategory": "Loans & Mortgage",
+      "confidence": 0.85,
+      "match": {
+        "subject_regex": [
+          "\\bmortgage\\b",
+          "\\bloan (payment|statement|application|approved|servicing|offer|balance|status|document)s?\\b",
+          "\\bstudent loan", "\\bpre-?approv(ed|al)\\b", "\\brefinanc"
+        ]
+      }
+    },
+    {
+      "id": "fin-receipts",
+      "name": "fin-receipts",
+      "category": "Finance",
+      "subcategory": "Receipts",
+      "confidence": 0.85,
+      "match": {
+        "subject_regex": [
+          "\\b(receipt|e-?receipt|tax invoice|invoice|proof of purchase)\\b",
+          "\\bpayment (received|confirmation|successful|processed|receipt|complete[d]?)\\b",
+          "\\bthank you for your payment\\b", "\\byour payment (has been|was|to|of)\\b",
+          "\\bwe('ve)? received your payment\\b", "\\bcharge[d]? (for|to)\\b",
+          "\\btransaction (receipt|confirmation)\\b", "\\bpayment of \\$"
+        ]
+      },
+      "exclude": {
+        "subject_regex": ["\\bshipped\\b", "\\bsale\\b", "\\b\\d+% off\\b"]
+      }
+    },
+    {
+      "id": "fin-payments",
+      "name": "fin-payments",
+      "category": "Finance",
+      "subcategory": "Payments",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "paypal.com", "venmo.com", "cash.app", "square.com", "squareup.com", "zellepay.com",
+          "wise.com", "transferwise.com", "payoneer.com", "remitly.com", "westernunion.com",
+          "moneygram.com", "stripe.com", "gocardless.com", "braintreepayments.com", "adyen.com",
+          "klarna.com", "affirm.com", "afterpay.com", "sezzle.com", "paysafe.com", "skrill.com",
+          "worldremit.com", "xoom.com", "zelle.com"
+        ]
+      }
+    },
+    {
+      "id": "fin-bank-subject",
+      "name": "fin-bank-subject",
+      "category": "Finance",
+      "subcategory": "Banking",
+      "confidence": 0.8,
+      "match": {
+        "subject_regex": [
+          "\\b(account|checking|savings) (statement|balance|alert|activity|summary)\\b",
+          "\\b(deposit|withdrawal|wire|ach|direct deposit|transfer) (received|posted|confirmation|initiated|completed|failed|scheduled)\\b",
+          "\\bstatement (is )?(now )?(ready|available)\\b", "\\bzelle\\b", "\\boverdraft\\b",
+          "\\blow balance\\b", "\\bcard (ending|transaction|was (used|declined))\\b",
+          "\\btransaction alert\\b", "\\bdebit card\\b",
+          "\\bcredit card (statement|payment|bill)\\b", "\\bsuspicious transaction\\b",
+          "\\bpurchase (alert|made|of \\$)"
+        ]
+      }
+    },
+    {
+      "id": "food-ubereats",
+      "name": "food-ubereats",
+      "category": "Food & Dining",
+      "subcategory": "Delivery",
+      "confidence": 0.92,
+      "match": {
+        "subject_regex": ["uber ?eats"]
+      }
+    },
+    {
+      "id": "food-delivery",
+      "name": "food-delivery",
+      "category": "Food & Dining",
+      "subcategory": "Delivery",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "doordash.com", "grubhub.com", "postmates.com", "seamless.com", "caviar.com",
+          "gopuff.com", "instacart.com", "shipt.com", "freshdirect.com", "wolt.com",
+          "deliveroo.com", "deliveroo.co.uk", "justeat.com", "just-eat.co.uk", "swiggy.com",
+          "zomato.com", "menulog.com.au", "foodpanda.com", "skipthedishes.com", "ubereats.com",
+          "slice.com", "chownow.com", "waitr.com", "bite-squad.com", "goodeggs.com",
+          "thrivemarket.com", "misfitsmarket.com", "imperfectfoods.com", "boxed.com",
+          "amazonfresh.com", "wholefoodsmarket.com", "safeway.com", "kroger.com", "albertsons.com",
+          "publix.com", "heb.com", "wegmans.com", "aldi.us", "aldi.com", "traderjoes.com",
+          "meijer.com", "giantfood.com", "stopandshop.com", "shoprite.com", "sprouts.com",
+          "tesco.com", "sainsburys.co.uk", "asda.com", "ocado.com", "waitrose.com"
+        ]
+      }
+    },
+    {
+      "id": "food-mealkits",
+      "name": "food-mealkits",
+      "category": "Food & Dining",
+      "subcategory": "Meal Kits",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "hellofresh.com", "blueapron.com", "homechef.com", "factor75.com", "factormeals.com",
+          "everyplate.com", "goodfood.com", "freshly.com", "sunbasket.com", "purplecarrot.com",
+          "dailyharvest.com", "cookunity.com", "gobble.com", "tastyrd.com", "territoryfoods.com",
+          "tovala.com", "mealime.com", "eatthismuch.com", "mealpal.com", "imperfect.com",
+          "fatburgerz.com", "dinnerly.com", "marleyspoon.com"
+        ]
+      }
+    },
+    {
+      "id": "food-restaurants",
+      "name": "food-restaurants",
+      "category": "Food & Dining",
+      "subcategory": "Restaurants",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "opentable.com", "resy.com", "yelp.com", "toasttab.com", "exploretock.com", "tock.com",
+          "sevenrooms.com", "starbucks.com", "dominos.com", "pizzahut.com", "mcdonalds.com",
+          "chipotle.com", "panerabread.com", "subway.com", "dunkindonuts.com", "dunkin.com",
+          "chick-fil-a.com", "tacobell.com", "wendys.com", "burgerking.com", "papajohns.com",
+          "kfc.com", "shakeshack.com", "sweetgreen.com", "cava.com", "pandaexpress",
+          "pandaexpress.com", "fiveguys.com", "innout.com", "jimmyjohns.com", "arbys.com",
+          "sonicdrivein.com", "dairyqueen.com", "popeyes.com", "wingstop.com",
+          "buffalowildwings.com", "applebees.com", "olivegarden.com", "redlobster.com",
+          "outback.com", "texasroadhouse.com", "ihop.com", "dennys.com", "crackerbarrel.com",
+          "timhortons.com", "peets.com", "bluebottlecoffee.com", "dutchbros.com", "krispykreme.com",
+          "baskinrobbins.com", "benjerry.com", "jerseymikes.com", "firehousesubs.com",
+          "potbelly.com", "noodles.com", "qdoba.com", "moes.com", "zaxbys.com", "raisingcanes.com",
+          "culvers.com", "whataburger.com", "carlsjr.com", "hardees.com", "jackinthebox.com",
+          "littlecaesars.com", "marcos.com", "dominos.ca", "clover.com", "menufy.com", "fork.com",
+          "thefork.com", "bookatable.com"
+        ]
+      }
+    },
+    {
+      "id": "travel-airlines",
+      "name": "travel-airlines",
+      "category": "Travel",
+      "subcategory": "Flights",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "delta.com", "united.com", "aa.com", "americanairlines.com", "southwest.com",
+          "jetblue.com", "alaskaair.com", "spirit.com", "flyfrontier.com", "hawaiianairlines.com",
+          "britishairways.com", "lufthansa.com", "airfrance.com", "klm.com", "emirates.com",
+          "qatarairways.com", "aircanada.com", "ryanair.com", "easyjet.com", "virginatlantic.com",
+          "iberia.com", "tap.pt", "flytap.com", "swiss.com", "austrian.com", "turkishairlines.com",
+          "etihad.com", "singaporeair.com", "cathaypacific.com", "ana.co.jp", "jal.com",
+          "qantas.com", "virginaustralia.com", "airnewzealand.com", "latam.com", "avianca.com",
+          "copaair.com", "aeromexico.com", "volaris.com", "vivaaerobus.com", "westjet.com",
+          "flair.ca", "allegiantair.com", "suncountry.com", "breezeairways.com", "avelo.com",
+          "flysas.com", "norwegian.com", "finnair.com", "aerlingus.com", "icelandair.com",
+          "wizzair.com", "vueling.com", "transavia.com", "jet2.com", "tui.com", "airindia.com",
+          "indigo.in", "goindigo.in", "spicejet.com", "koreanair.com", "flyasiana.com", "evaair",
+          "evaair.com", "china-airlines.com", "thaiairways.com", "malaysiaairlines.com",
+          "airasia.com", "philippineairlines.com", "vietnamairlines.com", "saudia.com",
+          "ethiopianairlines.com", "kenya-airways.com", "flysafair.co.za", "royalairmaroc.com",
+          "egyptair.com", "elal.com", "aerolineas.com.ar", "skyairline.com", "jetsmart.com",
+          "flybe.com", "loganair.com", "wideroe.no", "condor.com", "eurowings.com",
+          "brusselsairlines.com", "luxair.lu", "lot.com", "czechairlines.com", "aegeanair.com",
+          "pegasus.com.tr", "flypgs.com", "sunexpress.com"
+        ]
+      }
+    },
+    {
+      "id": "travel-lodging",
+      "name": "travel-lodging",
+      "category": "Travel",
+      "subcategory": "Bookings",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "email-marriott.com", "marriott-email.com", "expediamail.com", "e.hilton.com",
+          "mail.hilton.com", "marriott.com", "hilton.com", "hyatt.com", "ihg.com",
+          "wyndhamhotels.com", "wyndham.com", "choicehotels.com", "accor.com", "accorhotels.com",
+          "bestwestern.com", "radissonhotels.com", "radissonblu.com", "fourseasons.com",
+          "ritzcarlton.com", "kimptonhotels.com", "omnihotels.com", "loewshotels.com",
+          "sonesta.com", "drurryhotels.com", "drury.com", "extendedstayamerica.com",
+          "staybridge.com", "hamptoninn.com", "hiltonhonors.com", "worldofhyatt.com",
+          "mgmresorts.com", "caesars.com", "venetian.com", "disneyworld.com", "disneyland.com",
+          "airbnb.com", "vrbo.com", "homeaway.com", "booking.com", "expedia.com", "hotels.com",
+          "kayak.com", "tripadvisor.com", "priceline.com", "orbitz.com", "travelocity.com",
+          "hopper.com", "agoda.com", "trivago.com", "hotwire.com", "cheapoair.com", "onetravel.com",
+          "skyscanner.com", "skyscanner.net", "momondo.com", "kiwi.com", "lastminute.com",
+          "opodo.com", "edreams.com", "ebookers.com", "cheaptickets.com", "flighthub.com",
+          "studentuniverse.com", "tripit.com", "hostelworld.com", "hostelbookers.com", "sonder.com",
+          "evolvevacationrental.com", "vacasa.com", "turnkeyvr.com", "hotelplanner.com",
+          "reservations.com", "getaroom.com", "tripcom.com", "trip.com", "ctrip.com", "mmt.com",
+          "makemytrip.com", "goibibo.com", "klook.com", "getyourguide.com", "viator.com",
+          "tiqets.com", "civitatis.com", "musement.com", "airalo.com", "holafly.com",
+          "worldnomads.com", "safetywing.com", "allianztravelinsurance.com", "tripadvisor.co.uk",
+          "hilton.io"
+        ]
+      }
+    },
+    {
+      "id": "travel-trains",
+      "name": "travel-trains",
+      "category": "Travel",
+      "subcategory": "Trains & Buses",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "amtrak.com", "greyhound.com", "flixbus.com", "trainline.com", "thetrainline.com",
+          "eurostar.com", "sncf-connect.com", "sncf.com", "nationalrail.co.uk", "megabus.com",
+          "ns.nl", "deutschebahn.com", "bahn.de", "viarail.ca", "renfe.com", "trenitalia.com",
+          "italotreno.it", "oebb.at", "sbb.ch", "dsb.dk", "sj.se", "vy.no", "transitapp.com",
+          "masstransit.com", "njtransit.com", "mta.info", "septa.org", "wmata.com", "bart.gov",
+          "metrolinktrains.com", "caltrain.com", "coachusa.com", "peterpanbus.com", "busbud.com",
+          "omio.com", "rome2rio.com", "12go.asia", "redbus.in", "abhibus.com", "irctc.co.in"
+        ]
+      }
+    },
+    {
+      "id": "travel-cars",
+      "name": "travel-cars",
+      "category": "Travel",
+      "subcategory": "Cars & Rides",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "hertz.com", "avis.com", "enterprise.com", "budget.com", "nationalcar.com", "alamo.com",
+          "turo.com", "sixt.com", "thrifty.com", "dollar.com", "getaround.com", "zipcar.com",
+          "europcar.com", "autoeurope.com", "rentalcars.com", "discovercars.com", "uber.com",
+          "lyft.com", "bolt.eu", "grab.com", "gojek.com", "didiglobal.com", "ola.com",
+          "olacabs.com", "freenow.com", "curb.com", "waymo.com", "via.com", "lime.bike", "li.me",
+          "bird.co", "citibikenyc.com", "bayareabikeshare.com", "divvybikes.com",
+          "capitalbikeshare.com", "bluebikes.com", "clippercard.com", "ezpassny.com", "e-zpass.com",
+          "sunpass.com", "fastrak.com", "txtag.org", "ipass.org", "thetollroads.com",
+          "parkmobile.com", "spothero.com", "parkwhiz.com", "passportparking.com", "zonar.com"
+        ]
+      }
+    },
+    {
+      "id": "shop-carriers",
+      "name": "shop-carriers",
+      "category": "Shopping",
+      "subcategory": "Shipping",
+      "confidence": 0.92,
+      "match": {
+        "domain_is": [
+          "ups.com", "usps.com", "fedex.com", "dhl.com", "dhl.de", "ontrac.com", "lasership.com",
+          "canadapost.ca", "royalmail.com", "parcelforce.com", "evri.com", "dpd.com",
+          "gls-group.eu", "postnl.nl", "narvar.com", "aftership.com", "shipstation.com",
+          "17track.net", "parcelsapp.com", "pitneybowes.com", "stamps.com", "shippo.com",
+          "easypost.com", "route.com", "deutschepost.de", "laposte.fr", "correos.es", "poste.it",
+          "auspost.com.au", "nzpost.co.nz", "sendle.com", "amazonlogistics.com", "ship.amazon.com"
+        ]
+      }
+    },
+    {
+      "id": "work-linkedin-jobs",
+      "name": "work-linkedin-jobs",
+      "category": "Work",
+      "subcategory": "Jobs & Recruiting",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": ["linkedin.com"],
+        "subject_regex": [
+          "\\bjobs?\\b", "\\bjob alert", "\\bapplied\\b", "\\bhiring\\b", "\\brecruiter\\b",
+          "\\bapplication\\b"
+        ]
+      }
+    },
+    {
+      "id": "social-linkedin",
+      "name": "social-linkedin",
+      "category": "Social",
+      "subcategory": "Professional",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": ["linkedin.com"]
+      }
+    },
+    {
+      "id": "social-dating",
+      "name": "social-dating",
+      "category": "Social",
+      "subcategory": "Dating",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "gotinder.com", "match.com", "tinder.com", "bumble.com", "hinge.co", "okcupid.com",
+          "eharmony.com", "plentyoffish.com", "pof.com", "coffeemeetsbagel.com", "grindr.com",
+          "feeld.co", "raya.app", "happn.com", "badoo.com", "zoosk.com", "christianmingle.com",
+          "jdate.com", "elitesingles.com", "silversingles.com", "thursday.app", "lex.app"
+        ]
+      }
+    },
+    {
+      "id": "social-networks",
+      "name": "social-networks",
+      "category": "Social",
+      "subcategory": "Networks",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "facebookmail.com", "facebook.com", "instagram.com", "twitter.com", "x.com",
+          "pinterest.com", "reddit.com", "redditmail.com", "tiktok.com", "snapchat.com",
+          "discord.com", "discordapp.com", "telegram.org", "whatsapp.com", "quora.com",
+          "tumblr.com", "nextdoor.com", "threads.net", "bsky.app", "bluesky.social",
+          "mastodon.social", "mastodon.online", "meta.com", "fb.com", "messenger.com", "signal.org",
+          "flickr.com", "deviantart.com", "behance.net", "dribbble.com", "vk.com", "weibo.com",
+          "line.me", "kakao.com", "wechat.com", "viber.com", "clubhouse.com", "bereal.com",
+          "letterboxd.com", "last.fm", "untappd.com", "vsco.co", "imgur.com", "giphy.com"
+        ]
+      }
+    },
+    {
+      "id": "media-gaming",
+      "name": "media-gaming",
+      "category": "Media & Entertainment",
+      "subcategory": "Gaming",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "steampowered.com", "steamcommunity.com", "valvesoftware.com", "epicgames.com",
+          "playstation.com", "sony.com", "xbox.com", "nintendo.com", "ea.com", "blizzard.com",
+          "battle.net", "ubisoft.com", "riotgames.com", "rockstargames.com", "gog.com",
+          "humblebundle.com", "itch.io", "roblox.com", "minecraft.net", "mojang.com",
+          "activision.com", "2k.com", "bethesda.net", "twitch.tv", "origin.com",
+          "leagueoflegends.com", "wizards.com", "magicthegathering.com", "warhammer.com",
+          "games-workshop.com", "paradoxinteractive.com", "square-enix.com", "bandainamcoent.com",
+          "capcom.com", "sega.com", "konami.com", "supercell.com", "king.com", "zynga.com",
+          "playstationnetwork.com", "nvidia.com", "geforcenow.com", "fanatical.com",
+          "greenmangaming.com"
+        ]
+      }
+    },
+    {
+      "id": "media-tickets",
+      "name": "media-tickets",
+      "category": "Media & Entertainment",
+      "subcategory": "Events & Tickets",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "ticketmaster.com", "livenation.com", "eventbrite.com", "stubhub.com", "seatgeek.com",
+          "axs.com", "vividseats.com", "fandango.com", "atomtickets.com", "bandsintown.com",
+          "songkick.com", "dice.fm", "ticketweb.com", "tickpick.com", "gametime.co", "viagogo.com",
+          "universe.com", "meetup.com", "luma.com", "lu.ma", "partiful.com", "splashthat.com",
+          "cinemark.com", "amctheatres.com", "regmovies.com", "regalcinemas.com", "alamo.com",
+          "drafthouse.com", "fever.com", "todaytix.com", "telecharge.com", "broadway.com",
+          "goldstar.com", "ticketleap.com", "showclix.com"
+        ]
+      }
+    },
+    {
+      "id": "media-books",
+      "name": "media-books",
+      "category": "Media & Entertainment",
+      "subcategory": "Books & Audio",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "audible.com", "goodreads.com", "kobo.com", "libro.fm", "scribd.com", "wattpad.com",
+          "libbyapp.com", "overdrive.com", "hoopladigital.com", "storygraph.com", "bookbub.com",
+          "barnesandnoble.com", "bn.com", "bookshop.org", "thriftbooks.com", "abebooks.com",
+          "audiobooks.com", "kindle.com", "comixology.com", "webtoons.com", "royalroad.com",
+          "archiveofourown.org"
+        ]
+      }
+    },
+    {
+      "id": "media-streaming",
+      "name": "media-streaming",
+      "category": "Media & Entertainment",
+      "subcategory": "Streaming",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "netflix.com", "hulu.com", "disneyplus.com", "disney.com", "hbomax.com", "max.com",
+          "primevideo.com", "peacocktv.com", "paramountplus.com", "paramount.com", "spotify.com",
+          "youtube.com", "youtubemail.com", "twitch.tv", "crunchyroll.com", "pandora.com",
+          "tidal.com", "soundcloud.com", "deezer.com", "plex.tv", "vimeo.com", "dazn.com",
+          "espn.com", "sling.com", "fubo.tv", "philo.com", "appletv.com", "tv.apple.com",
+          "starz.com", "showtime.com", "amcplus.com", "amc.com", "britbox.com", "discoveryplus.com",
+          "curiositystream.com", "mubi.com", "criterionchannel.com", "shudder.com", "crackle.com",
+          "tubitv.com", "pluto.tv", "roku.com", "siriusxm.com", "iheart.com", "bandcamp.com",
+          "qobuz.com", "nebula.tv", "floatplane.com", "patreon.com", "kick.com", "masterclass.com"
+        ]
+      }
+    },
+    {
+      "id": "dev-code",
+      "name": "dev-code",
+      "category": "Dev",
+      "subcategory": "Code Hosting",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "github.com", "gitlab.com", "bitbucket.org", "sr.ht", "codeberg.org",
+          "githubusercontent.com", "githubapp.com", "gitea.io", "sourceforge.net", "launchpad.net"
+        ]
+      }
+    },
+    {
+      "id": "dev-ci",
+      "name": "dev-ci",
+      "category": "Dev",
+      "subcategory": "CI & Builds",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "circleci.com", "travis-ci.com", "travis-ci.org", "buildkite.com", "jenkins.io",
+          "codecov.io", "coveralls.io", "sonarcloud.io", "sonarsource.com", "snyk.io",
+          "dependabot.com", "renovatebot.com", "semaphoreci.com", "drone.io", "appveyor.com",
+          "codeship.com", "bitrise.io", "fastlane.tools", "testflight.apple.com", "expo.dev",
+          "browserstack.com", "saucelabs.com", "cypress.io", "percy.io", "chromatic.com",
+          "lambdatest.com"
+        ]
+      }
+    },
+    {
+      "id": "dev-cloud",
+      "name": "dev-cloud",
+      "category": "Dev",
+      "subcategory": "Cloud & Hosting",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "aws.amazon.com", "amazonaws.com", "cloud.google.com", "azure.microsoft.com", "azure.com",
+          "digitalocean.com", "linode.com", "akamai.com", "vultr.com", "hetzner.com", "ovh.com",
+          "ovhcloud.com", "scaleway.com", "vercel.com", "netlify.com", "heroku.com",
+          "salesforce-heroku.com", "render.com", "fly.io", "railway.app", "cloudflare.com",
+          "fastly.com", "supabase.com", "supabase.io", "mongodb.com", "planetscale.com",
+          "neon.tech", "redis.com", "redislabs.com", "sentry.io", "datadoghq.com", "newrelic.com",
+          "pagerduty.com", "grafana.com", "hashicorp.com", "terraform.io", "docker.com", "okta.com",
+          "auth0.com", "twilio.com", "sendgrid.com", "mailgun.com", "postmarkapp.com",
+          "sparkpost.com", "algolia.com", "elastic.co", "confluent.io", "snowflake.com",
+          "databricks.com", "dbt.com", "fivetran.com", "airbyte.com", "segment.com", "mixpanel.com",
+          "amplitude.com", "posthog.com", "launchdarkly.com", "statuspage.io",
+          "atlassian-status.com", "uptimerobot.com", "pingdom.com", "betterstack.com",
+          "logtail.com", "papertrailapp.com", "loggly.com", "rollbar.com", "bugsnag.com",
+          "honeycomb.io", "lightstep.com", "cockroachlabs.com", "timescale.com", "upstash.com",
+          "convex.dev", "firebase.google.com", "appwrite.io", "pocketbase.io", "deno.com", "bun.sh",
+          "stackblitz.com", "codesandbox.io", "glitch.com", "replit.com", "gitpod.io", "coder.com",
+          "tailscale.com", "ngrok.com", "zerotier.com", "wireguard.com", "backblaze.com",
+          "wasabi.com", "idrive.com", "storj.io"
+        ]
+      }
+    },
+    {
+      "id": "dev-packages",
+      "name": "dev-packages",
+      "category": "Dev",
+      "subcategory": "Packages & Registries",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "npmjs.com", "npmjs.org", "pypi.org", "python.org", "rubygems.org", "crates.io",
+          "rust-lang.org", "hex.pm", "packagist.org", "nuget.org", "maven.org", "anaconda.com",
+          "conda.io", "jsr.io", "deno.land", "pub.dev", "cocoapods.org", "homebrew.sh",
+          "flathub.org", "snapcraft.io", "launchpad.net", "debian.org", "ubuntu.com",
+          "canonical.com", "archlinux.org", "fedoraproject.org", "redhat.com", "opensuse.org",
+          "kernel.org", "apache.org", "eclipse.org", "gnu.org", "fsf.org", "linuxfoundation.org",
+          "cncf.io", "openssf.org", "kubernetes.io"
+        ]
+      }
+    },
+    {
+      "id": "dev-domains",
+      "name": "dev-domains",
+      "category": "Dev",
+      "subcategory": "Domains & Hosting",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "namecheap.com", "godaddy.com", "porkbun.com", "domains.google", "hover.com", "gandi.net",
+          "name.com", "dynadot.com", "enom.com", "networksolutions.com", "register.com",
+          "123-reg.co.uk", "ionos.com", "1und1.de", "bluehost.com", "hostgator.com",
+          "dreamhost.com", "siteground.com", "wpengine.com", "kinsta.com", "flywheel.com",
+          "pantheon.io", "a2hosting.com", "inmotionhosting.com", "hostinger.com", "namesilo.com",
+          "epik.com", "dnsimple.com", "dnsmadeeasy.com", "he.net", "afraid.org", "duckdns.org",
+          "no-ip.com", "dyn.com", "icann.org", "verisign.com", "letsencrypt.org", "digicert.com",
+          "sectigo.com", "globalsign.com", "zerossl.com", "ssls.com", "namebright.com", "sedo.com",
+          "afternic.com", "dan.com", "squadhelp.com"
+        ]
+      }
+    },
+    {
+      "id": "dev-community",
+      "name": "dev-community",
+      "category": "Dev",
+      "subcategory": "Community",
+      "confidence": 0.85,
+      "match": {
+        "domain_is": [
+          "stackoverflow.com", "stackexchange.com", "dev.to", "hashnode.com", "freecodecamp.org",
+          "kaggle.com", "huggingface.co", "producthunt.com", "ycombinator.com",
+          "news.ycombinator.com", "readthedocs.org", "readthedocs.io", "leetcode.com",
+          "hackerrank.com", "hackerearth.com", "codewars.com", "codeforces.com", "exercism.org",
+          "advent-of-code.com", "adventofcode.com", "devpost.com", "hackathon.com", "mlh.io",
+          "gitbook.com", "gitbook.io", "rust-users.org", "discourse.org", "discuss.python.org",
+          "lobste.rs", "tildes.net", "hackaday.com", "hackaday.io", "instructables.com",
+          "adafruit.com", "sparkfun.com", "arduino.cc", "raspberrypi.com", "raspberrypi.org",
+          "hackster.io", "thingiverse.com", "printables.com", "prusa3d.com", "bambulab.com",
+          "makerbot.com", "ultimaker.com", "creality.com", "octoprint.org", "platformio.org",
+          "seeedstudio.com", "pine64.org", "framework.computer", "system76.com",
+          "tuxedocomputers.com", "purism.org", "kde.org", "gnome.org", "xfce.org",
+          "libreoffice.org", "thunderbird.net", "mozilla.org", "videolan.org", "blender.org",
+          "gimp.org", "inkscape.org", "krita.org", "obsproject.com", "audacityteam.org",
+          "handbrake.fr", "ffmpeg.org"
+        ]
+      }
+    },
+    {
+      "id": "soft-ai",
+      "name": "soft-ai",
+      "category": "Software & Services",
+      "subcategory": "AI Tools",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "openai.com", "anthropic.com", "midjourney.com", "perplexity.ai", "mistral.ai",
+          "cohere.com", "cohere.ai", "replicate.com", "elevenlabs.io", "runwayml.com",
+          "stability.ai", "groq.com", "together.ai", "x.ai", "cursor.com", "cursor.sh",
+          "codeium.com", "windsurf.com", "tabnine.com", "sourcegraph.com", "poe.com",
+          "character.ai", "suno.com", "udio.com", "pika.art", "ideogram.ai", "leonardo.ai",
+          "lumalabs.ai", "krea.ai", "civitai.com", "gamma.app", "tome.app", "beautiful.ai",
+          "jasper.ai", "copy.ai", "writesonic.com", "notion.ai", "otter.ai", "fireflies.ai",
+          "descript.com", "synthesia.io", "heygen.com", "d-id.com", "deepl.com", "grammarly.com",
+          "quillbot.com", "wolframalpha.com", "wolfram.com", "lmstudio.ai", "ollama.com",
+          "ollama.ai", "openrouter.ai", "fireworks.ai", "anyscale.com", "modal.com", "lambda.ai",
+          "lambdalabs.com", "coreweave.com", "vast.ai", "runpod.io", "paperspace.com",
+          "weights-biases.com", "wandb.ai", "langchain.com", "llamaindex.ai", "pinecone.io",
+          "weaviate.io", "qdrant.tech", "chroma.com", "trychroma.com"
+        ]
+      }
+    },
+    {
+      "id": "work-meetings",
+      "name": "work-meetings",
+      "category": "Work",
+      "subcategory": "Meetings",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "zoom.us", "zoom.com", "webex.com", "gotomeeting.com", "goto.com", "calendly.com",
+          "doodle.com", "cal.com", "whereby.com", "riverside.fm", "teams.microsoft.com",
+          "meet.google.com", "chorus.ai", "gong.io", "bluejeans.com", "ringcentral.com",
+          "dialpad.com", "8x8.com", "vonage.com", "mightycall.com", "gather.town", "around.co",
+          "pop.com", "tuple.app", "pairing.dev", "streamyard.com", "restream.io", "hopin.com",
+          "airmeet.com", "bevy.com", "livestorm.co", "demio.com", "crowdcast.io", "on24.com",
+          "bigmarker.com", "skype.com", "jitsi.org", "8x8.vc"
+        ]
+      }
+    },
+    {
+      "id": "work-signing",
+      "name": "work-signing",
+      "category": "Work",
+      "subcategory": "Documents & Signing",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "docusign.com", "docusign.net", "hellosign.com", "dropboxsign.com", "pandadoc.com",
+          "adobesign.com", "echosign.com", "signnow.com", "eversign.com", "signwell.com",
+          "yousign.com", "legalzoom.com", "rocketlawyer.com", "clio.com", "nolo.com",
+          "trustandwill.com", "ancestry.com", "23andme.com", "notarize.com", "proof.com",
+          "notarycam.com", "docparser.com", "jotform-sign.com", "contractbook.com",
+          "ironcladapp.com", "juro.com", "conga.com", "agiloft.com", "avodocs.com", "termly.io",
+          "iubenda.com", "cookiebot.com", "onetrust.com", "osano.com", "clearbit.com",
+          "zoominfo.com"
+        ]
+      }
+    },
+    {
+      "id": "work-hr",
+      "name": "work-hr",
+      "category": "Work",
+      "subcategory": "Payroll & HR",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "gusto.com", "adp.com", "workday.com", "myworkday.com", "paychex.com", "rippling.com",
+          "justworks.com", "trinet.com", "bamboohr.com", "namely.com", "deel.com", "remote.com",
+          "paycom.com", "paylocity.com", "expensify.com", "brex.com", "ramp.com", "concur.com",
+          "concursolutions.com", "navan.com", "tripactions.com", "zenefits.com", "papayaglobal.com",
+          "oysterhr.com", "velocity.global", "hibob.com", "personio.com", "factorialhr.com",
+          "lattice.com", "15five.com", "cultureamp.com", "leapsome.com", "culturex.com",
+          "carta-equity.com", "shareworks.com", "computershare.com", "equiniti.com", "solium.com",
+          "morganstanleyatwork.com", "benefitfocus.com", "healthequity.com", "wageworks.com",
+          "fsastore.com", "lifeworks.com", "perkspot.com", "tangoe.com", "insperity.com",
+          "oneworkplace.com", "ceridian.com", "dayforce.com", "ukg.com", "kronos.com",
+          "saplinglearning.com"
+        ]
+      }
+    },
+    {
+      "id": "work-jobs",
+      "name": "work-jobs",
+      "category": "Work",
+      "subcategory": "Jobs & Recruiting",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "indeed.com", "glassdoor.com", "ziprecruiter.com", "greenhouse.io", "greenhouse-mail.io",
+          "lever.co", "workable.com", "ashbyhq.com", "smartrecruiters.com", "wellfound.com",
+          "monster.com", "dice.com", "joinhandshake.com", "handshake.com", "jobvite.com",
+          "icims.com", "myworkdayjobs.com", "taleo.net", "successfactors.com", "breezy.hr",
+          "recruitee.com", "jazzhr.com", "applytojob.com", "hire.lever.co", "careerbuilder.com",
+          "simplyhired.com", "snagajob.com", "flexjobs.com", "remoteok.com", "weworkremotely.com",
+          "remotive.com", "builtin.com", "themuse.com", "otta.com", "hired.com", "triplebyte.com",
+          "vettery.com", "angellist.com", "levels.fyi", "blind.com", "teamblind.com",
+          "comparably.com", "kununu.com", "naukri.com", "seek.com.au", "reed.co.uk",
+          "totaljobs.com", "stepstone.de", "jobs.ch", "apec.fr", "pole-emploi.fr",
+          "francetravail.fr", "usajobs.gov", "jobot.com", "robert-half.com", "roberthalf.com",
+          "kellyservices.com", "manpower.com", "adecco.com", "randstad.com", "kforce.com",
+          "teksystems.com", "insightglobal.com", "aerotek.com", "cybercoders.com", "hays.com",
+          "michaelpage.com"
+        ]
+      }
+    },
+    {
+      "id": "work-collab",
+      "name": "work-collab",
+      "category": "Work",
+      "subcategory": "Collaboration",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "slack.com", "notion.so", "notion.com", "asana.com", "trello.com", "atlassian.com",
+          "atlassian.net", "jira.com", "monday.com", "clickup.com", "airtable.com", "figma.com",
+          "miro.com", "linear.app", "coda.io", "basecamp.com", "37signals.com", "smartsheet.com",
+          "lucid.co", "lucidchart.com", "lucid.app", "canva.com", "loom.com", "mural.co",
+          "whimsical.com", "excalidraw.com", "obsidian.md", "roamresearch.com", "logseq.com",
+          "craft.do", "bear.app", "readwise.io", "raindrop.io", "pocket.com", "getpocket.com",
+          "instapaper.com", "feedly.com", "inoreader.com", "zotero.org", "mendeley.com",
+          "overleaf.com", "typeform.com", "jotform.com", "tally.so", "fillout.com", "glide.com",
+          "retool.com", "zapier.com", "ifttt.com", "make.com", "integromat.com", "n8n.io",
+          "pipedream.com", "workato.com", "tray.io", "bubble.io", "webflow.com", "framer.com",
+          "wix.com", "squarespace.com", "weebly.com", "shopify.com", "bigcommerce.com",
+          "woocommerce.com", "wordpress.com", "wordpress.org", "automattic.com", "ghost.org",
+          "ghost.io"
+        ]
+      }
+    },
+    {
+      "id": "work-business",
+      "name": "work-business",
+      "category": "Work",
+      "subcategory": "Business Tools",
+      "confidence": 0.85,
+      "match": {
+        "domain_is": [
+          "salesforce.com", "force.com", "hubspot.com", "hubspotemail.net", "zendesk.com",
+          "freshdesk.com", "freshworks.com", "intercom.io", "intercom.com", "drift.com",
+          "helpscout.com", "front.com", "pipedrive.com", "close.com", "zoho.com", "quickbooks.com",
+          "xero.com", "freshbooks.com", "waveapps.com", "bill.com", "sage.com", "netsuite.com",
+          "oracle.com", "sap.com", "mailchimp.com", "constantcontact.com", "sendinblue.com",
+          "brevo.com", "klaviyo.com", "omnisend.com", "convertkit.com", "kit.com",
+          "activecampaign.com", "getresponse.com", "aweber.com", "drip.com", "moosend.com",
+          "campaignmonitor.com", "benchmarkemail.com", "sendpulse.com", "semrush.com", "ahrefs.com",
+          "moz.com", "similarweb.com", "hotjar.com", "fullstory.com", "crazyegg.com",
+          "optimizely.com", "vwo.com", "unbounce.com", "leadpages.com", "clickfunnels.com",
+          "kajabi.com", "teachable.com", "thinkific.com", "podia.com", "gumroad.com",
+          "lemonsqueezy.com", "paddle.com", "fastspring.com", "chargebee.com", "recurly.com",
+          "zuora.com", "baremetrics.com", "profitwell.com", "chartmogul.com", "upwork.com",
+          "fiverr.com", "freelancer.com", "toptal.com", "99designs.com", "guru.com",
+          "peopleperhour.com", "contra.com", "braintrust.com", "wellfound.com", "angel.co",
+          "crunchbase.com", "pitchbook.com", "apollo.io", "lusha.com", "outreach.io",
+          "salesloft.com", "gong-io.com", "yesware.com", "mailtrack.io", "docsend.com", "pitch.com",
+          "visme.com", "prezi.com", "slidebean.com"
+        ]
+      }
+    },
+    {
+      "id": "soft-security",
+      "name": "soft-security",
+      "category": "Software & Services",
+      "subcategory": "Security & Privacy",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "1password.com", "agilebits.com", "lastpass.com", "bitwarden.com", "dashlane.com",
+          "keepersecurity.com", "nordpass.com", "roboform.com", "enpass.io", "nordvpn.com",
+          "nordaccount.com", "expressvpn.com", "protonvpn.com", "surfshark.com", "mullvad.net",
+          "privateinternetaccess.com", "cyberghostvpn.com", "ipvanish.com", "windscribe.com",
+          "tunnelbear.com", "hotspotshield.com", "malwarebytes.com", "avast.com", "avg.com",
+          "norton.com", "nortonlifelock.com", "gen.digital", "mcafee.com", "kaspersky.com",
+          "bitdefender.com", "eset.com", "sophos.com", "trendmicro.com", "webroot.com",
+          "f-secure.com", "crowdstrike.com", "sentinelone.com", "paloaltonetworks.com",
+          "fortinet.com", "cisco.com", "ubiquiti.com", "ui.com", "tp-link.com", "netgear.com",
+          "asus.com", "linksys.com", "eero.com", "firewalla.com", "pi-hole.net", "adguard.com",
+          "nextdns.io", "cloudflare-one.com", "authy.com", "yubico.com", "duo.com",
+          "haveibeenpwned.com", "troyhunt.com", "krebsonsecurity.com", "simplelogin.io",
+          "simplelogin.co", "anonaddy.com", "addy.io", "firefox.com", "brave.com", "duckduckgo.com",
+          "vivaldi.com", "opera.com", "tor.eff.org", "torproject.org", "signal.org", "eff.org",
+          "privacytools.io", "privacyguides.org", "cryptpad.fr", "standardnotes.com",
+          "cryptomator.org", "veracrypt.fr"
+        ]
+      }
+    },
+    {
+      "id": "soft-storage",
+      "name": "soft-storage",
+      "category": "Software & Services",
+      "subcategory": "Cloud Storage",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "dropbox.com", "box.com", "wetransfer.com", "mega.nz", "sync.com", "pcloud.com",
+          "icedrive.net", "tresorit.com", "spideroak.com", "onedrive.com", "drive.google.com",
+          "nextcloud.com", "owncloud.com", "synology.com", "qnap.com", "westerndigital.com",
+          "seagate.com", "sandisk.com", "crucial.com", "carbonite.com", "crashplan.com", "mozy.com",
+          "acronis.com", "arqbackup.com", "duplicati.com", "restic.net", "borgbase.com",
+          "rsync.net", "jottacloud.com"
+        ]
+      }
+    },
+    {
+      "id": "soft-productivity",
+      "name": "soft-productivity",
+      "category": "Software & Services",
+      "subcategory": "Productivity",
+      "confidence": 0.85,
+      "match": {
+        "domain_is": [
+          "evernote.com", "todoist.com", "ticktick.com", "any.do", "things.app", "culturedcode.com",
+          "omnigroup.com", "setapp.com", "raycast.com", "alfredapp.com", "rescuetime.com",
+          "toggl.com", "clockify.me", "harvestapp.com", "timely.com", "notion-calendar.com",
+          "fantastical.com", "flexibits.com", "readdle.com", "spark.com", "superhuman.com",
+          "hey.com", "sanebox.com", "unroll.me", "mailstrom.co", "newton.com", "airmail.com",
+          "canary.is", "edison.com", "boomerangapp.com", "mixmax.com", "streak.com", "cloudhq.net",
+          "rapportive.com", "textexpander.com", "keyboardmaestro.com", "hazel.com",
+          "noodlesoft.com", "bartender.com", "cleanshot.com", "shottr.cc", "kapwing.com", "veed.io",
+          "clipchamp.com", "icecream.apps", "wondershare.com", "movavi.com",
+          "filmora.wondershare.com", "techsmith.com", "camtasia.com", "snagit.com",
+          "screencastify.com", "vidyard.com", "wistia.com"
+        ]
+      }
+    },
+    {
+      "id": "health-records",
+      "name": "health-records",
+      "category": "Health",
+      "subcategory": "Appointments & Records",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "mychart.com", "epic.com", "mychartonline.com", "zocdoc.com", "onemedical.com",
+          "teladoc.com", "doctorondemand.com", "amwell.com", "mdlive.com", "sesamecare.com",
+          "carbonhealth.com", "parsleyhealth.com", "quest-diagnostics.com", "questdiagnostics.com",
+          "labcorp.com", "plushcare.com", "everlywell.com", "letsgetchecked.com"
+        ]
+      }
+    },
+    {
+      "id": "health-pharmacy",
+      "name": "health-pharmacy",
+      "category": "Health",
+      "subcategory": "Pharmacy & Care",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "cvs.com", "walgreens.com", "riteaid.com", "goodrx.com", "express-scripts.com",
+          "optum.com", "optumrx.com", "caremark.com", "humana.com", "capsule.com", "alto.com",
+          "pillpack.com", "costcopharmacy.com", "walmartpharmacy.com", "medicare.gov", "cms.gov",
+          "healthcare.gov", "blinkhealth.com", "singlecare.com", "rxsaver.com", "wellrx.com",
+          "ro.co", "hims.com", "forhims.com", "forhers.com", "nurx.com", "curology.com",
+          "apostrophe.com", "lemonaid.com", "oscarhealth.com", "kp.org", "kaiserpermanente.org",
+          "aetna.com", "cigna.com", "uhc.com", "unitedhealthcare.com", "anthem.com", "bcbs.com",
+          "bluecrossma.com", "bcbsil.com", "bcbstx.com", "highmarkbcbs.com", "emblemhealth.com",
+          "empireblue.com", "molinahealthcare.com", "centene.com", "ambetter.com", "wellcare.com",
+          "tricare.mil", "va.gov", "insidetracker.com", "viome.com", "zoe.com", "levels.com",
+          "cgm.com", "dexcom.com", "abbott.com", "freestyle.com", "tandemdiabetes.com",
+          "omnipod.com", "medtronic.com", "philips.com", "invisalign.com", "smiledirectclub.com",
+          "byte.com", "aspendental.com", "delta-dental.com", "deltadental.com",
+          "metlife-dental.com", "guardiananytime.com", "vsp.com", "eyemed.com", "1800contacts.com",
+          "lenscrafters.com", "zennioptical.com", "coastal.com", "contactsdirect.com",
+          "dentalselect.com"
+        ]
+      }
+    },
+    {
+      "id": "health-fitness",
+      "name": "health-fitness",
+      "category": "Health",
+      "subcategory": "Fitness",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "strava.com", "garmin.com", "fitbit.com", "myfitnesspal.com", "onepeloton.com",
+          "peloton.com", "whoop.com", "ouraring.com", "oura.com", "nrc.nike.com", "runkeeper.com",
+          "mapmyrun.com", "alltrails.com", "komoot.com", "trailforks.com", "gaiagps.com",
+          "onxmaps.com", "outdooractive.com", "fitbod.me", "caloriecount.com", "loseit.com",
+          "noom.com", "weightwatchers.com", "ww.com", "cronometer.com", "macrofactor.com",
+          "eight-sleep.com", "eightsleep.com", "tonal.com", "mirror.co", "hydrow.com", "zwift.com",
+          "trainingpeaks.com", "trainerroad.com", "wahoofitness.com", "polar.com", "suunto.com",
+          "coros.com", "amazfit.com", "zepp.com", "withings.com", "omron.com", "eufy.com",
+          "xiaomi.com", "mi.com", "planetfitness.com", "orangetheory.com", "anytimefitness.com",
+          "equinox.com", "24hourfitness.com", "lifetime.life", "lifetimefitness.com", "crunch.com",
+          "goldsgym.com", "ymca.org", "classpass.com", "mindbody.com", "mindbodyonline.com",
+          "glofox.com", "wodify.com", "pushpress.com", "beachbody.com", "bodybuilding.com",
+          "musclepharm.com", "gnc.com", "vitaminshoppe.com", "iherb.com", "thorne.com",
+          "athleticgreens.com", "drinkag1.com", "huel.com", "soylent.com", "mudwtr.com",
+          "ritual.com", "care-of.com", "hum.com", "gummies.com", "olly.com", "seed.com",
+          "pendulumlife.com"
+        ]
+      }
+    },
+    {
+      "id": "health-wellness",
+      "name": "health-wellness",
+      "category": "Health",
+      "subcategory": "Wellness",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "headspace.com", "calm.com", "insighttimer.com", "ten-percent.com", "tenpercent.com",
+          "betterhelp.com", "talkspace.com", "cerebral.com", "brightside.com", "ontrack.com",
+          "lyra.com", "lyrahealth.com", "springhealth.com", "modernhealth.com", "ginger.com",
+          "woebot.io", "wysa.com", "sanvello.com", "happify.com", "moodfit.com", "daylio.net",
+          "bearable.app", "flo.health", "clue.com", "glowing.com", "natural-cycles.com",
+          "naturalcycles.com", "ovia.com", "kindara.com", "whattoexpect.com", "thebump.com",
+          "babycenter.com", "parents.com", "kindbody.com", "progyny.com", "maven.com",
+          "mavenclinic.com", "carrot.com", "carrotfertility.com", "tia.com", "hers.com",
+          "keeps.com", "thirty-madison.com", "liquid-iv.com", "pelotoncycle.com"
+        ]
+      }
+    },
+    {
+      "id": "edu-learning",
+      "name": "edu-learning",
+      "category": "Education",
+      "subcategory": "Courses & School",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "coursera.org", "udemy.com", "edx.org", "khanacademy.org", "skillshare.com",
+          "duolingo.com", "babbel.com", "rosettastone.com", "memrise.com", "brilliant.org",
+          "codecademy.com", "pluralsight.com", "masterclass.com", "datacamp.com", "udacity.com",
+          "futurelearn.com", "lynda.com", "oreilly.com", "safaribooksonline.com", "manning.com",
+          "packtpub.com", "pragprog.com", "educative.io", "frontendmasters.com", "egghead.io",
+          "laracasts.com", "treehouse.com", "scrimba.com", "boot.dev", "theodinproject.com",
+          "freecodecamp.org", "instructure.com", "canvaslms.com", "blackboard.com", "d2l.com",
+          "brightspace.com", "schoology.com", "powerschool.com", "classdojo.com",
+          "parentsquare.com", "remind.com", "seesaw.me", "google-classroom.com",
+          "classroom.google.com", "collegeboard.org", "commonapp.org", "act.org", "ets.org",
+          "pearson.com", "pearsonvue.com", "prometric.com", "mcgraw-hill.com", "mheducation.com",
+          "cengage.com", "wiley.com", "chegg.com", "coursehero.com", "quizlet.com",
+          "gradescope.com", "turnitin.com", "proctorio.com", "examsoft.com", "niche.com",
+          "naviance.com", "scoir.com", "unigo.com", "fastweb.com", "scholarships.com",
+          "sallie-mae.com", "salliemae.com", "tuition.io", "nelnet-education.com", "academia.edu",
+          "researchgate.net", "jstor.org", "springer.com", "elsevier.com", "sciencedirect.com",
+          "nature.com", "science.org", "arxiv.org", "ssrn.com", "orcid.org", "scholar.google.com",
+          "semanticscholar.org", "pubmed.gov", "ieee.org", "acm.org", "aps.org", "acs.org",
+          "ams.org", "maa.org", "siam.org", "mit.edu", "stanford.edu", "harvard.edu",
+          "berkeley.edu", "ox.ac.uk", "cam.ac.uk", "imperial.ac.uk"
+        ]
+      }
+    },
+    {
+      "id": "edu-suffix",
+      "name": "edu-suffix",
+      "category": "Education",
+      "subcategory": "Courses & School",
+      "confidence": 0.85,
+      "match": {
+        "domain_suffix": [".edu", ".ac.uk", ".edu.au", ".ac.jp", ".edu.cn", ".ac.in"]
+      }
+    },
+    {
+      "id": "causes-donations",
+      "name": "causes-donations",
+      "category": "Causes & Politics",
+      "subcategory": "Donations & Charity",
+      "confidence": 0.85,
+      "match": {
+        "domain_is": [
+          "gofundme.com", "donorbox.org", "givedirectly.org", "redcross.org", "unicef.org",
+          "unicefusa.org", "wikimedia.org", "wikipedia.org", "aclu.org", "eff.org",
+          "savethechildren.org", "wwf.org", "worldwildlife.org", "humanesociety.org", "aspca.org",
+          "doctorswithoutborders.org", "msf.org", "charitywater.org", "kiva.org",
+          "gatesfoundation.org", "feedingamerica.org", "habitat.org", "stjude.org", "cancer.org",
+          "heart.org", "lungusa.org", "diabetes.org", "alz.org", "komen.org", "autismspeaks.org",
+          "specialolympics.org", "unitedway.org", "salvationarmy.org", "salvationarmyusa.org",
+          "goodwill.org", "directrelief.org", "oxfam.org", "care.org", "worldvision.org",
+          "compassion.com", "plan-international.org", "amnesty.org", "hrw.org", "greenpeace.org",
+          "sierraclub.org", "nrdc.org", "edf.org", "nature.org", "audubon.org", "conservation.org",
+          "rainforestalliance.org", "ducks.org", "nra.org", "everytown.org", "momsdemandaction.org",
+          "plannedparenthood.org", "naacp.org", "splcenter.org", "adl.org", "lambdalegal.org",
+          "hrc.org", "thetrevorproject.org", "crisistextline.org", "samaritans.org", "nami.org",
+          "mhanational.org", "kff.org", "givelively.org", "classy.org", "justgiving.com",
+          "virginmoneygiving.com", "jgive.com", "benevity.org", "benevity.com",
+          "networkforgood.org", "paypal-giving.com", "fundraise.com", "crowdrise.com",
+          "indiegogo.com", "kickstarter.com", "change.org", "moveon.org", "avaaz.org", "care2.com",
+          "petitions.whitehouse.gov", "actionnetwork.org", "mobilize.us", "everyaction.com",
+          "ngpvan.com", "salsalabs.com", "bonterra.com", "blackbaud.com", "raisedonors.com",
+          "donately.com", "givebutter.com", "zeffy.com", "bloomerang.com", "neoncrm.com"
+        ]
+      }
+    },
+    {
+      "id": "causes-politics",
+      "name": "causes-politics",
+      "category": "Causes & Politics",
+      "subcategory": "Political",
+      "confidence": 0.88,
+      "match": {
+        "domain_is": [
+          "actblue.com", "winred.com", "democrats.org", "gop.com", "dnc.org", "rnc.org", "dccc.org",
+          "dscc.org", "nrcc.org", "nrsc.org", "dga.net", "rga.org", "democratic.org",
+          "republicans.com", "trump.com", "donaldjtrump.com", "joebiden.com", "whitehouse.gov",
+          "senate.gov", "house.gov", "congress.gov", "vote.org", "vote.gov", "vote411.org",
+          "turbovote.org", "rockthevote.org", "headcount.org", "ballotpedia.org", "opensecrets.org",
+          "fec.gov", "fivethirtyeight.com", "politico.com", "thehill.com", "realclearpolitics.com",
+          "ourrevolution.com", "berniesanders.com", "elizabethwarren.com", "aoc.com",
+          "kamalaharris.com", "gavinnewsom.com", "rondesantis.com", "nikkihaley.com",
+          "vivek2024.com", "robertfkennedyjr.com", "jillstein.com", "libertarian.org", "lp.org",
+          "gp.org", "greenparty.org", "constitutionparty.com", "workingfamilies.org",
+          "indivisible.org", "swingleft.org", "flipthewest.org", "runforsomething.net",
+          "emilyslist.org", "votolatino.org", "votosmart.org"
+        ]
+      }
+    },
+    {
+      "id": "gov-official",
+      "name": "gov-official",
+      "category": "Government",
+      "subcategory": "Official Notices",
+      "confidence": 0.88,
+      "match": {
+        "domain_suffix": [
+          ".gov", ".gov.uk", ".gov.au", ".gc.ca", ".gouv.fr", ".gob.es", ".gov.in", ".gov.ie",
+          ".gov.nz", ".mil", ".admin.ch", ".bund.de", ".europa.eu"
+        ]
+      }
+    },
+    {
+      "id": "home-realestate",
+      "name": "home-realestate",
+      "category": "Home & Auto",
+      "subcategory": "Real Estate & Home",
+      "confidence": 0.86,
+      "match": {
+        "domain_is": [
+          "zillow.com", "redfin.com", "realtor.com", "trulia.com", "apartments.com", "rent.com",
+          "zumper.com", "hotpads.com", "streeteasy.com", "rightmove.co.uk", "zoopla.co.uk",
+          "homes.com", "compass.com", "opendoor.com", "offerpad.com", "loopnet.com",
+          "loopnet-rent.com", "apartmentlist.com", "padmapper.com", "rentcafe.com", "appfolio.com",
+          "buildium.com", "avail.co", "cozy.co", "renthop.com", "rentometer.com", "zillowgroup.com",
+          "zillowrentals.com", "century21.com", "remax.com", "coldwellbanker.com", "kw.com",
+          "kellerwilliams.com", "bhhs.com", "sothebysrealty.com", "exprealty.com",
+          "howardhanna.com", "weichert.com", "homelight.com", "knock.com", "orchard.com",
+          "clever-real-estate.com", "clever.com", "houzz.com", "angi.com", "homeadvisor.com",
+          "thumbtack.com", "taskrabbit.com", "handy.com", "porch.com", "ring.com", "simplisafe.com",
+          "adt.com", "vivint.com", "frontpointsecurity.com", "abode.com", "nest.com", "wyze.com",
+          "arlo.com", "sonos.com", "ecobee.com", "smartthings.com", "lutron.com", "philips-hue.com",
+          "meethue.com", "ikeadesign.com", "homedepot-services.com", "lennar.com", "drhorton.com",
+          "pulte.com", "tollbrothers.com", "kbhome.com", "firestonecompleteautocare.com",
+          "openroad.com"
+        ]
+      }
+    },
+    {
+      "id": "home-auto",
+      "name": "home-auto",
+      "category": "Home & Auto",
+      "subcategory": "Vehicles",
+      "confidence": 0.86,
+      "match": {
+        "domain_is": [
+          "toyota.com", "ford.com", "gm.com", "chevrolet.com", "honda.com", "nissanusa.com",
+          "hyundaiusa.com", "kia.com", "subaru.com", "mazdausa.com", "bmw.com", "bmwusa.com",
+          "mbusa.com", "mercedes-benz.com", "audiusa.com", "vw.com", "volvocars.com", "lexus.com",
+          "acura.com", "tesla.com", "rivian.com", "lucidmotors.com", "polestar.com", "carmax.com",
+          "autotrader.com", "cars.com", "carfax.com", "cargurus.com", "truecar.com", "edmunds.com",
+          "kbb.com", "autonation.com", "vroom.com", "aaa.com", "jiffylube.com", "tirerack.com",
+          "discounttire.com", "pepboys.com", "autozone.com", "oreillyauto.com",
+          "advanceautoparts.com", "napaonline.com", "carparts.com", "rockauto.com", "midas.com",
+          "meineke.com", "valvoline.com", "safelite.com", "goodyear.com", "michelinman.com",
+          "bridgestone.com", "repairpal.com", "caranddriver.com", "motortrend.com",
+          "roadandtrack.com", "jalopnik.com", "carscoops.com"
+        ]
+      }
+    },
+    {
+      "id": "soft-vendors",
+      "name": "soft-vendors",
+      "category": "Software & Services",
+      "subcategory": "Product Updates",
+      "confidence": 0.8,
+      "match": {
+        "domain_is": [
+          "apple.com", "microsoft.com", "microsoftonline.com", "office.com", "office365.com",
+          "google.com", "adobe.com", "autodesk.com", "jetbrains.com", "unity.com", "mozilla.org",
+          "mozilla.com", "proton.me", "protonmail.com", "pm.me"
+        ],
+        "is_bulk": true
+      }
+    },
+    {
+      "id": "soft-vendor-service",
+      "name": "soft-vendor-service",
+      "category": "Software & Services",
+      "subcategory": "Product Updates",
+      "confidence": 0.7,
+      "match": {
+        "domain_is": ["apple.com", "microsoft.com", "google.com", "adobe.com", "proton.me", "protonmail.com"],
+        "local_regex": [
+          "^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|info|news(letter)?|support|help|billing|orders?|shipping|service|team|hello|hi|welcome|updates?|mailer|admin|accounts?|security|customer(service|care|support)|marketing|offers|deals|promo(s|tions)?|sales|contact|bounce|auto|system|reply|feedback|store|email|e-?mail|digest|receipts?|invoices?|payments?|statements?|ecommunications?|communications?|membership|rewards|member|care|enquir(y|ies)|inquiries|booking|reservations?|tickets?|events?|press|media|jobs|careers|recruiting|hr|noreply\\+.*)$"
+        ]
+      }
+    },
+    {
+      "id": "soft-misc",
+      "name": "soft-misc",
+      "category": "Software & Services",
+      "subcategory": "Product Updates",
+      "confidence": 0.78,
+      "match": {
+        "domain_is": [
+          "apple.com", "microsoft.com", "microsoftonline.com", "office.com", "office365.com",
+          "adobe.com", "autodesk.com", "jetbrains.com", "unity.com", "unrealengine.com",
+          "sketch.com", "affinity.serif.com", "serif.com", "maxon.net", "blackmagicdesign.com",
+          "avid.com", "ableton.com", "native-instruments.com", "steinberg.net", "reaper.fm",
+          "splice.com", "loopmasters.com", "bitwig.com", "image-line.com", "propellerheads.com",
+          "reasonstudios.com", "presonus.com", "focusrite.com", "universal-audio.com", "waves.com",
+          "izotope.com", "fabfilter.com", "soundtoys.com", "arturia.com", "korg.com", "roland.com",
+          "yamaha.com", "fender.com", "gibson.com", "guitarcenter.com", "sweetwater.com",
+          "reverb.com", "thomann.de"
+        ]
+      }
+    },
+    {
+      "id": "shop-returns",
+      "name": "shop-returns",
+      "category": "Shopping",
+      "subcategory": "Returns & Refunds",
+      "confidence": 0.88,
+      "match": {
+        "subject_regex": [
+          "\\breturn (label|request|received|status|confirmation|authorization|instructions|is|has)",
+          "\\brefund (processed|issued|initiated|confirmation|on the way|has been|is on|request|status|for)",
+          "\\byour refund\\b", "\\bwe'?ve received your return\\b",
+          "\\bexchange (request|confirmation)", "\\bcredit (has been )?(issued|applied)\\b",
+          "\\breturn your\\b"
+        ]
+      }
+    },
+    {
+      "id": "shop-shipping",
+      "name": "shop-shipping",
+      "category": "Shopping",
+      "subcategory": "Shipping",
+      "confidence": 0.9,
+      "match": {
+        "subject_regex": [
+          "\\b(has|have|just) shipped\\b",
+          "\\bshipment (notification|update|confirmation|is on|has)\\b", "\\bon (its|the) way\\b",
+          "\\bout for delivery\\b", "\\b(has been|was|is) delivered\\b",
+          "\\bdelivery (update|notification|attempt|scheduled|status|exception|delay)\\b",
+          "\\btracking (number|information|update|details|id)\\b",
+          "\\byour (package|parcel|shipment)\\b", "\\barriving (today|tomorrow|soon|on|by)\\b",
+          "^(shipped|delivered|dispatched)\\s*:", "\\bwe'?ve shipped\\b", "\\bdispatched\\b",
+          "\\bpackage (delivered|arriving|update|left|was)\\b",
+          "\\border .{0,25}(shipped|delivered)\\b", "\\bpick-?up (is )?ready\\b",
+          "\\bready for pick-?up\\b", "\\bdelayed shipment\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": ["\\bnewsletter\\b", "\\bsale\\b", "\\b\\d+% off\\b"]
+      }
+    },
+    {
+      "id": "travel-booking",
+      "name": "travel-booking",
+      "category": "Travel",
+      "subcategory": "Bookings",
+      "confidence": 0.87,
+      "match": {
+        "subject_regex": [
+          "\\b(flight|boarding pass|e-?ticket|itinerary|check-?in|reservation|booking|trip|stay)\\b.{0,15}\\b(confirmation|confirmed|receipt|details|reminder|is open|now open|information|update|change[sd]?)\\b",
+          "\\byour (upcoming )?(trip|flight|stay|booking|reservation|itinerary)\\b",
+          "\\bboarding pass\\b", "\\bweb check-?in\\b", "\\bgate change\\b",
+          "\\bflight (delay|cancel|schedule|status)",
+          "\\b(hotel|car rental|rental car) (reservation|booking|confirmation)\\b",
+          "\\btravel (itinerary|confirmation|documents|insurance)\\b",
+          "\\bbooking (id|reference|number|ref)\\b", "\\bcheck-?in (is )?(now )?open\\b",
+          "\\btrip to\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": ["\\bsale\\b", "\\bdeals?\\b", "\\b\\d+% off\\b", "\\bnewsletter\\b"]
+      }
+    },
+    {
+      "id": "media-tickets-subject",
+      "name": "media-tickets-subject",
+      "category": "Media & Entertainment",
+      "subcategory": "Events & Tickets",
+      "confidence": 0.84,
+      "match": {
+        "subject_regex": [
+          "\\byour (e-?)?tickets?\\b", "\\bticket (confirmation|order|receipt|delivery|transfer)",
+          "\\byou'?re going to\\b", "\\bevent (reminder|details|confirmation)\\b",
+          "\\b(rsvp|you'?re invited)\\b", "\\bregistration (confirmed|confirmation|complete)\\b"
+        ]
+      }
+    },
+    {
+      "id": "health-appointments",
+      "name": "health-appointments",
+      "category": "Health",
+      "subcategory": "Appointments & Records",
+      "confidence": 0.86,
+      "match": {
+        "subject_regex": [
+          "\\bappointment\\b", "\\b(lab|test) results?\\b",
+          "\\bnew (message|document|result)s? (from|in) (your )?(doctor|provider|care team|patient portal|mychart)\\b",
+          "\\bprescription\\b", "\\brefill\\b", "\\bpatient portal\\b", "\\bvaccin(e|ation)\\b",
+          "\\btelehealth\\b", "\\bvisit summary\\b"
+        ]
+      },
+      "exclude": {
+        "subject_regex": ["\\bsale\\b", "\\b\\d+% off\\b"]
+      }
+    },
+    {
+      "id": "shop-orders",
+      "name": "shop-orders",
+      "category": "Shopping",
+      "subcategory": "Orders",
+      "confidence": 0.88,
+      "match": {
+        "subject_regex": [
+          "\\border (confirmation|confirmed|received|details|summary|number|#|placed|update|status|is confirmed|has been)",
+          "\\byour (\\w+ )?order\\b",
+          "\\bthanks? (you )?for (your order|ordering|shopping|your purchase)\\b",
+          "\\bwe'?ve received your order\\b", "\\bpurchase confirmation\\b", "\\byour purchase\\b",
+          "\\bpre-?order\\b", "\\border #?\\d{5,}", "\\bback ?order"
+        ]
+      },
+      "exclude": {
+        "subject_regex": ["\\bsale\\b", "\\b\\d+% off\\b", "\\bfree shipping\\b"]
+      }
+    },
+    {
+      "id": "social-subject",
+      "name": "social-subject",
+      "category": "Social",
+      "subcategory": "Networks",
+      "confidence": 0.8,
+      "match": {
+        "subject_regex": [
+          "\\b(friend request|new follower|followed you|started following|mentioned you|tagged you|commented on|liked your|replied to your|sent you a message|connection request|wants to connect|accepted your invitation|invited you to join)\\b",
+          "\\bnew (message|comment|reply) (from|on)\\b"
+        ]
+      }
+    },
+    {
+      "id": "shop-marketplaces",
+      "name": "shop-marketplaces",
+      "category": "Shopping",
+      "subcategory": "Marketplaces",
+      "confidence": 0.9,
+      "match": {
+        "domain_is": [
+          "ebay.com", "etsy.com", "mercari.com", "poshmark.com", "depop.com", "offerup.com",
+          "craigslist.org", "grailed.com", "thredup.com", "stockx.com", "goat.com", "reverb.com",
+          "vinted.com", "kijiji.ca", "gumtree.com", "letgo.com", "carousell.com", "olx.com",
+          "facebookmail-marketplace.com", "shpock.com", "wallapop.com", "vestiairecollective.com",
+          "therealreal.com", "fashionphile.com", "1stdibs.com", "chairish.com",
+          "everything-but-the-house.com", "ebth.com", "liveauctioneers.com", "invaluable.com",
+          "heritage-auctions.com", "ha.com", "sothebys.com", "christies.com", "bonhams.com",
+          "phillips.com", "bringatrailer.com", "carsandbids.com", "hemmings.com",
+          "coolstuffinc.com", "tcgplayer.com", "cardmarket.com", "pokemoncenter.com", "whatnot.com",
+          "fanatics.com", "bonanza.com", "ruby-lane.com", "rubylane.com", "artfulhome.com",
+          "faire.com", "alibaba.com", "dhgate.com", "made-in-china.com", "globalsources.com",
+          "banggood.com", "gearbest.com", "lightinthebox.com", "miniinthebox.com", "tomtop.com",
+          "zaful.com", "rosegal.com", "romwe.com", "sheinside.com", "cider.com", "wish.com",
+          "joom.com", "mercadolibre.com", "mercadolivre.com.br", "rakuten.com", "rakuten.co.jp",
+          "zozo.jp", "yahoo.co.jp", "flipkart.com", "myntra.com", "snapdeal.com", "meesho.com",
+          "shopee.com", "lazada.com", "tokopedia.com", "bukalapak.com", "coupang.com",
+          "gmarket.co.kr", "naver.com", "jd.com", "taobao.com", "tmall.com", "pinduoduo.com"
+        ]
+      }
+    },
+    {
+      "id": "shop-retail-promos",
+      "name": "shop-retail-promos",
+      "category": "Shopping",
+      "subcategory": "Promotions",
+      "confidence": 0.75,
+      "match": {
+        "domain_is": [
+          "amazon.com", "amazon.co.uk", "amazon.de", "amazon.ca", "amazon.in", "amazon.co.jp",
+          "amazon.fr", "amazon.it", "amazon.es", "amazon.com.au", "amazon.com.mx", "amazon.com.br",
+          "amazon.nl", "amazon.se", "amazon.pl", "amazon.sg", "amazon.ae", "amazon.sa", "amazon.eg",
+          "amazon.com.tr", "amazonbusiness.com", "amazonpay.com", "walmart.com", "target.com",
+          "bestbuy.com", "costco.com", "homedepot.com", "lowes.com", "wayfair.com", "ikea.com",
+          "aliexpress.com", "temu.com", "shein.com", "nike.com", "adidas.com", "newegg.com",
+          "macys.com", "nordstrom.com", "nordstromrack.com", "kohls.com", "sephora.com", "ulta.com",
+          "chewy.com", "petco.com", "petsmart.com", "overstock.com", "zappos.com", "gap.com",
+          "oldnavy.com", "bananarepublic.com", "athleta.com", "hm.com", "zara.com", "uniqlo.com",
+          "lululemon.com", "patagonia.com", "rei.com", "bhphotovideo.com", "adorama.com",
+          "microcenter.com", "gamestop.com", "dickssportinggoods.com", "jcpenney.com", "sears.com",
+          "kmart.com", "dollargeneral.com", "dollartree.com", "familydollar.com", "fivebelow.com",
+          "staples.com", "officedepot.com", "officemax.com", "samsclub.com", "bjs.com",
+          "crateandbarrel.com", "potterybarn.com", "williams-sonoma.com", "westelm.com", "rh.com",
+          "anthropologie.com", "urbanoutfitters.com", "freepeople.com", "forever21.com", "asos.com",
+          "boohoo.com", "prettylittlething.com", "fashionnova.com", "revolve.com", "ssense.com",
+          "farfetch.com", "net-a-porter.com", "mrporter.com", "shopbop.com", "saksfifthavenue.com",
+          "saks.com", "neimanmarcus.com", "bloomingdales.com", "dillards.com", "belk.com",
+          "tjmaxx.com", "marshalls.com", "homegoods.com", "ross.com", "burlington.com",
+          "footlocker.com", "finishline.com", "champssports.com", "jdsports.com", "vans.com",
+          "converse.com", "puma.com", "newbalance.com", "underarmour.com", "reebok.com",
+          "asics.com", "hoka.com", "on-running.com", "allbirds.com", "warbyparker.com",
+          "casper.com", "purple.com", "tempur-pedic.com", "sleepnumber.com", "mattressfirm.com",
+          "bedbathandbeyond.com", "containerstore.com", "michaels.com", "joann.com",
+          "hobbylobby.com", "acmoore.com", "blicks.com", "tractorsupply.com", "harborfreight.com",
+          "northerntool.com", "grainger.com", "uline.com", "mcmaster.com", "menards.com",
+          "acehardware.com", "truevalue.com", "sherwin-williams.com", "benjaminmoore.com",
+          "behr.com", "floordecor.com", "tilebar.com", "build.com", "ferguson.com", "lumens.com",
+          "ylighting.com", "allmodern.com", "joss-main.com", "birchlane.com", "article.com",
+          "burrow.com", "interior-define.com", "west-elm.com", "cb2.com", "kate-spade.com",
+          "katespade.com", "coach.com", "michaelkors.com", "toryburch.com", "ralphlauren.com",
+          "tommy.com", "calvinklein.com", "levi.com", "wrangler.com", "carhartt.com", "dickies.com",
+          "columbia.com", "northface.com", "thenorthface.com", "arcteryx.com", "marmot.com",
+          "mountainhardwear.com", "outdoorresearch.com", "sierra.com", "backcountry.com",
+          "moosejaw.com", "evo.com", "tactics.com", "steepandcheap.com", "campsaver.com",
+          "altrec.com", "cabelas.com", "basspro.com", "academy.com", "scheels.com",
+          "sportsmans.com", "bigfootoutdoors.com", "bestbuy.ca", "walmart.ca", "canadiantire.ca",
+          "shoppersdrugmart.ca", "loblaws.ca", "thebay.com", "indigo.ca", "chapters.indigo.ca",
+          "simons.ca", "aritzia.com", "roots.com", "mec.ca", "sportchek.ca", "lecreuset.com",
+          "staub-usa.com", "vitamix.com", "kitchenaid.com", "cuisinart.com", "breville.com",
+          "ninjakitchen.com", "instantpot.com", "shark.com", "sharkclean.com", "dyson.com",
+          "irobot.com", "roborock.com", "ecovacs.com", "bissell.com", "hoover.com", "miele.com",
+          "bosch-home.com", "samsung.com", "lg.com", "sony-electronics.com", "bose.com", "jbl.com",
+          "harmankardon.com", "beatsbydre.com", "sennheiser.com", "audio-technica.com", "shure.com",
+          "logitech.com", "razer.com", "corsair.com", "steelseries.com", "hyperx.com",
+          "alienware.com", "dell.com", "hp.com", "lenovo.com", "acer.com", "msi.com",
+          "gigabyte.com", "evga.com", "zotac.com", "amd.com", "intel.com", "canon.com", "nikon.com",
+          "fujifilm.com", "sony.com", "gopro.com", "dji.com", "insta360.com", "peakdesign.com",
+          "moment.com", "tamron.com", "sigma-global.com", "leica-camera.com", "hasselblad.com",
+          "bhphoto.com", "keh.com", "mpb.com", "lensrentals.com", "borrowlenses.com"
+        ],
+        "is_bulk": true
+      }
+    },
+    {
+      "id": "shop-retail-orders",
+      "name": "shop-retail-orders",
+      "category": "Shopping",
+      "subcategory": "Orders",
+      "confidence": 0.62,
+      "match": {
+        "domain_is": [
+          "amazon.com", "amazon.co.uk", "amazon.de", "amazon.ca", "amazon.in", "amazon.co.jp",
+          "amazon.fr", "amazon.it", "amazon.es", "amazon.com.au", "amazon.com.mx", "amazon.com.br",
+          "amazon.nl", "amazon.se", "amazon.pl", "amazon.sg", "amazon.ae", "amazon.sa", "amazon.eg",
+          "amazon.com.tr", "amazonbusiness.com", "amazonpay.com", "walmart.com", "target.com",
+          "bestbuy.com", "costco.com", "homedepot.com", "lowes.com", "wayfair.com", "ikea.com",
+          "aliexpress.com", "temu.com", "shein.com", "nike.com", "adidas.com", "newegg.com",
+          "macys.com", "nordstrom.com", "nordstromrack.com", "kohls.com", "sephora.com", "ulta.com",
+          "chewy.com", "petco.com", "petsmart.com", "overstock.com", "zappos.com", "gap.com",
+          "oldnavy.com", "bananarepublic.com", "athleta.com", "hm.com", "zara.com", "uniqlo.com",
+          "lululemon.com", "patagonia.com", "rei.com", "bhphotovideo.com", "adorama.com",
+          "microcenter.com", "gamestop.com", "dickssportinggoods.com", "jcpenney.com", "sears.com",
+          "kmart.com", "dollargeneral.com", "dollartree.com", "familydollar.com", "fivebelow.com",
+          "staples.com", "officedepot.com", "officemax.com", "samsclub.com", "bjs.com",
+          "crateandbarrel.com", "potterybarn.com", "williams-sonoma.com", "westelm.com", "rh.com",
+          "anthropologie.com", "urbanoutfitters.com", "freepeople.com", "forever21.com", "asos.com",
+          "boohoo.com", "prettylittlething.com", "fashionnova.com", "revolve.com", "ssense.com",
+          "farfetch.com", "net-a-porter.com", "mrporter.com", "shopbop.com", "saksfifthavenue.com",
+          "saks.com", "neimanmarcus.com", "bloomingdales.com", "dillards.com", "belk.com",
+          "tjmaxx.com", "marshalls.com", "homegoods.com", "ross.com", "burlington.com",
+          "footlocker.com", "finishline.com", "champssports.com", "jdsports.com", "vans.com",
+          "converse.com", "puma.com", "newbalance.com", "underarmour.com", "reebok.com",
+          "asics.com", "hoka.com", "on-running.com", "allbirds.com", "warbyparker.com",
+          "casper.com", "purple.com", "tempur-pedic.com", "sleepnumber.com", "mattressfirm.com",
+          "bedbathandbeyond.com", "containerstore.com", "michaels.com", "joann.com",
+          "hobbylobby.com", "acmoore.com", "blicks.com", "tractorsupply.com", "harborfreight.com",
+          "northerntool.com", "grainger.com", "uline.com", "mcmaster.com", "menards.com",
+          "acehardware.com", "truevalue.com", "sherwin-williams.com", "benjaminmoore.com",
+          "behr.com", "floordecor.com", "tilebar.com", "build.com", "ferguson.com", "lumens.com",
+          "ylighting.com", "allmodern.com", "joss-main.com", "birchlane.com", "article.com",
+          "burrow.com", "interior-define.com", "west-elm.com", "cb2.com", "kate-spade.com",
+          "katespade.com", "coach.com", "michaelkors.com", "toryburch.com", "ralphlauren.com",
+          "tommy.com", "calvinklein.com", "levi.com", "wrangler.com", "carhartt.com", "dickies.com",
+          "columbia.com", "northface.com", "thenorthface.com", "arcteryx.com", "marmot.com",
+          "mountainhardwear.com", "outdoorresearch.com", "sierra.com", "backcountry.com",
+          "moosejaw.com", "evo.com", "tactics.com", "steepandcheap.com", "campsaver.com",
+          "altrec.com", "cabelas.com", "basspro.com", "academy.com", "scheels.com",
+          "sportsmans.com", "bigfootoutdoors.com", "bestbuy.ca", "walmart.ca", "canadiantire.ca",
+          "shoppersdrugmart.ca", "loblaws.ca", "thebay.com", "indigo.ca", "chapters.indigo.ca",
+          "simons.ca", "aritzia.com", "roots.com", "mec.ca", "sportchek.ca", "lecreuset.com",
+          "staub-usa.com", "vitamix.com", "kitchenaid.com", "cuisinart.com", "breville.com",
+          "ninjakitchen.com", "instantpot.com", "shark.com", "sharkclean.com", "dyson.com",
+          "irobot.com", "roborock.com", "ecovacs.com", "bissell.com", "hoover.com", "miele.com",
+          "bosch-home.com", "samsung.com", "lg.com", "sony-electronics.com", "bose.com", "jbl.com",
+          "harmankardon.com", "beatsbydre.com", "sennheiser.com", "audio-technica.com", "shure.com",
+          "logitech.com", "razer.com", "corsair.com", "steelseries.com", "hyperx.com",
+          "alienware.com", "dell.com", "hp.com", "lenovo.com", "acer.com", "msi.com",
+          "gigabyte.com", "evga.com", "zotac.com", "amd.com", "intel.com", "canon.com", "nikon.com",
+          "fujifilm.com", "sony.com", "gopro.com", "dji.com", "insta360.com", "peakdesign.com",
+          "moment.com", "tamron.com", "sigma-global.com", "leica-camera.com", "hasselblad.com",
+          "bhphoto.com", "keh.com", "mpb.com", "lensrentals.com", "borrowlenses.com"
+        ]
+      }
+    },
+    {
+      "id": "spam-subject",
+      "name": "spam-subject",
+      "category": "Junk",
+      "subcategory": "Suspected Spam",
+      "confidence": 0.8,
+      "match": {
+        "subject_regex": [
+          "\\byou('ve| have)? (won|been selected)\\b",
+          "\\bcongratulations\\b.{0,25}\\b(winner|won|selected|prize)",
+          "\\bclaim your (prize|reward|gift|winnings)\\b", "\\blottery\\b", "\\binheritance\\b",
+          "\\bunclaimed (funds|package|money)\\b", "\\bbeneficiary\\b",
+          "\\binvestment opportunity\\b", "\\bdouble your (bitcoin|crypto|money)\\b",
+          "\\bcrypto giveaway\\b", "\\bwork from home\\b.{0,25}\\bearn\\b",
+          "\\b(buy|order|cheap) (viagra|cialis|pills)\\b", "\\bcasino bonus\\b",
+          "\\bhot singles\\b", "\\bweight loss (secret|miracle)\\b", "\\bmiracle cure\\b",
+          "\\bnigerian?\\b.{0,20}\\bprince\\b",
+          "\\burgent (business )?(proposal|assistance|reply)\\b",
+          "\\bfinancial (freedom|breakthrough)\\b",
+          "\\bmake \\$\\d[\\d,]* (a|per) (day|week|hour)\\b"
+        ]
+      },
+      "exclude": {
+        "domain_is": [
+          "chase.com", "bankofamerica.com", "bofa.com", "wellsfargo.com", "citi.com",
+          "citibank.com", "usbank.com", "capitalone.com", "pnc.com", "tdbank.com", "td.com",
+          "truist.com", "ally.com", "marcus.com", "sofi.com", "chime.com", "navyfederal.org",
+          "usaa.com", "regions.com", "53.com", "key.com", "huntington.com", "citizensbank.com",
+          "mtb.com", "santander.com", "santanderbank.com", "hsbc.com", "hsbc.co.uk", "barclays.com",
+          "barclays.co.uk", "lloydsbank.com", "natwest.com", "rbs.co.uk", "nationwide.co.uk",
+          "monzo.com", "revolut.com", "starlingbank.com", "n26.com", "ing.com", "ing.nl", "rbc.com",
+          "royalbank.com", "bmo.com", "scotiabank.com", "cibc.com", "td.ca", "tangerine.ca",
+          "simplii.com", "commbank.com.au", "westpac.com.au", "anz.com", "nab.com.au", "schwab.com",
+          "bbva.com", "bbvausa.com", "firstcitizens.com", "synovus.com", "zionsbank.com",
+          "bankofthewest.com", "umpquabank.com", "firsthorizon.com", "woodforest.com",
+          "credit-agricole.fr", "bnpparibas.com", "societegenerale.fr", "dkb.de", "commerzbank.de",
+          "deutsche-bank.de", "sparkasse.de", "americafirst.com", "penfed.org",
+          "alliantcreditunion.org", "becu.org", "schoolsfirstfcu.org", "sccu.com", "golden1.com",
+          "firsttech.org", "dcu.org", "suncoastcreditunion.com", "mountainamerica.org",
+          "varomoney.com", "currentbank.com", "dave.com", "moneylion.com", "brigit.com",
+          "aspiration.com", "axosbank.com", "discoverbank.com", "ent.com", "greendot.com",
+          "netspend.com", "bluebird.com", "wealthsimple.com", "americanexpress.com", "aexp.com",
+          "discover.com", "synchrony.com", "synchronybank.com", "barclaycardus.com",
+          "citicards.com", "creditonebank.com", "mycardstatement.com", "breadfinancial.com",
+          "comenity.net", "firstpremier.com", "merrick.com", "biltrewards.com", "bilt.com",
+          "petal.com", "tomo.com", "paypal.com", "venmo.com", "cash.app", "square.com",
+          "squareup.com", "zellepay.com", "wise.com", "transferwise.com", "payoneer.com",
+          "remitly.com", "westernunion.com", "moneygram.com", "stripe.com", "gocardless.com",
+          "braintreepayments.com", "adyen.com", "klarna.com", "affirm.com", "afterpay.com",
+          "sezzle.com", "paysafe.com", "skrill.com", "worldremit.com", "xoom.com", "zelle.com",
+          "fidelity.com", "vanguard.com", "etrade.com", "robinhood.com", "webull.com",
+          "tdameritrade.com", "merrilledge.com", "merrill.com", "ml.com", "interactivebrokers.com",
+          "wealthfront.com", "betterment.com", "acorns.com", "m1.com", "m1finance.com",
+          "public.com", "stash.com", "tastytrade.com", "tradestation.com", "ameriprise.com",
+          "edwardjones.com", "tiaa.org", "empower.com", "personalcapital.com", "principal.com",
+          "transamerica.com", "troweprice.com", "blackrock.com", "ishares.com", "morganstanley.com",
+          "jpmorgan.com", "jpmorganfunds.com", "goldmansachs.com", "gs.com", "stockpile.com",
+          "moomoo.com", "futuunn.com", "carta.com", "angellist.com", "republic.com", "wefunder.com",
+          "fundrise.com", "masterworks.com", "yieldstreet.com"
+        ]
+      }
+    },
+    {
+      "id": "shop-promo-subject",
+      "name": "shop-promo-subject",
+      "category": "Shopping",
+      "subcategory": "Promotions",
+      "confidence": 0.72,
+      "match": {
+        "is_bulk": true,
+        "subject_regex": [
+          "\\b\\d{1,2}0?% off\\b", "\\$\\d+ off\\b", "\\bfree shipping\\b",
+          "\\b(sale|deal|deals|doorbuster|clearance)\\b", "\\bcoupon\\b", "\\bpromo( code)?\\b",
+          "\\bsave (up to|\\d+|big|\\$)", "\\blast chance\\b",
+          "\\bends? (tonight|today|soon|tomorrow|midnight|sunday)\\b",
+          "\\bexclusive (offer|deal|access|savings)\\b", "\\blimited[- ]time\\b",
+          "\\bflash sale\\b", "\\bblack friday\\b", "\\bcyber (monday|week)\\b",
+          "\\bnew arrivals?\\b", "\\bback in stock\\b", "\\bgift guide\\b", "\\bdon'?t miss\\b",
+          "\\bbogo\\b", "\\bbuy one,? get one\\b", "\\bearly access\\b", "\\bpre-?sale\\b",
+          "\\bseasonal\\b", "\\bholiday (gifts?|sale|savings|shipping)\\b", "\\bsummer sale\\b",
+          "\\bfinal (hours|days|call)\\b", "\\bup to \\d+%\\b"
+        ]
+      }
+    },
+    {
+      "id": "mkt-survey",
+      "name": "mkt-survey",
+      "category": "Marketing",
+      "subcategory": "Surveys & Feedback",
+      "confidence": 0.78,
+      "match": {
+        "subject_regex": [
+          "\\bhow (was|did we do|are we doing)\\b", "\\brate your\\b",
+          "\\b(take|complete) (our|the|this|a) (short )?(survey|poll|questionnaire)\\b",
+          "\\bfeedback\\b", "\\breview your (purchase|order|stay|experience|recent)\\b",
+          "\\btell us what you think\\b", "\\bwe'?d love (your|to hear)\\b", "\\bleave a review\\b",
+          "\\bshare your (thoughts|experience|feedback)\\b", "\\bsurvey\\b"
+        ]
+      }
+    },
+    {
+      "id": "news-creators",
+      "name": "news-creators",
+      "category": "Newsletters",
+      "subcategory": "Creators & Blogs",
+      "confidence": 0.8,
+      "match": {
+        "domain_is": [
+          "substack.com", "medium.com", "beehiiv.com", "buttondown.email", "buttondown.com",
+          "ghost.io", "revue.email", "tinyletter.com", "ck.page", "substackcdn.com"
+        ]
+      }
+    },
+    {
+      "id": "news-publishers",
+      "name": "news-publishers",
+      "category": "Newsletters",
+      "subcategory": "News",
+      "confidence": 0.82,
+      "match": {
+        "domain_is": [
+          "nytimes.com", "wsj.com", "washingtonpost.com", "theguardian.com", "bbc.co.uk", "bbc.com",
+          "cnn.com", "reuters.com", "bloomberg.com", "economist.com", "ft.com", "npr.org",
+          "theatlantic.com", "newyorker.com", "apnews.com", "usatoday.com", "latimes.com",
+          "chicagotribune.com", "bostonglobe.com", "nbcnews.com", "cbsnews.com", "abcnews.go.com",
+          "foxnews.com", "msnbc.com", "vox.com", "slate.com", "salon.com", "huffpost.com",
+          "buzzfeed.com", "vice.com", "propublica.org", "themarkup.org", "theintercept.com",
+          "motherjones.com", "thenation.com", "reason.com", "nationalreview.com",
+          "washingtonexaminer.com", "dailywire.com", "thefp.com", "semafor.com", "axios.com",
+          "morningbrew.com", "theskimm.com", "thehustle.co", "puck.news", "punchbowl.news",
+          "theinformation.com", "protocol.com", "businessinsider.com", "forbes.com", "fortune.com",
+          "inc.com", "fastcompany.com", "hbr.org", "wired.com", "theverge.com", "techcrunch.com",
+          "arstechnica.com", "engadget.com", "gizmodo.com", "mashable.com", "cnet.com", "zdnet.com",
+          "tomshardware.com", "anandtech.com", "9to5mac.com", "9to5google.com", "macrumors.com",
+          "androidpolice.com", "xda-developers.com", "theregister.com", "bleepingcomputer.com",
+          "therecord.media", "darkreading.com", "securityweek.com", "schneier.com", "tldr.tech",
+          "tldrnewsletter.com", "bytes.dev", "changelog.com", "pointer.io", "quastor.org",
+          "bytebytego.com", "hackernewsletter.com", "javascriptweekly.com", "nodeweekly.com",
+          "pythonweekly.com", "rubyweekly.com", "golangweekly.com", "reactstatus.com",
+          "cooperpress.com", "smashingmagazine.com", "css-tricks.com", "alistapart.com",
+          "sitepoint.com", "logrocket.com", "infoq.com", "thenewstack.io", "dzone.com",
+          "hackernoon.com", "lwn.net", "phoronix.com", "omgubuntu.co.uk", "itsfoss.com",
+          "opensource.com", "seekingalpha.com", "fool.com", "marketwatch.com", "investopedia.com",
+          "benzinga.com", "finance.yahoo.com", "cnbc.com", "barrons.com", "morningstar.com",
+          "zerohedge.com", "coindesk.com", "cointelegraph.com", "theblock.co", "decrypt.co",
+          "bankless.com", "bitcoinmagazine.com", "espn.com", "si.com", "theathletic.com",
+          "bleacherreport.com", "cbssports.com", "nfl.com", "nba.com", "mlb.com", "nhl.com",
+          "skysports.com", "goal.com", "newscientist.com", "scientificamerican.com",
+          "quantamagazine.org", "popsci.com", "livescience.com", "space.com",
+          "nationalgeographic.com", "smithsonianmag.com", "mentalfloss.com", "atlasobscura.com",
+          "kottke.org", "brainpickings.org", "themarginalian.org", "aeon.co", "psyche.co",
+          "nautil.us", "damninteresting.com", "99percentinvisible.org", "radiolab.org",
+          "thisamericanlife.org", "serialpodcast.org", "wnyc.org", "pbs.org", "kqed.org",
+          "propublica-newsletter.com", "politicopro.com", "pitchfork.com", "rollingstone.com",
+          "stereogum.com", "consequence.net", "billboard.com", "variety.com",
+          "hollywoodreporter.com", "deadline.com", "indiewire.com", "ign.com", "kotaku.com",
+          "polygon.com", "pcgamer.com", "gamespot.com", "eurogamer.net", "rockpapershotgun.com",
+          "vg247.com", "gamesindustry.biz", "destructoid.com", "epicurious.com", "bonappetit.com",
+          "seriouseats.com", "foodnetwork.com", "allrecipes.com", "tasty.co", "delish.com",
+          "simplyrecipes.com", "budgetbytes.com", "minimalistbaker.com", "smittenkitchen.com",
+          "kingarthurbaking.com", "cooksillustrated.com", "americastestkitchen.com",
+          "nytcooking.com", "food52.com", "thekitchn.com", "eatingwell.com",
+          "bonappetit-newsletter.com"
+        ],
+        "is_bulk": true
+      }
+    },
+    {
+      "id": "news-publishers-nonbulk",
+      "name": "news-publishers-nonbulk",
+      "category": "Newsletters",
+      "subcategory": "News",
+      "confidence": 0.62,
+      "match": {
+        "domain_is": [
+          "nytimes.com", "wsj.com", "washingtonpost.com", "theguardian.com", "bbc.co.uk", "bbc.com",
+          "cnn.com", "reuters.com", "bloomberg.com", "economist.com", "ft.com", "npr.org",
+          "theatlantic.com", "newyorker.com", "apnews.com", "usatoday.com", "latimes.com",
+          "chicagotribune.com", "bostonglobe.com", "nbcnews.com", "cbsnews.com", "abcnews.go.com",
+          "foxnews.com", "msnbc.com", "vox.com", "slate.com", "salon.com", "huffpost.com",
+          "buzzfeed.com", "vice.com", "propublica.org", "themarkup.org", "theintercept.com",
+          "motherjones.com", "thenation.com", "reason.com", "nationalreview.com",
+          "washingtonexaminer.com", "dailywire.com", "thefp.com", "semafor.com", "axios.com",
+          "morningbrew.com", "theskimm.com", "thehustle.co", "puck.news", "punchbowl.news",
+          "theinformation.com", "protocol.com", "businessinsider.com", "forbes.com", "fortune.com",
+          "inc.com", "fastcompany.com", "hbr.org", "wired.com", "theverge.com", "techcrunch.com",
+          "arstechnica.com", "engadget.com", "gizmodo.com", "mashable.com", "cnet.com", "zdnet.com",
+          "tomshardware.com", "anandtech.com", "9to5mac.com", "9to5google.com", "macrumors.com",
+          "androidpolice.com", "xda-developers.com", "theregister.com", "bleepingcomputer.com",
+          "therecord.media", "darkreading.com", "securityweek.com", "schneier.com", "tldr.tech",
+          "tldrnewsletter.com", "bytes.dev", "changelog.com", "pointer.io", "quastor.org",
+          "bytebytego.com", "hackernewsletter.com", "javascriptweekly.com", "nodeweekly.com",
+          "pythonweekly.com", "rubyweekly.com", "golangweekly.com", "reactstatus.com",
+          "cooperpress.com", "smashingmagazine.com", "css-tricks.com", "alistapart.com",
+          "sitepoint.com", "logrocket.com", "infoq.com", "thenewstack.io", "dzone.com",
+          "hackernoon.com", "lwn.net", "phoronix.com", "omgubuntu.co.uk", "itsfoss.com",
+          "opensource.com", "seekingalpha.com", "fool.com", "marketwatch.com", "investopedia.com",
+          "benzinga.com", "finance.yahoo.com", "cnbc.com", "barrons.com", "morningstar.com",
+          "zerohedge.com", "coindesk.com", "cointelegraph.com", "theblock.co", "decrypt.co",
+          "bankless.com", "bitcoinmagazine.com", "espn.com", "si.com", "theathletic.com",
+          "bleacherreport.com", "cbssports.com", "nfl.com", "nba.com", "mlb.com", "nhl.com",
+          "skysports.com", "goal.com", "newscientist.com", "scientificamerican.com",
+          "quantamagazine.org", "popsci.com", "livescience.com", "space.com",
+          "nationalgeographic.com", "smithsonianmag.com", "mentalfloss.com", "atlasobscura.com",
+          "kottke.org", "brainpickings.org", "themarginalian.org", "aeon.co", "psyche.co",
+          "nautil.us", "damninteresting.com", "99percentinvisible.org", "radiolab.org",
+          "thisamericanlife.org", "serialpodcast.org", "wnyc.org", "pbs.org", "kqed.org",
+          "propublica-newsletter.com", "politicopro.com", "pitchfork.com", "rollingstone.com",
+          "stereogum.com", "consequence.net", "billboard.com", "variety.com",
+          "hollywoodreporter.com", "deadline.com", "indiewire.com", "ign.com", "kotaku.com",
+          "polygon.com", "pcgamer.com", "gamespot.com", "eurogamer.net", "rockpapershotgun.com",
+          "vg247.com", "gamesindustry.biz", "destructoid.com", "epicurious.com", "bonappetit.com",
+          "seriouseats.com", "foodnetwork.com", "allrecipes.com", "tasty.co", "delish.com",
+          "simplyrecipes.com", "budgetbytes.com", "minimalistbaker.com", "smittenkitchen.com",
+          "kingarthurbaking.com", "cooksillustrated.com", "americastestkitchen.com",
+          "nytcooking.com", "food52.com", "thekitchn.com", "eatingwell.com",
+          "bonappetit-newsletter.com"
+        ]
+      }
+    },
+    {
+      "id": "news-subject",
+      "name": "news-subject",
+      "category": "Newsletters",
+      "subcategory": "General",
+      "confidence": 0.74,
+      "match": {
+        "is_bulk": true,
+        "subject_regex": [
+          "\\bnewsletter\\b",
+          "\\b(weekly|daily|monthly) (digest|roundup|recap|briefing|update|edition|issue|newsletter|summary|wrap)\\b",
+          "\\bthis week in\\b", "\\bissue #?\\d+\\b", "\\bedition\\b", "\\broundup\\b",
+          "\\btop stories\\b", "\\bbriefing\\b", "\\bdigest\\b", "\\bthe week (ahead|in review)\\b",
+          "\\bwhat'?s new (this|at|in)\\b", "\\bweekly\\b"
+        ]
+      }
+    },
+    {
+      "id": "news-name",
+      "name": "news-name",
+      "category": "Newsletters",
+      "subcategory": "General",
+      "confidence": 0.68,
+      "match": {
+        "is_bulk": true,
+        "name_regex": [
+          "newsletter", "\\bdigest\\b", "\\bweekly\\b", "\\bdaily\\b", "\\bbriefing\\b",
+          "\\bnews\\b", "\\bweekend\\b"
+        ]
+      }
+    },
+    {
+      "id": "news-esp",
+      "name": "news-esp",
+      "category": "Marketing",
+      "subcategory": "Bulk Mail",
+      "confidence": 0.45,
+      "match": {
+        "domain_is": [
+          "list-manage.com", "mcsv.net", "mailchimp.com", "campaign-archive.com",
+          "constantcontact.com", "mailerlite.com", "klaviyomail.com", "klaviyo.com",
+          "sendinblue.com", "brevo.com", "hubspotemail.net", "mktomail.com", "marketo.com",
+          "exacttarget.com", "salesforce-email.com", "cmail19.com", "cmail20.com", "createsend.com",
+          "campaignmonitor.com", "rsgsv.net", "sendgrid.net", "sparkpostmail.com",
+          "mandrillapp.com", "mailgun.org", "amazonses.com", "e2ma.net", "emma.com", "icontact.com",
+          "verticalresponse.com", "benchmarkemail.com", "getresponse.com", "aweber.com",
+          "mailjet.com", "moosend.com", "sailthru.com", "bluecore.com", "attentivemobile.com",
+          "iterable.com", "braze.com", "customer.io", "sendlane.com", "omnisend.com", "drip.com",
+          "activecampaign.com", "emarsys.com", "cheetahmail.com", "responsys.net",
+          "bounceexchange.com", "listrak.com", "yotpo.com", "mailmunch.com", "flodesk.com",
+          "seventhsense.com", "dotdigital.com", "dmdelivery.com", "sendpulse.com",
+          "elasticemail.com", "socketlabs.com", "pepipost.com", "netcorecloud.com", "mailup.com",
+          "spmailtechnolog.com", "sendcloud.net", "mailchimpapp.com", "cmail1.com", "myemma.com",
+          "mymail-in.net", "t.co", "bnc.lt", "email-od.com"
+        ]
+      }
+    },
+    {
+      "id": "causes-subject",
+      "name": "causes-subject",
+      "category": "Causes & Politics",
+      "subcategory": "Donations & Charity",
+      "confidence": 0.7,
+      "match": {
+        "is_bulk": true,
+        "subject_regex": [
+          "\\bdonat(e|ion)s?\\b", "\\byour gift\\b", "\\bmatch(ing)? (gift|donation)\\b",
+          "\\bpetition\\b", "\\bfundrais", "\\bgive (back|today)\\b",
+          "\\bend of (the )?(month|quarter|year) (deadline|goal)\\b", "\\bchip in\\b"
+        ]
+      }
+    },
+    {
+      "id": "junk-phish-ish",
+      "name": "junk-phish-ish",
+      "category": "Junk",
+      "subcategory": "Suspected Spam",
+      "confidence": 0.6,
+      "match": {
+        "subject_regex": ["\\b(re:|fw:)? ?(urgent|important|attention)\\b.{0,15}\\b(request|message|notice)\\b"]
+      },
+      "exclude": {
+        "domain_is": [
+          "chase.com", "bankofamerica.com", "bofa.com", "wellsfargo.com", "citi.com",
+          "citibank.com", "usbank.com", "capitalone.com", "pnc.com", "tdbank.com", "td.com",
+          "truist.com", "ally.com", "marcus.com", "sofi.com", "chime.com", "navyfederal.org",
+          "usaa.com", "regions.com", "53.com", "key.com", "huntington.com", "citizensbank.com",
+          "mtb.com", "santander.com", "santanderbank.com", "hsbc.com", "hsbc.co.uk", "barclays.com",
+          "barclays.co.uk", "lloydsbank.com", "natwest.com", "rbs.co.uk", "nationwide.co.uk",
+          "monzo.com", "revolut.com", "starlingbank.com", "n26.com", "ing.com", "ing.nl", "rbc.com",
+          "royalbank.com", "bmo.com", "scotiabank.com", "cibc.com", "td.ca", "tangerine.ca",
+          "simplii.com", "commbank.com.au", "westpac.com.au", "anz.com", "nab.com.au", "schwab.com",
+          "bbva.com", "bbvausa.com", "firstcitizens.com", "synovus.com", "zionsbank.com",
+          "bankofthewest.com", "umpquabank.com", "firsthorizon.com", "woodforest.com",
+          "credit-agricole.fr", "bnpparibas.com", "societegenerale.fr", "dkb.de", "commerzbank.de",
+          "deutsche-bank.de", "sparkasse.de", "americafirst.com", "penfed.org",
+          "alliantcreditunion.org", "becu.org", "schoolsfirstfcu.org", "sccu.com", "golden1.com",
+          "firsttech.org", "dcu.org", "suncoastcreditunion.com", "mountainamerica.org",
+          "varomoney.com", "currentbank.com", "dave.com", "moneylion.com", "brigit.com",
+          "aspiration.com", "axosbank.com", "discoverbank.com", "ent.com", "greendot.com",
+          "netspend.com", "bluebird.com", "wealthsimple.com", "americanexpress.com", "aexp.com",
+          "discover.com", "synchrony.com", "synchronybank.com", "barclaycardus.com",
+          "citicards.com", "creditonebank.com", "mycardstatement.com", "breadfinancial.com",
+          "comenity.net", "firstpremier.com", "merrick.com", "biltrewards.com", "bilt.com",
+          "petal.com", "tomo.com", "paypal.com", "venmo.com", "cash.app", "square.com",
+          "squareup.com", "zellepay.com", "wise.com", "transferwise.com", "payoneer.com",
+          "remitly.com", "westernunion.com", "moneygram.com", "stripe.com", "gocardless.com",
+          "braintreepayments.com", "adyen.com", "klarna.com", "affirm.com", "afterpay.com",
+          "sezzle.com", "paysafe.com", "skrill.com", "worldremit.com", "xoom.com", "zelle.com",
+          "fidelity.com", "vanguard.com", "etrade.com", "robinhood.com", "webull.com",
+          "tdameritrade.com", "merrilledge.com", "merrill.com", "ml.com", "interactivebrokers.com",
+          "wealthfront.com", "betterment.com", "acorns.com", "m1.com", "m1finance.com",
+          "public.com", "stash.com", "tastytrade.com", "tradestation.com", "ameriprise.com",
+          "edwardjones.com", "tiaa.org", "empower.com", "personalcapital.com", "principal.com",
+          "transamerica.com", "troweprice.com", "blackrock.com", "ishares.com", "morganstanley.com",
+          "jpmorgan.com", "jpmorganfunds.com", "goldmansachs.com", "gs.com", "stockpile.com",
+          "moomoo.com", "futuunn.com", "carta.com", "angellist.com", "republic.com", "wefunder.com",
+          "fundrise.com", "masterworks.com", "yieldstreet.com", "irs.gov", "turbotax.com",
+          "hrblock.com", "taxact.com", "freetaxusa.com", "taxslayer.com", "ftb.ca.gov",
+          "cpa.texas.gov", "tax.ny.gov", "revenue.state.mn.us", "hmrc.gov.uk", "canada.ca",
+          "cra-arc.gc.ca", "ato.gov.au", "taxjar.com", "avalara.com", "cloudtax.ca", "ufile.ca",
+          "wealthsimple.tax", "taxcaster.com", "intuit.com"
+        ]
+      }
+    },
+    {
+      "id": "fb-personal-reply",
+      "name": "fb-personal-reply",
+      "category": "Personal",
+      "subcategory": "People",
+      "confidence": 0.7,
+      "match": {
+        "freemail": true,
+        "is_bulk": false,
+        "is_auto": false,
+        "is_reply": true
+      },
+      "exclude": {
+        "local_regex": [
+          "^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|info|news(letter)?|support|help|billing|orders?|shipping|service|team|hello|hi|welcome|updates?|mailer|admin|accounts?|security|customer(service|care|support)|marketing|offers|deals|promo(s|tions)?|sales|contact|bounce|auto|system|reply|feedback|store|email|e-?mail|digest|receipts?|invoices?|payments?|statements?|ecommunications?|communications?|membership|rewards|member|care|enquir(y|ies)|inquiries|booking|reservations?|tickets?|events?|press|media|jobs|careers|recruiting|hr|noreply\\+.*)$"
+        ]
+      },
+      "tier": 9
+    },
+    {
+      "id": "fb-personal",
+      "name": "fb-personal",
+      "category": "Personal",
+      "subcategory": "People",
+      "confidence": 0.55,
+      "match": {
+        "freemail": true,
+        "is_bulk": false,
+        "is_auto": false
+      },
+      "exclude": {
+        "local_regex": [
+          "^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|info|news(letter)?|support|help|billing|orders?|shipping|service|team|hello|hi|welcome|updates?|mailer|admin|accounts?|security|customer(service|care|support)|marketing|offers|deals|promo(s|tions)?|sales|contact|bounce|auto|system|reply|feedback|store|email|e-?mail|digest|receipts?|invoices?|payments?|statements?|ecommunications?|communications?|membership|rewards|member|care|enquir(y|ies)|inquiries|booking|reservations?|tickets?|events?|press|media|jobs|careers|recruiting|hr|noreply\\+.*)$"
+        ]
+      },
+      "tier": 9
+    },
+    {
+      "id": "fb-bulk",
+      "name": "fb-bulk",
+      "category": "Marketing",
+      "subcategory": "Bulk Mail",
+      "confidence": 0.4,
+      "match": {
+        "is_bulk": true
+      },
+      "tier": 9
+    }
+  ]
+}

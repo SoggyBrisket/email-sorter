@@ -1,0 +1,107 @@
+name: Release
+# Push a tag like v2026.12.20.1 (it must equal the VERSION file with a "v" in front) to build and publish everything.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows-installer:
+    # Two installers per release: the standard one, and a test one that also has the test lab (fake Betterbird, demo data).
+    strategy:
+      matrix:
+        edition: [standard, test]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: LICENSE is the full AGPL-3.0 text
+        shell: pwsh
+        run: python scripts/fetch_license.py --check
+      - name: Tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = (Get-Content app/VERSION -Raw).Trim()
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match VERSION $v" }
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build Setup.exe (${{ matrix.edition }})
+        shell: pwsh
+        run: ./installer/windows/build.ps1 -Edition ${{ matrix.edition }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-${{ matrix.edition }}
+          path: dist/EmailSorter-Setup-*.exe
+  packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build zip and Betterbird add-on
+        run: |
+          python app/tests/run_cases.py
+          python scripts/make_zip.py dist
+          cd app && python -c "import server, pathlib; pathlib.Path('../dist/email-sorter-betterbird.xpi').write_bytes(server.addon_package())"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*
+  publish:
+    needs: [windows-installer, packages]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Split the standard and the test downloads
+        # The test edition (fake Betterbird, demo data) gets its own release, so it is never mixed up with the app for real mail.
+        run: |
+          mkdir -p standard test
+          for f in assets/*; do
+            case "$(basename "$f" | tr 'A-Z' 'a-z')" in
+              *-test.exe|*-test.zip|*-test-update.zip) mv "$f" test/ ;;
+              *) mv "$f" standard/ ;;
+            esac
+          done
+          cp standard/email-sorter-betterbird.xpi test/
+          (cd standard && sha256sum * > SHA256SUMS.txt)
+          (cd test && sha256sum * > SHA256SUMS.txt)
+          ls -l standard test
+          test -n "$(ls standard/*.exe)" && test -n "$(ls test/*.exe)"
+      - name: Create the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          V="${TAG#v}"
+          cat > standard-notes.md <<EOF
+          ## Download
+          - **Windows:** \`EmailSorter-Setup-$V.exe\` (installs for your user, no administrator rights).
+          - **Any system (zip):** \`email_sorter-$V.zip\`, unzip and run Install.
+          - **Update an installed copy:** \`email_sorter-$V-update.zip\` in Settings > Update.
+          - **Betterbird add-on:** \`email-sorter-betterbird.xpi\` (also in the app: Settings > Betterbird).
+          - \`SHA256SUMS.txt\` to check the downloads.
+
+          Looking for the version with the fake Betterbird and demo mail for testing? It is a separate download: **Test edition $V** in the releases list. Do not use it for real mail.
+          EOF
+          cat > test-notes.md <<EOF
+          ## Test edition: not for real mail
+          This is the same app plus the test lab (a fake Betterbird and made-up demo mail), for trying things on a spare computer or virtual machine.
+          For your real mailbox use the normal release **Email Sorter $V** instead.
+
+          - **Windows:** \`EmailSorter-Setup-$V-Test.exe\`
+          - **Any system (zip):** \`email_sorter-$V-test.zip\` (update: \`email_sorter-$V-test-update.zip\`)
+          - **Betterbird add-on:** \`email-sorter-betterbird.xpi\` (the same as in the normal release)
+          EOF
+          gh release create "$TAG" standard/* --repo "$REPO" --title "Email Sorter $V" --notes-file standard-notes.md --latest
+          gh release create "test-$TAG" test/* --repo "$REPO" --target "$GITHUB_SHA" --title "Test edition $V (not for real mail)" --notes-file test-notes.md --prerelease --latest=false

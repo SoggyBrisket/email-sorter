@@ -1,0 +1,24 @@
+{
+  "_help": "Ready-made replies. Placeholders: {name} the sender's first name, {sender} their full name, {subject}, {my_name}. Add your own in Settings > Writing mail (they are kept separately and never overwritten by updates).",
+  "templates": [
+    {"id": "thanks", "group": "Thanks", "name": "Thank you", "text": "Hi {name},\n\nThank you, I appreciate it.\n\nBest,\n{my_name}"},
+    {"id": "thanks-update", "group": "Thanks", "name": "Thanks for the update", "text": "Hi {name},\n\nThanks for the update. I'll take a look and let you know if I have any questions.\n\nBest,\n{my_name}"},
+    {"id": "received", "group": "Acknowledge", "name": "Got it, will reply properly soon", "text": "Hi {name},\n\nThanks for your email. I've received it and will get back to you properly in the next few days.\n\nBest,\n{my_name}"},
+    {"id": "review", "group": "Acknowledge", "name": "I'll review and come back", "text": "Hi {name},\n\nThanks for sending this over. I'll review it and come back to you shortly.\n\nBest,\n{my_name}"},
+    {"id": "need-info", "group": "Questions", "name": "Need more information", "text": "Hi {name},\n\nThanks for getting in touch. Before I can go further, could you send me a few more details about \"{subject}\"? In particular, what you need from me and by when.\n\nThanks,\n{my_name}"},
+    {"id": "send-invoice", "group": "Questions", "name": "Please send the invoice or receipt", "text": "Hi {name},\n\nCould you please send me an invoice or receipt for this, showing the amount and date?\n\nThanks,\n{my_name}"},
+    {"id": "no-thanks", "group": "Decline", "name": "No thanks (offer or sales)", "text": "Hi {name},\n\nThank you for thinking of me, but I'm not interested at the moment. Please remove me from your list and don't contact me about this again.\n\nRegards,\n{my_name}"},
+    {"id": "decline-invite", "group": "Decline", "name": "Decline an invitation politely", "text": "Hi {name},\n\nThank you for the invitation. Unfortunately I can't make it this time. I hope it goes well.\n\nBest,\n{my_name}"},
+    {"id": "cannot-help", "group": "Decline", "name": "Can't help with this", "text": "Hi {name},\n\nThanks for asking. I'm afraid I'm not able to help with this one. I hope you find a good solution.\n\nBest,\n{my_name}"},
+    {"id": "confirm-meeting", "group": "Scheduling", "name": "Confirm a meeting", "text": "Hi {name},\n\nThat works for me. I'll see you then.\n\nBest,\n{my_name}"},
+    {"id": "other-time", "group": "Scheduling", "name": "Propose another time", "text": "Hi {name},\n\nThanks for the invitation. That time doesn't work for me. Would [day] at [time] suit you instead?\n\nBest,\n{my_name}"},
+    {"id": "reschedule", "group": "Scheduling", "name": "Ask to reschedule", "text": "Hi {name},\n\nI'm sorry, something has come up and I need to reschedule. Could we find another time this week or next?\n\nThanks for understanding,\n{my_name}"},
+    {"id": "follow-up", "group": "Support", "name": "Follow up on my earlier request", "text": "Hello,\n\nI'm following up on my earlier message about \"{subject}\". I haven't had a reply yet. Could you please update me on the status?\n\nThank you,\n{my_name}"},
+    {"id": "escalate", "group": "Support", "name": "Ask for a human or a manager", "text": "Hello,\n\nThe answer I received doesn't resolve my problem with \"{subject}\". Please pass this to a member of staff who can look at it personally and tell me what happens next.\n\nThank you,\n{my_name}"},
+    {"id": "cancel-subscription", "group": "Accounts", "name": "Cancel my subscription", "text": "Hello,\n\nPlease cancel my subscription and any recurring payments with immediate effect, and confirm by reply once it is done and that no further charges will be made.\n\nThank you,\n{my_name}"},
+    {"id": "close-account", "group": "Accounts", "name": "Close my account and delete my data", "text": "Hello,\n\nPlease close my account and delete the personal data you hold about me, as I am entitled to ask under applicable privacy law (for example GDPR or CCPA). Please confirm in writing when this is done.\n\nThank you,\n{my_name}"},
+    {"id": "stop-emails", "group": "Accounts", "name": "Stop emailing me", "text": "Hello,\n\nPlease remove this address from all your mailing lists and do not send me further marketing emails. Please confirm by reply.\n\nThank you,\n{my_name}"},
+    {"id": "not-me", "group": "Accounts", "name": "I did not sign up for this", "text": "Hello,\n\nI did not create this account or request this email. Please delete the account associated with this address and confirm that no further messages will be sent.\n\nThank you,\n{my_name}"},
+    {"id": "away", "group": "Other", "name": "I'm away for a while", "text": "Hi {name},\n\nThanks for your email. I'm away until [date] and will reply when I'm back.\n\nBest,\n{my_name}"}
+  ]
+}

@@ -1,0 +1,3 @@
+# Optional, Windows only: lets the app use its own frameless native window (WebView2) instead of a browser app window.
+# Installed separately by the launcher; if it cannot be installed the app simply keeps using the browser app window.
+pywebview>=5.0; sys_platform == "win32"

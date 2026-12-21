@@ -1,0 +1,530 @@
+"""Shared core: settings, database, job tracking, JSON formatting.
+
+Everything the web UI shows comes from the database, so progress survives
+restarts. The export folders you point the app at are only ever read.
+"""
+import copy
+import json
+import threading
+import os
+import re
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+
+import vault
+
+ROOT = Path(__file__).resolve().parent
+CONFIG_DIR = ROOT / "config"
+VERBOSE = False  # the CLI turns this on to print progress messages
+KINDS = {"proton": "Proton", "gmail": "Gmail", "outlook": "Outlook", "imap": "Betterbird / other"}
+
+DEFAULT_SETTINGS = {
+    "theme": "harbor",
+    "profiles": [
+        {"id": "proton", "name": "Proton", "kind": "proton", "source": "", "addresses": []},
+        {"id": "gmail", "name": "Gmail", "kind": "gmail", "source": "", "addresses": []},
+    ],
+    "profile": "",                          # which profile the top-bar switcher shows ("" = all)
+    "security": {"auto_lock_minutes": 15},
+    "window": {"app_mode": True, "quit_on_close": True, "show_console": False, "engine": "auto", "ui_scale": 0},           # open in its own window (Edge/Chrome/Chromium/Brave app mode) instead of a browser tab
+    "betterbird": {"token": "", "auto_sync": True, "sync_minutes": 1, "auto_create_profiles": True, "app_name": "betterbird", "exe_path": "",
+                   "hide_mode": "hidden", "auto_open": False, "banner": True},
+    "db_path": "data/sorter.db",
+    "output_dir": "output",
+    "ai": {
+        "provider": "anthropic",            # anthropic | ollama (runs offline on your machine)
+        "model": "claude-haiku-5-5",
+        "ollama_url": "http://127.0.0.1:11434",
+        "ollama_model": "llama3.1:8b",
+        "groups_per_call": 15,
+        "samples_per_group": 6,
+        "send_snippets": True,
+    },
+    "filters": {
+        "min_emails": 5,
+        "dominance": 0.8,
+        "max_senders_per_filter": 40,
+        "proton_folder_template": "{category}-{subcategory}",
+        "gmail_label_template": "{category}/{subcategory}",
+        "subject_rules": True,
+    },
+    "risk": {"include_junk_folders": False, "recent_days_default": 60},
+    "viewer": {"page_size": 50, "load_remote_images": False},
+    # 0 = automatic: every core for the first import of a mailbox, half of them afterwards
+    "performance": {"first_import_workers": 0, "workers": 0},
+    # while the app is open: import + sort (no AI, no network) every N minutes, and ask Betterbird to sync
+    "schedule": {"enabled": False, "minutes": 60},
+    # the top menu: placement = {item id: "bar" | "more" | "off"} (Urgent and Categories live in the side bar: "side" | "off"),
+    # order = item ids in the order they should appear (empty = built-in order), hidden_cats = categories (or "Category > Sub") left out of the side bar
+    "menu": {"placement": {}, "order": [], "hidden_cats": []},
+    "reply": {"my_name": "", "signature": "", "signatures": {}, "tone": "friendly", "language": "English", "model": "",
+              "allow_remote_model": False, "allow_send": False, "max_sends_per_10min": 10},
+}
+
+
+def deep_merge(base, patch):
+    out = copy.deepcopy(base)
+    for k, v in (patch or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def fmt_json(obj, indent=2, width=100):
+    """Readable JSON: short lists of strings stay on one line, long ones wrap."""
+    def enc(o, level):
+        pad = " " * (indent * level)
+        inner = pad + " " * indent
+        if isinstance(o, dict):
+            if not o:
+                return "{}"
+            items = [f"{inner}{json.dumps(k, ensure_ascii=False)}: {enc(v, level + 1)}" for k, v in o.items()]
+            return "{\n" + ",\n".join(items) + "\n" + pad + "}"
+        if isinstance(o, list):
+            if not o:
+                return "[]"
+            if all(not isinstance(x, (dict, list)) for x in o):
+                flat = "[" + ", ".join(json.dumps(x, ensure_ascii=False) for x in o) + "]"
+                if len(flat) + len(pad) <= width:
+                    return flat
+                lines, cur = [], ""
+                for x in o:
+                    tok = json.dumps(x, ensure_ascii=False) + ","
+                    if cur and len(inner) + len(cur) + len(tok) + 1 > width:
+                        lines.append(cur)
+                        cur = tok
+                    else:
+                        cur = (cur + " " + tok) if cur else tok
+                lines.append(cur)
+                lines[-1] = lines[-1].rstrip(",")
+                return "[\n" + "\n".join(inner + ln for ln in lines) + "\n" + pad + "]"
+            return "[\n" + ",\n".join(inner + enc(x, level + 1) for x in o) + "\n" + pad + "]"
+        return json.dumps(o, ensure_ascii=False)
+    return enc(obj, 0) + "\n"
+
+
+PRIVATE = {"settings.json", "rules_user.json", "replies_user.json"}   # config files that hold your data; encrypted when a PIN is set
+
+
+def _enc_path(path):
+    return path.with_name(path.name + ".enc")
+
+
+def read_text(path):
+    """Text of a config file, or None. Private files come from their encrypted twin when a PIN is set."""
+    path = Path(path)
+    if path.name in PRIVATE and vault.enabled():
+        ep = _enc_path(path)
+        if ep.exists():
+            return vault.decrypt_bytes(ep.read_bytes(), "cfg|" + path.name).decode("utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+
+def write_text(path, text):
+    """Write a config file, keeping the previous version as .bak (encrypted too for private files)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.name in PRIVATE and vault.enabled():
+        vault.key()  # raises Locked
+        ep = _enc_path(path)
+        if ep.exists():
+            os.replace(ep, ep.with_name(ep.name + ".bak"))
+        tmp = ep.with_name(ep.name + ".tmp")
+        tmp.write_bytes(vault.encrypt_bytes(text.encode("utf-8"), "cfg|" + path.name))
+        os.replace(tmp, ep)
+        for leftover in (path, path.with_suffix(path.suffix + ".bak")):
+            if leftover.exists():
+                vault.shred(leftover)
+        _settings_cache["stamp"] = None
+        return
+    if path.exists():
+        path.with_suffix(path.suffix + ".bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+    _settings_cache["stamp"] = None
+
+
+def read_json(path, default=None):
+    text = read_text(path)
+    if text is None:
+        return default
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{Path(path).name} is not valid JSON: {exc}")
+
+
+def write_json(path, obj):
+    write_text(path, fmt_json(obj))
+
+
+def _migrate(raw):
+    """Settings from the first version had sources: {proton, gmail}. Turn them into profiles."""
+    raw = dict(raw or {})
+    old = raw.pop("sources", None)
+    if old is not None and "profiles" not in raw:
+        raw["profiles"] = [dict(p, source=old.get(p["id"], "")) for p in DEFAULT_SETTINGS["profiles"]]
+    # Version .11: the old default of 10 minutes was too slow. Move it to 1 once; a value you choose afterwards is kept.
+    bb = dict(raw.get("betterbird") or {})
+    if bb and not bb.get("fast_check"):
+        if bb.get("sync_minutes") == 10:
+            bb["sync_minutes"] = 1
+        bb["fast_check"] = True
+        raw["betterbird"] = bb
+    return raw
+
+
+GEN = {"n": 0}   # bumped by anything that changes mail data, so cached summaries are dropped
+
+
+def bump():
+    GEN["n"] += 1
+
+
+# Told to the open app window so it can redraw numbers and lists at once (long poll: api/events).
+CHG = {"n": 0}
+_chg = threading.Condition()
+
+
+def notify():
+    with _chg:
+        CHG["n"] += 1
+        _chg.notify_all()
+
+
+def wait_change(since, seconds):
+    end = time.time() + seconds
+    with _chg:
+        while CHG["n"] == since and time.time() < end:
+            _chg.wait(min(1.0, max(0.05, end - time.time())))
+        return CHG["n"]
+
+
+_settings_cache = {"stamp": None, "data": None}
+
+
+def _settings_stamp():
+    base = CONFIG_DIR / "settings.json"
+    for p in (_enc_path(base), base):
+        try:
+            st = p.stat()
+            return (p.name, st.st_mtime_ns, st.st_size, vault.unlocked())
+        except OSError:
+            continue
+    return ("none", 0, 0, vault.unlocked())
+
+
+def load_settings():
+    if vault.enabled():
+        vault.require()
+    stamp = _settings_stamp()
+    if _settings_cache["stamp"] != stamp:
+        _settings_cache["data"] = _migrate(read_json(CONFIG_DIR / "settings.json", {}))
+        _settings_cache["stamp"] = stamp
+    return deep_merge(DEFAULT_SETTINGS, _settings_cache["data"])
+
+
+def clear_caches():
+    _settings_cache["stamp"] = None
+    _kinds["stamp"] = None
+
+
+def save_settings(patch):
+    current = _migrate(read_json(CONFIG_DIR / "settings.json", {}))
+    write_json(CONFIG_DIR / "settings.json", deep_merge(current, patch))
+
+
+# ---------- profiles ----------
+
+def profiles():
+    return load_settings()["profiles"]
+
+
+def profile_ids():
+    return [p["id"] for p in profiles()]
+
+
+def get_profile(pid):
+    for p in profiles():
+        if p["id"] == pid:
+            return p
+    return None
+
+
+_kinds = {"stamp": None, "map": {}}
+
+
+def kind_of(pid):
+    """Provider kind of a profile id (cached, since the rule engine asks for every email)."""
+    stamp = _settings_stamp()
+    if _kinds["stamp"] != stamp:
+        _kinds["map"] = {p["id"]: p["kind"] for p in profiles()}
+        _kinds["stamp"] = stamp
+    return _kinds["map"].get(pid, pid)
+
+
+def ingest_dir(pid):
+    return ROOT / "data" / "ingest" / re.sub(r"[^\w.-]", "_", pid)
+
+
+def source_of(pid):
+    """Folder the profile's mail is read from. Betterbird-fed profiles keep their own copy under data/ingest."""
+    p = get_profile(pid)
+    if not p:
+        return ""
+    return p["source"] or (str(ingest_dir(pid)) if p["kind"] in ("imap", "outlook") else "")
+
+
+def new_profile_id(name, existing):
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "profile"
+    pid, n = base, 2
+    while pid in existing:
+        pid, n = f"{base}-{n}", n + 1
+    return pid
+
+
+def betterbird_token():
+    tok = load_settings()["betterbird"]["token"]
+    if not tok:
+        tok = secrets.token_urlsafe(24)
+        save_settings({"betterbird": {"token": tok}})
+    return tok
+
+
+def resolve_path(value):
+    p = Path(str(value)).expanduser()
+    return p if p.is_absolute() else ROOT / p
+
+
+def db_path():
+    if vault.enabled():
+        import security
+        return security.working_db()
+    return resolve_path(load_settings()["db_path"])
+
+
+def output_dir():
+    return resolve_path(load_settings()["output_dir"])
+
+
+def check_safe_paths(extra=None):
+    """Export folders are only read. Refuse to run if anything we write
+    (database, reports) would land inside one of them."""
+    s = load_settings()
+    exports = [Path(p["source"]).expanduser().resolve() for p in s["profiles"] if p.get("source")]
+    if extra:
+        exports.append(Path(extra).expanduser().resolve())
+    for key, target in (("database", db_path()), ("report folder", output_dir())):
+        target = target.resolve()
+        for ex in exports:
+            if target == ex or ex in target.parents:
+                raise RuntimeError(
+                    f"The {key} ({target}) would be inside your export folder ({ex}). "
+                    "Pick an export folder that does not contain this app, so the export stays untouched.")
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid TEXT UNIQUE NOT NULL,
+    account TEXT NOT NULL,
+    src TEXT, off INTEGER, len INTEGER, msgid TEXT,
+    from_name TEXT, from_addr TEXT, from_domain TEXT, reg_domain TEXT, group_key TEXT,
+    to_addr TEXT, subject TEXT, date TEXT, ts INTEGER, list_id TEXT, reply_to TEXT,
+    has_unsub INTEGER DEFAULT 0, has_attach INTEGER DEFAULT 0, has_cal INTEGER DEFAULT 0,
+    is_reply INTEGER DEFAULT 0, is_bulk INTEGER DEFAULT 0, is_auto INTEGER DEFAULT 0,
+    auth TEXT, size INTEGER, folder TEXT, labels TEXT, unread INTEGER DEFAULT 0, starred INTEGER DEFAULT 0,
+    snippet TEXT, extra TEXT, rcpts TEXT, alias TEXT,
+    category TEXT, subcategory TEXT, source TEXT, rule_id TEXT, confidence REAL, ai_checked INTEGER DEFAULT 0,
+    risk_level INTEGER DEFAULT 0, risk_types TEXT, risk_reasons TEXT, risk_ack INTEGER DEFAULT 0, thread TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_acct_ts ON emails(account, ts);
+CREATE INDEX IF NOT EXISTS ix_acct_cat ON emails(account, category, subcategory);
+CREATE INDEX IF NOT EXISTS ix_acct_group ON emails(account, group_key);
+CREATE INDEX IF NOT EXISTS ix_acct_risk ON emails(account, risk_level);
+CREATE TABLE IF NOT EXISTS jobs (
+    key TEXT PRIMARY KEY, status TEXT DEFAULT 'idle', total INTEGER DEFAULT 0,
+    done INTEGER DEFAULT 0, message TEXT DEFAULT '', updated TEXT
+);
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, kind TEXT, ref_id INTEGER, sender TEXT,
+    to_addr TEXT, cc TEXT, bcc TEXT, subject TEXT, html TEXT, body TEXT, files TEXT, updated INTEGER
+);
+CREATE TABLE IF NOT EXISTS links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT, other TEXT, address TEXT, email_id INTEGER, found_in TEXT, ts INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_links_pair ON links(profile, other);
+CREATE INDEX IF NOT EXISTS ix_links_email ON links(email_id);
+"""
+
+
+def _migrate_db(conn):
+    """Databases made by older versions get the columns added later (recipients and alias)."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(emails)")}
+    for col in ("rcpts", "alias", "prev_folder", "thread"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE emails ADD COLUMN {col} TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_alias ON emails(account, alias)")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_msgid ON emails(msgid)")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_thread ON emails(account, thread)")
+    _ensure_fts(conn)
+    conn.commit()
+
+
+def _ensure_fts(conn):
+    """Full-text index over subject, sender and preview, so search stays quick on very large mailboxes.
+    If this SQLite has no FTS5, search quietly falls back to a slower scan."""
+    try:
+        fresh = not conn.execute("SELECT 1 FROM sqlite_master WHERE name='emails_fts'").fetchone()
+        conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS emails_fts USING fts5(subject, from_addr, from_name, snippet, "
+                     "content='emails', content_rowid='id', tokenize='unicode61 remove_diacritics 2')")
+        conn.executescript("""
+CREATE TRIGGER IF NOT EXISTS emails_ai AFTER INSERT ON emails BEGIN
+  INSERT INTO emails_fts(rowid, subject, from_addr, from_name, snippet) VALUES (new.id, new.subject, new.from_addr, new.from_name, new.snippet);
+END;
+CREATE TRIGGER IF NOT EXISTS emails_ad AFTER DELETE ON emails BEGIN
+  INSERT INTO emails_fts(emails_fts, rowid, subject, from_addr, from_name, snippet) VALUES ('delete', old.id, old.subject, old.from_addr, old.from_name, old.snippet);
+END;
+CREATE TRIGGER IF NOT EXISTS emails_au AFTER UPDATE OF subject, from_addr, from_name, snippet ON emails BEGIN
+  INSERT INTO emails_fts(emails_fts, rowid, subject, from_addr, from_name, snippet) VALUES ('delete', old.id, old.subject, old.from_addr, old.from_name, old.snippet);
+  INSERT INTO emails_fts(rowid, subject, from_addr, from_name, snippet) VALUES (new.id, new.subject, new.from_addr, new.from_name, new.snippet);
+END;""")
+        if fresh:
+            conn.execute("INSERT INTO emails_fts(emails_fts) VALUES('rebuild')")
+    except sqlite3.Error:
+        pass
+
+
+def has_fts(conn):
+    return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name='emails_fts'").fetchone())
+
+
+_schema_done = set()
+_schema_lock = __import__("threading").Lock()
+
+
+def connect(check=True):
+    if check:
+        check_safe_paths()
+    path = db_path()
+    fresh = not path.exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30)
+    conn.row_factory = sqlite3.Row
+    key = str(path)
+    if fresh or key not in _schema_done:
+        with _schema_lock:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+            _migrate_db(conn)
+            _schema_done.add(key)
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA temp_store=MEMORY")
+    conn.execute("PRAGMA cache_size=-65536")
+    return conn
+
+
+def kv_get(key, default=None):
+    conn = connect(check=False)
+    try:
+        row = conn.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+    finally:
+        conn.close()
+
+
+def kv_set(key, value):
+    conn = connect(check=False)
+    try:
+        conn.execute("INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)", (key, json.dumps(value)))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def set_job(key, **fields):
+    """Create or update a job row; only the fields passed are changed."""
+    fields["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    conn = connect(check=False)
+    try:
+        conn.execute("INSERT OR IGNORE INTO jobs(key) VALUES (?)", (key,))
+        cols = ", ".join(f"{k}=?" for k in fields)
+        conn.execute(f"UPDATE jobs SET {cols} WHERE key=?", (*fields.values(), key))
+        conn.commit()
+    finally:
+        conn.close()
+    if "status" in fields:
+        bump()
+        notify()
+    if VERBOSE and fields.get("message"):
+        print(f"[{key}] {fields['message']}", flush=True)
+
+
+def get_job(key):
+    conn = connect(check=False)
+    try:
+        row = conn.execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def all_jobs():
+    conn = connect(check=False)
+    try:
+        return {r["key"]: dict(r) for r in conn.execute("SELECT * FROM jobs")}
+    finally:
+        conn.close()
+
+
+def should_stop(key):
+    job = get_job(key)
+    return bool(job) and job["status"] == "stopping"
+
+
+# ---------- report files (encrypted when a PIN is set) ----------
+
+def write_output(name, text):
+    d = output_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    if vault.enabled():
+        vault.key()
+        tmp = d / (name + ".enc.tmp")
+        tmp.write_bytes(vault.encrypt_bytes(text.encode("utf-8"), "out|" + name))
+        os.replace(tmp, d / (name + ".enc"))
+        if (d / name).exists():
+            vault.shred(d / name)
+    else:
+        (d / name).write_text(text, encoding="utf-8")
+
+
+def list_outputs():
+    d = output_dir()
+    if not d.exists():
+        return []
+    names = set()
+    for p in d.iterdir():
+        n = p.name[:-4] if p.name.endswith(".enc") else p.name
+        if n.endswith((".md", ".xml")):
+            names.add(n)
+    return sorted(names)
+
+
+def read_output(name):
+    """Report text, or None if there is no such report."""
+    name = os.path.basename(name)
+    d = output_dir()
+    if (d / (name + ".enc")).exists() and vault.enabled():
+        return vault.decrypt_bytes((d / (name + ".enc")).read_bytes(), "out|" + name).decode("utf-8")
+    if (d / name).exists() and name.endswith((".md", ".xml")):
+        return (d / name).read_text(encoding="utf-8")
+    return None
