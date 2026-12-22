@@ -1153,10 +1153,10 @@ def route(method, path, q, b, req=None):
         if path == "reply":
             kind = str(b.get("kind"))
             row = conn.execute("SELECT msgid, account, alias, from_addr FROM emails WHERE id=?", (int(b.get("id", 0)),)).fetchone()
-            senders = aliases.sender_options(conn, row["account"], row["alias"]) if row else []
+            own = aliases.sender_options(conn, row["account"], row["alias"]) if row else []
         else:
             acct = str(b.get("account") or "")
-            senders = aliases.sender_options(conn, _pid(acct), None) if acct else []
+            own = aliases.sender_options(conn, _pid(acct), None) if acct else []
         conn.close()
         if path == "reply" and not row:
             raise ApiError("No such message", 404)
@@ -1168,7 +1168,7 @@ def route(method, path, q, b, req=None):
         want = str(b.get("from") or "").strip().lower()
         have = [i["email"] for i in ingest.identities()]   # what Betterbird can really send from, once the add-on has said so
         try:
-            cid = ingest.request_compose(row["msgid"] if row else "", kind, b.get("body"), want if want in (have or senders) else "", to,
+            cid = ingest.request_compose(row["msgid"] if row else "", kind, b.get("body"), want if want in (have or own) else "", to,
                                          subject=b.get("subject") or "", html=b.get("html") or "", cc=cc, bcc=bcc, files=files,
                                          expect_from=(row["from_addr"] or "") if row else "", look=b.get("look"))
         except ConnectionError as e:

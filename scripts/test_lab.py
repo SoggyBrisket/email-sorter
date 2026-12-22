@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -100,6 +101,13 @@ def main():
         print(b.stdout, b.stderr[-600:])
         if a.returncode or b.returncode:
             bad.append("the fake Betterbird run failed")
+        # every list and page the app reads answers (a slip in one of them once broke it without any other test noticing)
+        acct = urllib.parse.quote(get(PORT_TEST, cookie, "state")[1]["settings"]["profiles"][0]["id"])
+        for path in ("state", "messages", "risk", "risk/breaches", "labels", "senders", "fs", "themes", "reports", "rules", "coverage", "config/files", "contacts?q=te&", "my-addresses", "drafts",
+                     "reply/user-templates", "tools/senders", "tools/removed", "tools/duplicates", "tools/attachments", "tools/digest", "tools/selfcheck", "aliases", "services", "links"):
+            code, body = get(PORT_TEST, cookie, path + ("" if "?" in path else "?") + "account=" + acct)
+            if code != 200:
+                bad.append(f"GET {path} answers {code}: {body.get('error')}")
     finally:
         p.kill()
         shutil.rmtree(work, ignore_errors=True)
