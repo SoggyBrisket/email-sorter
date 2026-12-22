@@ -125,12 +125,10 @@ def web_server(app):
         J = {"X_Requested_With": "sorter", "Content_Type": "application/json"}
         check(a.ask("POST", "/api/auth/launch", b"[1]", **J)[0] == 400, "web: a body that is not an object is refused")
         check(a.ask("POST", "/api/auth/launch", b"[" * 90000, **J)[0] == 400, "web: absurdly nested JSON is refused, not a crash")
-        # window keys
-        code, _, body = a.ask("POST", "/api/auth/window-key", b"{}", X_Launch_Key="wrong", **J)
-        check(code == 401, "sign-in: a window key needs the launch key")
-        one = json.loads(a.ask("POST", "/api/auth/window-key", b"{}", X_Launch_Key=a.key, **J)[2])["key"]
-        code, top, _ = a.ask("POST", "/api/auth/launch", b"{}", X_Launch_Key=one, **J)
-        check(code == 200 and a.ask("POST", "/api/auth/launch", b"{}", X_Launch_Key=one, **J)[0] == 401, "sign-in: a key on a window's command line works once")
+        # starting the app a second time
+        check(a.ask("POST", "/api/auth/show-window", b"{}", X_Launch_Key="wrong", **J)[0] == 401 and a.ask("POST", "/api/auth/show-window", b"{}", **J)[0] == 401, "sign-in: only a start of the app itself can ask for the window")
+        check(a.ask("POST", "/api/auth/window-key", b"{}", X_Launch_Key=a.key, **J)[0] in (401, 404), "sign-in: nobody can ask for a key any more")
+        code, top, _ = a.ask("POST", "/api/auth/launch", b"{}", X_Launch_Key=a.key, **J)
         cookie = re.search(r"Set-Cookie: ([^;]+)", top).group(1)
         check("HttpOnly" in top and "SameSite=Strict" in top, "sign-in: the cookie is out of reach for scripts and other sites")
         S = dict(J, Cookie=cookie)
@@ -149,7 +147,7 @@ def web_server(app):
         code, top, _ = a.ask("POST", "/api/auth/change", b'{"old": "correct horse", "new": "battery staple"}', wait=60, **dict(J, Cookie=c1))
         c2 = re.search(r"Set-Cookie: ([^;]+)", top).group(1)
         check(code == 200 and a.ask("GET", "/api/state", Cookie=c1)[0] == 401 and a.ask("GET", "/api/state", Cookie=c2)[0] == 200, "PIN: changing it signs out everyone who used the old one")
-        check(a.ask("POST", "/api/auth/window-key", b"{}", X_Launch_Key=a.key, **J)[0] == 401, "PIN: with a PIN set there is no way in with a key")
+        check(a.ask("POST", "/api/auth/launch", b"{}", X_Launch_Key=a.key, **J)[0] in (400, 401), "PIN: with a PIN set there is no way in with a key")
         h = subprocess.run([sys.executable, str(app / "healthcheck.py")], cwd=app, capture_output=True, text=True)
         check(h.returncode == 0, "update: the installer's check passes on a copy that is locked with a PIN " + h.stdout.strip()[-100:])
         check(a.p.poll() is None and not any("Traceback" in x for x in a.out), "web: no errors in the log after all this")
@@ -299,7 +297,7 @@ def updates(work):
     check(not error(updater.trusted_keys), "update: the shipped key file can be read")
     srv = {}
 
-    def get(url, limit=0, timeout=0):
+    def get(url, limit=0, timeout=0, on_part=None):
         got = srv.get(url.rsplit("/", 1)[1])
         if got is None:
             raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO())

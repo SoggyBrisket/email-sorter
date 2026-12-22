@@ -2,6 +2,13 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.21.11
+The add-on is unchanged (1.14.0).
+- **Fixed: a crash when the app's window closes.** If the page was still talking to the window at that moment (which happens with its own X button, minimize, maximize, and when an update closes the app), the window's process could crash with a Windows error box. In a stress test the old version crashed in 101 of 240 closes, this one in none.
+- **One copy at a time.** Starting the app again, even many times at once, brings its window to the front instead of opening more windows. Starting it several times quickly could even run two copies on the same data.
+- **Update button.** It greys out after one press and shows the download's progress, also when you leave Settings and come back. Pressing it again does nothing. If an update fails, it says why and you can try again.
+- A window that crashes while you close it no longer opens a browser window in its place. A second Setup.exe says that one is already running.
+
 ## 2026.12.21.10
 **Install add-on 1.14.0 in Betterbird too** (Settings > Betterbird > Save the add-on to Downloads). Writing does not work with an older one.
 - **You write and send in Betterbird's own write window.** New message asks who from and who to, then opens it. Reply, Reply all and Forward open it straight away. It gets the colours of the app's theme and opens over the app, sized to it.

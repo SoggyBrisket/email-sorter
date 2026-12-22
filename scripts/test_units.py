@@ -157,7 +157,7 @@ def main():
     updater._releases = lambda: rs
     updater.installed_with_setup = lambda root=None: True
     updater.test_edition = lambda root=None: False
-    updater._get = lambda url, limit=0, timeout=0: sums if url.endswith("SHA256SUMS.txt") else calls["setup"]
+    updater._get = lambda url, limit=0, timeout=0, on_part=None: sums if url.endswith("SHA256SUMS.txt") else calls["setup"]
     started = []
     class Setup:
         returncode = None
@@ -165,11 +165,46 @@ def main():
         def poll(self):
             return self.returncode
     updater.subprocess.Popen = lambda *a, **k: started.append(a[0]) or Setup()
+    import threading
+    import time
+    real_sleep = time.sleep
     updater.time.sleep = lambda s: None
     calls["setup"] = b"tampered"
     check(raises(lambda: updater.download_and_run("2099.1.1.10"), "does not match") and not started, "update: an installer that does not match the checksum is never started")
     calls["setup"] = good
     check(raises(lambda: updater.download_and_run("2099.1.1.9"), "no longer offered") and not started, "update: only the version you were shown is installed")
+    # the page: one press, then progress until it is done or failed
+    closed, slow = [], threading.Event()
+    real_get = updater._get
+    def slow_get(url, limit=0, timeout=0, on_part=None):
+        if on_part:
+            on_part(3)
+            slow.wait(5)
+        return real_get(url)
+    updater._get = slow_get
+    updater.start("2099.1.1.10", lambda: closed.append(1))
+    for _ in range(500):
+        if updater.progress()["state"] == "downloading" and updater.progress()["done"]:
+            break
+        real_sleep(0.01)
+    p = updater.start("2099.1.1.10", lambda: closed.append(2))
+    check(p["state"] == "downloading" and p["done"] == 3 and p["total"] == 5 and not started, "update: a second press starts nothing, it shows how far the first one is")
+    slow.set()
+    for _ in range(500):
+        if closed:
+            break
+        real_sleep(0.01)
+    check(closed == [1] and len(started) == 1 and updater.progress()["state"] == "closing", "update: one installer is started, then the app closes once")
+    updater._progress.update(state="idle")
+    calls["setup"] = b"tampered"
+    updater.start("2099.1.1.10", lambda: closed.append(3))
+    for _ in range(500):
+        if updater.progress()["state"] == "failed":
+            break
+        real_sleep(0.01)
+    check(updater.progress()["state"] == "failed" and "does not match" in updater.progress()["error"] and closed == [1], "update: a failure is shown, the app stays open and you can try again")
+    calls["setup"], updater._get = good, real_get
+    started.clear()
     r = updater.download_and_run("2099.1.1.10")
     check(started and "/UPDATE=1" in started[0] and r["version"] == "2099.1.1.10", "update: a matching installer is started in update mode")
 

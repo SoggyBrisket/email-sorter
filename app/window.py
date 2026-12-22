@@ -3,8 +3,10 @@
 It uses the "app mode" every Chromium-based browser has (Edge, Chrome, Chromium, Brave, Vivaldi): a plain window with no
 tabs and no address bar, its own icon in the taskbar, and a separate profile folder so it never mixes with your browsing.
 Nothing is installed. If none of those browsers is found, or you turn it off in Settings > General, your normal browser
-opens a tab as before. Closing the window does not stop the app (the Betterbird sync keeps working); starting the app
-again just opens a new window on the copy that is already running.
+opens a tab as before.
+
+One copy at a time: the launcher and the app each hold a lock file for as long as they run. Starting the app again finds the lock taken, asks
+the running copy to show itself, and ends. The running copy brings its window to the front, or opens one if it has none.
 """
 import importlib.util
 import json
@@ -17,7 +19,7 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 from common import ROOT, load_settings, open_local
 
@@ -84,7 +86,7 @@ def _address(url):
     return url() if callable(url) else url
 
 
-NATIVE = {"failed": False}
+NATIVE = {"failed": False, "proc": None}
 ON_CLOSED = None   # set by the server: called when the native window is closed by the user
 
 
@@ -98,22 +100,28 @@ def native_wanted():
         return True
 
 
+def _was_closing():
+    """True if the page said goodbye a moment ago: then you closed the window, however its process ended."""
+    import appctl
+    return time.time() - appctl.ALIVE["closing"] < 15
+
+
 def _open_native(url):
     log = open(ROOT / "data" / "window.log", "a", encoding="utf-8", errors="replace")
     proc = subprocess.Popen([sys.executable, str(ROOT / "appwindow.py"), _address(url)], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                             creationflags=0x08000000)
+    NATIVE["proc"] = proc
 
     def watch():
         code = proc.wait()
         if code != 0:
+            log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"the window ended with code {code & 0xFFFFFFFF:#010x}\n")
+            log.flush()
+        if code != 0 and not _was_closing():
             # It did not start (no WebView2, old Windows...) or it crashed. Either way this is not you closing the window:
             # keep the app running and open the browser window instead for the rest of this run.
-            NATIVE["failed"] = True
-            try:
-                log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"the window stopped with code {code & 0xFFFFFFFF:#010x}; opening the browser window instead\n")
-                log.flush()
-            except (OSError, ValueError):
-                pass
+            NATIVE["failed"], NATIVE["proc"] = True, None
+            WINDOW["opened"] = time.time()
             _open_chromium(url)
         elif ON_CLOSED:
             try:
@@ -214,16 +222,118 @@ def running_instance():
     return None
 
 
-def one_time_url(inst):
-    """The address for a new window on the copy that is already running, with a key that works once (see auth/window-key in server.py)."""
-    base = f"http://127.0.0.1:{int(inst['port'])}/"
+_held = {}
+
+
+def hold(name):
+    """Take the lock `name` until this process ends (however it ends: the system lets go of it). False if another copy has it."""
+    if name in _held:
+        return True
     try:
+        (ROOT / "data").mkdir(parents=True, exist_ok=True)
+        f = open(ROOT / "data" / f"{name}.lock", "a+b")
+    except OSError:
+        return True   # no lock possible here (a read-only folder): that is for the app itself to report
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    _held[name] = f
+    return True
+
+
+def release(name):
+    f = _held.pop(name, None)
+    if f:
+        f.close()
+
+
+def first_copy(name, wait):
+    """True: this is the only copy, go on and start. False: another copy is running and shows its window now. None: another copy has the lock, but does not answer."""
+    end = time.time() + wait
+    while True:
+        if hold(name):   # free, or the other copy was just closing
+            return True
+        if ask_to_show():
+            return False
+        if time.time() > end:
+            return None
+        time.sleep(0.3)
+
+
+def ask_to_show():
+    """Ask the running copy to show its window. The key is in a file only you can read (see write_instance)."""
+    inst = running_instance()
+    if not inst:
+        return False
+    try:
+        if os.name == "nt":
+            import winapi
+            winapi.allow_foreground()
         key = parse_qs(urlparse(inst["url"]).query)["k"][0]
-        req = urllib.request.Request(base + "api/auth/window-key", b"{}", {"Content-Type": "application/json", "X-Requested-With": "sorter", "X-Launch-Key": key})   # noqa: S310 (127.0.0.1)
-        with open_local(req, 5) as r:
-            return base + "?k=" + quote(json.loads(r.read())["key"])
+        req = urllib.request.Request(f"http://127.0.0.1:{int(inst['port'])}/api/auth/show-window", b"{}",   # noqa: S310 (127.0.0.1)
+                                     {"Content-Type": "application/json", "X-Requested-With": "sorter", "X-Launch-Key": key})
+        with open_local(req, 25) as r:
+            return bool(json.loads(r.read()).get("ok"))
     except Exception:
-        return base   # a PIN is set: the window asks for it
+        return False
+
+
+# ---- the one window of this copy ----
+WINDOW = {"url": None, "opened": 0.0}   # url: set by the server; makes a fresh address for a window
+_showing = threading.Lock()
+
+
+def _browser_window_open():
+    import appctl
+    return appctl.ALIVE["open"] > 0
+
+
+def focus_own():
+    """Bring this copy's window to the front. False if it has none (or on a system where it cannot be done)."""
+    if os.name != "nt":
+        return False
+    try:
+        import winapi
+        try:
+            pid = int((ROOT / "data" / "window.pid").read_text())
+        except (OSError, ValueError):
+            pid = 0
+        visible = winapi.user32().IsWindowVisible
+        found = winapi.windows_of(lambda h, p: p == pid and visible(h) and winapi.title(h).startswith("Email Sorter"))
+        if not found and _browser_window_open():   # the Edge / Chrome window that is used when the own one cannot start
+            found = winapi.windows_of(lambda h, p: visible(h) and winapi.class_name(h) == "Chrome_WidgetWin_1" and winapi.title(h) == "Email Sorter")
+        if found:
+            winapi.to_front(found[0])
+        return bool(found)
+    except Exception:
+        return False
+
+
+def show():
+    """Show this copy's window: bring it to the front if there is one, else open one. Never makes a second one."""
+    with _showing:
+        if focus_own():
+            return "front"
+        end = time.time() + 20
+        while NATIVE["proc"] and NATIVE["proc"].poll() is None and time.time() < end:   # it is on its way
+            if focus_own():
+                return "front"
+            time.sleep(0.2)
+        if NATIVE["proc"] and NATIVE["proc"].poll() is None:
+            return "opening"
+        import appctl
+        if not NATIVE["proc"] and time.time() - WINDOW["opened"] < 10 and appctl.ALIVE["closing"] < WINDOW["opened"]:
+            return "opening"   # a browser window takes a moment to come up
+        WINDOW["opened"] = time.time()
+        return open_window(WINDOW["url"])
 
 
 def close_own():

@@ -34,6 +34,8 @@ def user32():
         "IsZoomed": ([H], B),
         "ShowWindow": ([H, I], B),
         "SetForegroundWindow": ([H], B),
+        "ShowWindowAsync": ([H, I], B),
+        "AllowSetForegroundWindow": ([wintypes.DWORD], B),
         "GetWindowRect": ([H, ctypes.POINTER(wintypes.RECT)], B),
         "GetCursorPos": ([ctypes.POINTER(wintypes.POINT)], B),
         "GetAsyncKeyState": ([I], wintypes.SHORT),
@@ -116,6 +118,18 @@ def close_app_windows(program):
         return bool(runs) and os.path.samefile(runs, program)
     for hwnd in windows_of(ours):
         u.PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE
+
+
+def allow_foreground():
+    """Let the running copy bring its window to the front. Windows only lets the program you just started (this one) pass that on."""
+    user32().AllowSetForegroundWindow(0xFFFFFFFF)   # ASFW_ANY
+
+
+def to_front(hwnd):
+    u = user32()
+    if u.IsIconic(hwnd):
+        u.ShowWindowAsync(hwnd, 9)   # SW_RESTORE; async: a window that is busy must not hold the app up
+    u.SetForegroundWindow(hwnd)
 
 
 def class_name(hwnd):

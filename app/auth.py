@@ -22,7 +22,7 @@ PIN_LOCK = threading.Lock()   # one PIN is checked at a time (see try_pin)
 ACTIVITY = {"t": time.time()}
 SESSION_MAX = 12 * 3600
 NO_ACTIVITY = {"app/alive", "state", "auth/status", "events", "ingest/ping", "ingest/hello"}   # background polling must not keep the app unlocked
-PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "auth/window-key", "ingest/hello", "ingest/challenge", "ingest/session"}
+PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "auth/show-window", "ingest/hello", "ingest/challenge", "ingest/session"}
 
 
 def cookie_name(port):

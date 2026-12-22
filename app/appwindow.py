@@ -21,6 +21,7 @@ except Exception:
 
 ROOT = Path(__file__).resolve().parent
 PREFS = ROOT / "data" / "window.json"
+PID = ROOT / "data" / "window.pid"
 
 
 def resized_rect(edge, rect, dx, dy, min_w, min_h):
@@ -106,6 +107,7 @@ class Api:
     def __init__(self):
         self._w = None
         self._max = False
+        self._closing = False
 
     def minimize(self):
         self._w.minimize()
@@ -116,7 +118,9 @@ class Api:
         return self._max
 
     def close(self):
-        self._w.destroy()
+        if not self._closing:   # a second press while it is closing does nothing
+            self._closing = True
+            self._w.destroy()
 
     def start_resize(self, edge):
         """The page draws thin handles along the window edges; pressing one calls this. The window follows the mouse until it is released."""
@@ -196,7 +200,26 @@ def main(url):
         pass
     store = ROOT / "data" / "webview"
     store.mkdir(parents=True, exist_ok=True)
-    webview.start(private_mode=False, storage_path=str(store))
+    try:
+        PID.write_text(str(os.getpid()))   # so that starting the app again finds this window and brings it to the front (see window.focus_own)
+    except OSError:
+        pass
+    code = 1
+    try:
+        webview.start(private_mode=False, storage_path=str(store))
+        code = 0
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    finally:
+        # The window is closed. End here, at once: a normal exit takes the .NET bridge down while a call from the page may still be inside it,
+        # and then Windows stops the process with an error box ("...overrun of a stack-based buffer..." or an unhandled .NET exception).
+        for f in (sys.stdout, sys.stderr):
+            try:
+                f.flush()
+            except (AttributeError, OSError, ValueError):
+                pass
+        os._exit(code)
 
 
 if __name__ == "__main__":

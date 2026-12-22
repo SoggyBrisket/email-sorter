@@ -47,6 +47,8 @@ PrivilegesRequired=lowest
 ; Setup waits until the app has closed itself (PrepareToInstall). Windows' own way of closing it would break it off in the middle of saving.
 CloseApplications=no
 RestartApplications=no
+; Opening Setup.exe twice shows a note instead of a second setup.
+SetupMutex=SoggyBrisket.EmailSorter.Setup{#FileTag}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0

@@ -42,8 +42,33 @@ def want_console():
         return False
 
 
+def first_copy():
+    """One copy at a time. If the app is running (or starting), its window comes to the front and this start ends here."""
+    try:
+        import window
+        first = window.first_copy("launcher", 45)
+    except Exception:
+        return True   # this check must never be the reason the app does not start
+    if first is None:
+        box("Email Sorter is already running, but it does not answer.\n\nIf you just started it for the first time, give it a minute. "
+            "Otherwise end \"pythonw\" and \"python\" (Email Sorter) in Task Manager, or restart the computer, and start it again.")
+    return bool(first)
+
+
+def last_words(text):
+    """An error box stays open until you press OK; the app can be started again meanwhile."""
+    try:
+        import window
+        window.release("launcher")
+    except Exception:
+        pass
+    box(text)
+
+
 def main():
     LOG.parent.mkdir(parents=True, exist_ok=True)
+    if not first_copy():
+        return
     try:
         if LOG.exists() and LOG.stat().st_size > 2_000_000:
             LOG.write_text("")
@@ -58,9 +83,9 @@ def main():
         start.install_requirements(py)
         start.install_window_component(py)
     except SystemExit as e:
-        box(str(e)); return
+        last_words(str(e)); return
     except Exception as e:
-        box(f"Email Sorter could not set itself up:\n{e}\n\n{tail()}"); return
+        last_words(f"Email Sorter could not set itself up:\n{e}\n\n{tail()}"); return
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     while True:
         console = want_console()
@@ -79,9 +104,9 @@ def main():
         if code not in (0, None):
             logf.write(f"--- stopped with code {code & 0xFFFFFFFF:#010x} at {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
             if time.time() - started < 30:
-                box(f"Email Sorter stopped right after starting (code {code}).\n\n{tail()}\n\nThe full log is {LOG}")
+                last_words(f"Email Sorter stopped right after starting (code {code}).\n\n{tail()}\n\nThe full log is {LOG}")
             else:
-                box(f"Email Sorter stopped unexpectedly (code {code & 0xFFFFFFFF:#010x}). Your mail and settings are safe; start it again from the shortcut.\n\n"
+                last_words(f"Email Sorter stopped unexpectedly (code {code & 0xFFFFFFFF:#010x}). Your mail and settings are safe; start it again from the shortcut.\n\n"
                     f"The last lines of the log:\n{tail()}\n\nThe full log is {LOG}")
         return
 

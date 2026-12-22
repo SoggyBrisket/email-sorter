@@ -85,16 +85,27 @@ class _StayOnGitHub(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _get(url, limit=2_000_000, timeout=20):
+def _get(url, limit=2_000_000, timeout=20, on_part=None):
     if not allowed_url(url):
         raise ValueError("Only HTTPS downloads from GitHub are used.")
     opener = urllib.request.build_opener(_StayOnGitHub(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json" if url.startswith(API) else "*/*", "User-Agent": "email-sorter-updater"})   # noqa: S310 (allowed_url)
     with opener.open(req, timeout=timeout) as r:
-        data = r.read(limit + 1)
-    if len(data) > limit:
+        parts, n = [], 0
+        while n <= limit:
+            part = r.read(min(1 << 18, limit + 1 - n))
+            if not part:
+                break
+            parts.append(part)
+            n += len(part)
+            if on_part:
+                on_part(n)
+        whole = r.headers.get("Content-Length")
+    if n > limit:
         raise ValueError("The download is larger than expected.")
-    return data
+    if whole and whole.isdigit() and int(whole) != n:
+        raise ConnectionError("The download stopped halfway. Check your internet connection and try again.")
+    return b"".join(parts)
 
 
 def _releases():
@@ -224,6 +235,41 @@ def store_checked(data, name, want):
     return exe, hold
 
 
+# What the page shows while an update runs: idle, looking, downloading, checking, starting, closing or failed.
+_progress = {"state": "idle", "version": "", "done": 0, "total": 0, "error": ""}
+_starting = threading.Lock()
+_worker = None
+
+
+def progress():
+    return dict(_progress)
+
+
+def start(expect_version, close_app):
+    """Download and install in the background. Asking again while it runs changes nothing: you get the progress of the one that is running."""
+    global _worker
+
+    def go():
+        try:
+            download_and_run(expect_version)
+            _progress.update(state="closing")
+            time.sleep(1.5)   # the page asks twice a second: let it show that the installer has taken over
+            close_app()
+        except (ConnectionError, ValueError, OSError) as e:
+            _progress.update(state="failed", error=str(e))
+        except Exception as e:
+            _progress.update(state="failed", error=f"The update did not work ({type(e).__name__}). Nothing was changed.")
+    with _starting:
+        if (_worker and _worker.is_alive()) or _progress["state"] == "closing":
+            return progress()
+        if not installed_with_setup():
+            raise ValueError("This copy was not installed with Setup.exe, so it cannot update itself. Download the new version from GitHub.")
+        _progress.update(state="looking", version=expect_version, done=0, total=0, error="")
+        _worker = threading.Thread(target=go, daemon=True, name="update")
+        _worker.start()
+        return progress()
+
+
 def download_and_run(expect_version):
     """Download the newer Setup.exe, check it, start it. The caller closes the app right after; the installer waits for that."""
     if not installed_with_setup():
@@ -244,7 +290,11 @@ def download_and_run(expect_version):
         want = checksum_for(raw.decode("utf-8", "replace"), found["setup"]["name"])
         if found["setup"]["digest"] not in ("", "sha256:" + want):
             raise ValueError("GitHub's own record of the installer does not match the release's checksum, so it was not used.")
-        exe, _hold = store_checked(_get(found["setup"]["url"], MAX_SETUP, timeout=120), found["setup"]["name"], want)
+        _progress.update(state="downloading", done=0, total=found["setup"]["size"])
+        data = _get(found["setup"]["url"], MAX_SETUP, timeout=120, on_part=lambda n: _progress.update(done=n))
+        _progress.update(state="checking")
+        exe, _hold = store_checked(data, found["setup"]["name"], want)
+        _progress.update(state="starting")
         # /SILENT: only a progress window. /UPDATE=1: the installer waits for this app to close, then opens it again when done.
         p = subprocess.Popen([str(exe), "/SILENT", "/SP-", "/NOCANCEL", "/UPDATE=1"], close_fds=True, cwd=str(exe.parent),
                              creationflags=(0x00000008 | 0x00000200) if os.name == "nt" else 0,

@@ -322,29 +322,57 @@ async function performance(page) {
 async function updatePage(page) {
   const card = h('div', { class: 'card col' }), result = h('div', { class: 'col' });
   const ver = S.st.app_version, test = S.st.app?.edition === 'test';
+  const checkBtn = h('button', { onclick: guard(check) }, 'Check for updates');
+  const clear = () => { result.innerHTML = ''; return result; };
   async function check() {
-    result.innerHTML = ''; result.append(h('div', { class: 'muted' }, 'Asking GitHub…'));
-    let r; try { r = await api('update/check'); } catch (e) { result.innerHTML = ''; result.append(h('div', { style: 'color:var(--bad)' }, e.message)); return; }
-    result.innerHTML = '';
+    checkBtn.disabled = true; clear().append(h('div', { class: 'muted' }, 'Asking GitHub…'));
+    try { offer(await api('update/check')); } catch (e) { clear().append(h('div', { style: 'color:var(--bad)' }, e.message)); } finally { checkBtn.disabled = false; }
+  }
+  function offer(r) {
+    clear();
     if (!r.newer) { result.append(h('div', {}, h('b', {}, 'You have the newest version.'), ` (${r.have})`)); return; }
     const n = r.newer;
-    result.append(h('div', {}, h('b', {}, `Version ${n.version} is available.`), ` You have ${r.have}.`),
+    const install = h('button', { class: 'primary', onclick: () => modal('Install version ' + n.version + '?', h('div', { class: 'col' },
+      h('div', {}, `The app downloads ${n.setup.name} (${Math.round(n.setup.size / 1e6)} MB) from GitHub, checks it against the release's checksum, then closes and runs it. The installer updates the app and opens it again in a minute or so.`),
+      h('div', { class: 'small muted' }, 'Your mail data, settings, PIN and your own rules are kept. A running import must finish first. If you use a PIN, enter it again afterwards.')),
+      [{ label: 'Cancel' }, { label: 'Download and install', cls: 'primary', run: async () => {
+        install.disabled = true;
+        try { await api('update/install', { body: { version: n.version } }); } catch (e) { install.disabled = false; throw e; }
+        follow();
+      } }]) }, 'Download and install');
+    appendAll(result, h('div', {}, h('b', {}, `Version ${n.version} is available.`), ` You have ${r.have}.`),
       n.notes ? h('details', {}, h('summary', { class: 'small' }, 'What is in it'), h('div', { class: 'small muted', style: 'white-space:pre-wrap;max-height:200px;overflow:auto' }, n.notes)) : null,
-      r.can_install
-        ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => modal('Install version ' + n.version + '?', h('div', { class: 'col' },
-            h('div', {}, `The app downloads ${n.setup.name} (${Math.round(n.setup.size / 1e6)} MB) from GitHub, checks it against the release's checksum, then closes and runs it. The installer updates the app and opens it again in a minute or so.`),
-            h('div', { class: 'small muted' }, 'Your mail data, settings, PIN and your own rules are kept. A running import must finish first. If you use a PIN, enter it again afterwards.')),
-            [{ label: 'Cancel' }, { label: 'Download and install', cls: 'primary', run: async () => {
-              toast('Downloading the installer…');
-              const x = await api('update/install', { body: { version: n.version } });
-              document.body.innerHTML = `<div class="empty"><h2>Installing ${esc(x.version)}</h2><p>The app has closed and the installer is running. Email Sorter opens again when it is done.</p></div>`;
-              try { window.pywebview?.api?.close(); } catch (e) {}
-            } }]) }, 'Download and install'))
+      r.can_install ? h('div', { class: 'row' }, install)
         : h('div', { class: 'small' }, 'This copy was not installed with the Windows installer, so it cannot update itself. ', h('a', { href: n.page, target: '_blank', rel: 'noopener' }, 'Download it from GitHub'), '.'));
   }
+  // The update runs in the app, not in this page: leaving Settings and coming back shows how far it is.
+  async function follow() {
+    checkBtn.disabled = true;
+    const fill = h('i', { style: 'width:0;transition:width .3s' }), btn = h('button', { class: 'primary', disabled: true }, 'Updating…'), text = h('span', { class: 'small muted', role: 'status' });
+    clear().append(h('div', { class: 'row' }, btn, text), h('div', { class: 'bar', style: 'width:100%' }, fill));
+    const mb = n => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
+    let last = '', missed = 0;
+    while (card.isConnected) {
+      let p;
+      try { p = await api('update/status'); missed = 0; } catch (e) { if (['starting', 'closing'].includes(last) || ++missed > 8) return installing(); }
+      if (p) {
+        last = p.state;
+        const part = p.total ? Math.min(1, p.done / p.total) : 0;
+        if (p.state === 'failed') { checkBtn.disabled = false; clear().append(h('div', { style: 'color:var(--bad)' }, p.error), h('div', { class: 'small muted' }, 'The app was not changed. Press Check for updates to try again.')); return; }
+        if (p.state === 'closing') return installing();
+        if (p.state === 'idle') { checkBtn.disabled = false; clear(); return; }
+        btn.textContent = { looking: 'Starting…', downloading: 'Downloading…', checking: 'Checking…', starting: 'Installing…' }[p.state];
+        text.textContent = p.state === 'downloading' ? `${mb(p.done)} of ${mb(p.total)} MB (${Math.floor(part * 100)}%)` : { looking: 'Asking GitHub for the files', checking: 'Checking the download against the release\'s checksum', starting: 'Starting the installer' }[p.state];
+        fill.style.width = (p.state === 'downloading' ? part * 100 : p.state === 'looking' ? 0 : 100) + '%';
+      }
+      await new Promise(r => setTimeout(r, 500));
+    }
+  }
+  const installing = () => { document.body.innerHTML = '<div class="empty"><h2>Installing the update</h2><p>The app closes now and the installer takes over. It shows its own progress window, and Email Sorter opens again when it is done.</p></div>'; };
   card.append(h('h3', {}, 'Updates'),
     h('p', { class: 'lead', style: 'margin:0' }, `Installed version: ${ver}${test ? ' (test edition: it follows the test releases)' : ''}. The app looks for updates only when you press the button; it asks GitHub and sends nothing about you.`),
-    h('div', { class: 'row' }, h('button', { onclick: guard(check) }, 'Check for updates')), result,
+    h('div', { class: 'row' }, checkBtn), result,
     h('div', { class: 'small muted' }, 'You can also run a newer EmailSorter-Setup .exe from the Releases page yourself; it updates this copy the same way.'));
   page.append(card);
+  api('update/status').then(p => { if (!['idle', 'failed'].includes(p.state)) follow(); }).catch(() => {});
 }

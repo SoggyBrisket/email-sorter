@@ -1139,13 +1139,12 @@ def route(method, path, q, b, req=None):
         if jobs.running_all():
             raise ApiError("A job is running. Wait for it or stop it first.", 409)
         try:
-            res = updater.download_and_run(str(b.get("version") or ""))
-        except ConnectionError as e:
-            raise ApiError(str(e), 502)
-        except (ValueError, OSError) as e:
+            return updater.start(str(b.get("version") or ""), shutdown)
+        except ValueError as e:
             raise ApiError(str(e), 400)
-        shutdown(0)   # the installer waits for the app to close, updates it and opens it again
-        return dict(res, closing=True)
+        # the installer waits for the app to close, updates it and opens it again
+    if g and path == "update/status":
+        return updater.progress()
     # ----- writing: opens Betterbird's own write window (new, reply, reply all, forward). You press Send there. -----
     if method == "POST" and path in ("reply", "compose"):
         row, kind = None, "new"
@@ -1386,12 +1385,15 @@ def auth_route(method, path, b, req):
         if ok:
             out["security"] = security_status()
         return out
-    if method == "POST" and path == "auth/window-key":
-        # A second start of the app trades the launch key (from its private instance file) for a one-time key, so the reusable one is
-        # never on a command line, where other users of a shared Mac or Linux computer could read it.
-        if vault.enabled() or not auth.check_launch(req.headers.get("X-Launch-Key")):
+    if method == "POST" and path == "auth/show-window":
+        # The app was started a second time: that start proves itself with the launch key (from the private instance file), asks this and ends.
+        # It gets nothing back but "ok". With a PIN set and locked, the window that comes up asks for the PIN as always.
+        import window
+        if not auth.check_launch(req.headers.get("X-Launch-Key")):
             raise ApiError("Not available", 401)
-        return {"key": auth.new_extra_key()}
+        if CLOSING.is_set() or not window.WINDOW["url"]:
+            raise ApiError("The app is closing.", 503)
+        return {"ok": True, "how": window.show()}
     if method == "POST" and path == "auth/launch":
         k = req.headers.get("X-Launch-Key") or b.get("key")
         if not locked and auth.check_extra(k):
@@ -1486,8 +1488,15 @@ def _auto_open_wanted():
         return False
 
 
+CLOSING = threading.Event()
+
+
 def shutdown(code=0):
     """Save, lock (which wipes the working copy) and exit. Code 75 asks the launcher to start the app again."""
+    if CLOSING.is_set():
+        return
+    CLOSING.set()
+
     def go():
         try:
             import window
@@ -1519,11 +1528,12 @@ def main(open_browser=True):
         pass
     import window
     if open_browser and not os.environ.get("SORTER_PORT") and not os.environ.get("SORTER_NO_BROWSER"):
-        inst = window.running_instance()
-        if inst:   # already running (its window was closed): open a new window on it instead of starting a second copy
-            print("Email Sorter is already running. Opening its window.", flush=True)
-            window.open_window(lambda: window.one_time_url(inst))
+        first = window.first_copy("app", 30)
+        if first is False:
+            print("Email Sorter is already running. Its window is shown now.", flush=True)
             return
+        if first is None:
+            sys.exit("Email Sorter is already running in this folder but does not answer. End it first, then start it again.")
     common.private_folders()
     if not vault.enabled():
         _after_unlock()
@@ -1535,10 +1545,11 @@ def main(open_browser=True):
     print(f"Email Sorter is running. Open this address (it works for this run only):\n  {url}\n"
           "Close this window, or use Quit in the app, to stop it.", flush=True)
     if open_browser and not os.environ.get("SORTER_NO_BROWSER"):
+        window.WINDOW["url"] = lambda: f"http://127.0.0.1:{port}/" + ("" if vault.enabled() else f"?k={auth.new_extra_key()}")
         window.write_instance(port, url)
 
         def _open():
-            if window.open_window(lambda: f"http://127.0.0.1:{port}/" + ("" if vault.enabled() else f"?k={auth.new_extra_key()}")) == "window":
+            if window.show() != "tab":
                 appctl.ALIVE["mode"] = "window"   # closing that window now stops the app (Settings > App can turn this off)
         threading.Timer(0.6, _open).start()
         window.ON_CLOSED = lambda: shutdown() if _quit_on_close() else None
