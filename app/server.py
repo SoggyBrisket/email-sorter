@@ -224,22 +224,7 @@ def list_messages(q):
 
 # ---------- composing: addresses, attachments, drafts, contacts ----------
 ADDR_OK = re.compile(r"^[^@\s<>\",;]+@[^@\s<>\",;]+\.[^@\s<>\",;]+$")
-MAX_RCPTS = 20
-
-
-def addresses_of(value, label):
-    """'a@x.com, Bob <b@y.com>' or a list of those -> clean lowercase addresses, no duplicates. Anything that is not an address is an error."""
-    parts = [value] if isinstance(value, str) else [str(x) for x in (value or [])]
-    out = []
-    for _name, a in getaddresses(parts):
-        a = (a or "").strip().lower()
-        if not a:
-            continue
-        if not ADDR_OK.match(a) or len(a) > 200:
-            raise ApiError(f"{label}: \"{a[:60]}\" is not a valid address.", 400)
-        if a not in out:
-            out.append(a)
-    return out
+MAX_RCPTS = 50
 
 
 def disposition(name):
@@ -249,8 +234,12 @@ def disposition(name):
     return f"attachment; filename=\"{plain}\"" + ("" if plain == name else "; filename*=UTF-8''" + quote(name, safe=""))
 
 
+def _file_name(name):
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", os.path.basename(str(name or "file")))[:120].strip(". ") or "file"
+
+
 def files_of(b):
-    """Attachments from the browser: [{name, type, b64}] -> [{name, type, data}], with the limits the add-on side also enforces."""
+    """Attachments from the browser: [{name, type, b64}] -> [{name, type, data}], checked."""
     out, total = [], 0
     raw = b.get("attachments") or []
     if not isinstance(raw, list) or len(raw) > ingest.MAX_FILES:
@@ -258,7 +247,7 @@ def files_of(b):
     for f in raw:
         if not isinstance(f, dict):
             raise ApiError("An attachment could not be read.", 400)
-        name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", os.path.basename(str(f.get("name") or "file")))[:120].strip(". ") or "file"
+        name = _file_name(f.get("name"))
         try:
             data = base64.b64decode(str(f.get("b64") or ""), validate=True)
         except Exception:
@@ -267,19 +256,138 @@ def files_of(b):
         if not re.fullmatch(r"[\w.+-]+/[\w.+-]+", ctype):
             ctype = "application/octet-stream"
         if len(data) > ingest.MAX_FILE_BYTES:
-            raise ApiError(f"{name} is larger than {ingest.MAX_FILE_BYTES // 1_000_000} MB.", 400)
+            raise ApiError(f"{name} is larger than {ingest.MAX_FILE_BYTES / 1e6:.0f} MB.", 400)
         total += len(data)
         out.append({"name": name, "type": ctype, "data": data})
     if total > ingest.MAX_FILES_TOTAL:
-        raise ApiError(f"Attachments together are larger than {ingest.MAX_FILES_TOTAL // 1_000_000} MB.", 400)
+        raise ApiError(f"Attachments together are larger than {ingest.MAX_FILES_TOTAL / 1e6:.0f} MB.", 400)
+    return out
+
+
+def people_of(value, label):
+    """Recipients from the page ([{addr, name}] or text) -> [{addr, name}], checked."""
+    items = value if isinstance(value, list) else []
+    if isinstance(value, str):
+        items = [{"name": n, "addr": a} for n, a in getaddresses([value]) if a or n]
+    out = []
+    for x in items[:200]:
+        x = x if isinstance(x, dict) else {"addr": str(x)}
+        a = str(x.get("addr") or "").strip()
+        if not ADDR_OK.match(a) or len(a) > 200 or not a.isascii():
+            raise ApiError(f"{label}: \"{a[:60]}\" is not an address that can be used.", 400)
+        if a.lower() not in [p["addr"].lower() for p in out]:
+            out.append({"addr": a, "name": " ".join("".join(c if c.isprintable() else " " for c in str(x.get("name") or "")).split())[:100]})
     return out
 
 
 def recipients_of(b):
-    to, cc, bcc = addresses_of(b.get("to"), "To"), addresses_of(b.get("cc"), "Cc"), addresses_of(b.get("bcc"), "Bcc")
+    """To, Cc and Bcc. Nobody is in two of them (the first one counts), so nobody gets the message twice."""
+    to, cc, bcc = people_of(b.get("to"), "To"), people_of(b.get("cc"), "Cc"), people_of(b.get("bcc"), "Bcc")
+    seen = {p["addr"].lower() for p in to}
+    cc = [p for p in cc if p["addr"].lower() not in seen]
+    seen |= {p["addr"].lower() for p in cc}
+    bcc = [p for p in bcc if p["addr"].lower() not in seen]
     if len(to) + len(cc) + len(bcc) > MAX_RCPTS:
         raise ApiError(f"At most {MAX_RCPTS} recipients per message.", 400)
     return to, cc, bcc
+
+
+def own_addresses(conn, account):
+    """Every address of yours the app knows: this profile's, the others', and what Betterbird can send from."""
+    out = {i["email"] for i in ingest.identities()}
+    for p in load_settings()["profiles"]:
+        out |= {str(a).lower() for a in p.get("addresses", [])}
+    if account:
+        out |= set(aliases.sender_options(conn, account, None))
+    return out
+
+
+def senders_for(conn, account, wanted):
+    """The From list for a message, which one to start with, and a remark if that is not the address the mail came to."""
+    have = ingest.identities()
+    emails = [i["email"] for i in have]
+    known = [w for w in dict.fromkeys(w.strip().lower() for w in wanted if w)]
+    prof = [str(a).lower() for a in (get_profile(account) or {}).get("addresses", [])] if account else []
+    same = {ingest._canon(e): e for e in emails}      # proton.me, pm.me and protonmail.com are one mailbox
+    pick = next((w for w in known if w in emails), "") or next((same[ingest._canon(w)] for w in known if ingest._canon(w) in same), "")
+    note = ""
+    if not pick:
+        pick = next((p for p in prof if p in emails), "") or next((same[ingest._canon(p)] for p in prof if ingest._canon(p) in same), "") or (emails[0] if emails else "")
+        if known and pick:
+            note = f"This came to {known[0]}, which Betterbird has no sender address for. It will be sent from {pick}. (You can add the other one in Betterbird: Account Settings > Manage Identities.)"
+    by = {}
+    for p in load_settings()["profiles"]:
+        for a in p.get("addresses", []):
+            by.setdefault(ingest._canon(str(a)), p["id"])
+    return {"senders": [dict(i, profile=by.get(ingest._canon(i["email"]), "")) for i in have], "from": pick, "from_note": note}
+
+
+def write_start(q):
+    """What the write window starts with."""
+    import outgoing
+    kind = q.get("kind") or "new"
+    if kind not in ingest.KINDS:
+        raise ApiError("Unknown kind of message", 400)
+    conn = connect(check=False)
+    try:
+        if kind == "new":
+            acct = str(q.get("account") or "")
+            return dict(senders_for(conn, acct if acct in profile_ids() else "", []), to=[], cc=[], subject="", quote="", files=[])
+        row = _row(int(q.get("id") or 0))
+        try:
+            out = outgoing.begin(row, read_raw(row), kind, own_addresses(conn, row["account"]))
+        except outgoing.TooLarge:
+            raise ApiError("This email is too long to quote. Reply to it in Betterbird.", 400)
+        return dict(out, **senders_for(conn, row["account"], [row["alias"] or ""]))
+    finally:
+        conn.close()
+
+
+def all_files(b):
+    """The files the page carries, plus the ones of the email being forwarded (named by their place in it, so they do not travel through the page)."""
+    files = files_of(b)
+    row = raw = None
+    for i in (b.get("original_files") or [])[:50]:
+        if row is None:
+            row = _row(int(b.get("ref_id") or 0))
+            raw = read_raw(row)
+        import mailview
+        name, data = mailview.attachment_bytes(raw, int(i))
+        if name is None:
+            raise ApiError("An attachment of the original email could not be read.", 400)
+        files.append({"name": _file_name(name), "type": mimetypes.guess_type(name)[0] or "application/octet-stream", "data": data})
+    if len(files) > ingest.MAX_FILES or sum(len(f["data"]) for f in files) > ingest.MAX_FILES_TOTAL:
+        raise ApiError(f"Attach at most {ingest.MAX_FILES} files, {ingest.MAX_FILES_TOTAL / 1e6:.0f} MB together.", 400)
+    return files
+
+
+def send_mail(b):
+    """The Send button, after its confirmation. Builds the finished email and queues it for Betterbird."""
+    import outgoing
+    if b.get("confirmed") is not True:
+        raise ApiError("Nothing was sent: the confirmation is missing.", 400)
+    kind = str(b.get("kind") or "new")
+    if kind not in ingest.KINDS:
+        raise ApiError("Unknown kind of message", 400)
+    to, cc, bcc = recipients_of(b)
+    sender = str(b.get("from") or "").strip().lower()
+    who = next((i for i in ingest.identities() if i["email"] == sender), {"email": sender, "name": ""})
+    irt = refs = ""
+    if kind in ("reply", "replyAll", "forward") and b.get("ref_id"):
+        row = _row(int(b["ref_id"]))
+        irt, refs = outgoing.thread_headers(read_raw(row), row["msgid"])
+        if kind == "forward":
+            irt = ""
+    rt = people_of(b.get("reply_to") or "", "Reply-To")
+    try:
+        m = outgoing.build({"addr": sender, "name": who["name"]}, to, cc, bcc, str(b.get("subject") or "")[:900], b.get("html"), all_files(b), reply_to=rt[0]["addr"] if rt else "",
+                           plain=bool(b.get("plain")), priority=str(b.get("priority") or ""), receipt=bool(b.get("receipt")), in_reply_to=irt, references=refs)
+        only = lambda ps: [p["addr"] for p in ps]
+        return {"id": ingest.request_send(m["raw"], m["id"], sender, only(to), only(cc), only(bcc), dsn=bool(b.get("dsn")), draft=int(b.get("draft") or 0))}
+    except ConnectionError as e:
+        raise ApiError(str(e), 409)
+    except ValueError as e:
+        raise ApiError(str(e), 400)
 
 
 def contacts_for(q):
@@ -304,13 +412,13 @@ def contacts_for(q):
     return {"contacts": [{"addr": r["addr"], "name": r["name"] or "", "n": r["n"]} for r in rows if not skip.search(r["addr"])][:8]}
 
 
-DRAFT_COLS = "id, account, kind, ref_id, sender, to_addr, cc, bcc, subject, html, body, files, updated"
+DRAFT_COLS = "id, account, kind, ref_id, sender, to_addr, cc, bcc, subject, html, body, files, opts, updated"
 
 
 def draft_out(r, with_files):
     files = json.loads(r["files"] or "[]")
     d = {"id": r["id"], "account": r["account"], "kind": r["kind"], "ref_id": r["ref_id"], "from": r["sender"] or "", "to": r["to_addr"] or "", "cc": r["cc"] or "",
-         "bcc": r["bcc"] or "", "subject": r["subject"] or "", "html": r["html"] or "", "body": r["body"] or "", "updated": r["updated"],
+         "bcc": r["bcc"] or "", "subject": r["subject"] or "", "html": r["html"] or "", "body": r["body"] or "", "updated": r["updated"], "opts": json.loads(r["opts"] or "{}"),
          "files": [{"name": f["name"], "size": f.get("size", 0), **({"type": f["type"], "b64": f["b64"]} if with_files else {})} for f in files]}
     return d
 
@@ -338,27 +446,33 @@ def draft_save(b):
     if acct and acct not in profile_ids():
         raise ApiError("Unknown profile", 404)
     kind = str(b.get("kind") or "new")
-    if kind not in ingest.COMPOSE_KINDS:
+    if kind not in ingest.KINDS:
         raise ApiError("Unknown draft kind", 400)
-    safe_html, text_from_html = ingest.clean_html(str(b.get("html") or "")[:300_000]) if b.get("html") else ("", "")
+    import outgoing
+    try:
+        safe_html = outgoing.clean(b.get("html"), hold=True)[0]
+    except ValueError as e:
+        raise ApiError(str(e), 400)
+    mine = re.split(r'<div data-orig="1">', safe_html, maxsplit=1)[0]   # the list shows your words, not the quoted email
+    text = outgoing.text_of(mine)
     fields = [acct, kind, int(b.get("ref_id") or 0) or None, str(b.get("from") or "")[:200], str(b.get("to") or "")[:2000], str(b.get("cc") or "")[:2000],
-              str(b.get("bcc") or "")[:2000], str(b.get("subject") or "")[:300], safe_html, (text_from_html if safe_html else str(b.get("body") or ""))[:50_000], int(time.time())]
-    has_files = "attachments" in b
+              str(b.get("bcc") or "")[:2000], str(b.get("subject") or "")[:300], safe_html, text[:50_000], int(time.time())]
+    opts, has_files = outgoing.options_of(b), "attachments" in b
     files = None
     if has_files:
-        files = json.dumps([{"name": f["name"], "type": f["type"], "size": len(f["data"]), "b64": base64.b64encode(f["data"]).decode("ascii")} for f in files_of(b)])
+        files = json.dumps([{"name": f["name"], "type": f["type"], "size": len(f["data"]), "b64": base64.b64encode(f["data"]).decode("ascii")} for f in all_files(b)])
     conn = connect(check=False)
     did = int(b.get("id") or 0)
     if did and conn.execute("SELECT 1 FROM drafts WHERE id=?", (did,)).fetchone():
-        conn.execute("UPDATE drafts SET account=?, kind=?, ref_id=?, sender=?, to_addr=?, cc=?, bcc=?, subject=?, html=?, body=?, updated=? WHERE id=?", (*fields, did))
+        conn.execute("UPDATE drafts SET account=?, kind=?, ref_id=?, sender=?, to_addr=?, cc=?, bcc=?, subject=?, html=?, body=?, updated=?, opts=? WHERE id=?", (*fields, opts, did))
         if has_files:
             conn.execute("UPDATE drafts SET files=? WHERE id=?", (files, did))
     else:
         if conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0] >= 100:
             conn.close()
             raise ApiError("You have 100 drafts. Delete some first.", 409)
-        cur = conn.execute("INSERT INTO drafts(account, kind, ref_id, sender, to_addr, cc, bcc, subject, html, body, updated, files) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                           (*fields, files or "[]"))
+        cur = conn.execute("INSERT INTO drafts(account, kind, ref_id, sender, to_addr, cc, bcc, subject, html, body, updated, files, opts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (*fields, files or "[]", opts))
         did = cur.lastrowid
     conn.commit(); conn.close()
     common.notify()
@@ -425,12 +539,6 @@ def read_raw(row):
         return f.read()
 
 
-def reply_all_of(rcpts, mine):
-    """The other people on a message (reply all), without your own addresses. The same list is shown before sending and checked by the add-on."""
-    mine = set(mine or [])
-    return [t.lstrip("*") for t in (rcpts or "").split() if not t.startswith("*") and t.lstrip("*") not in mine]
-
-
 def message_detail(mid, remote):
     import mailview
     conn = connect(check=False)
@@ -444,11 +552,9 @@ def message_detail(mid, remote):
     labels = json.loads(row["labels"] or "[]")
     conn = connect(check=False)
     mentions = [dict(x, other_name=(get_profile(x["other"]) or {}).get("name", x["other"])) for x in links.links_for_message(conn, mid)]
-    reply_from = aliases.sender_options(conn, row["account"], row["alias"])
     conn.close()
     return {"mentions": mentions, "profile_name": (get_profile(row["account"]) or {}).get("name", row["account"]), "id": row["id"], "account": row["account"], "from_name": row["from_name"], "from_addr": row["from_addr"],
-            "reply_to": row["reply_to"], "reply_from": reply_from, "can_reply_all": len((row["rcpts"] or "").split()) > 1,
-            "reply_all_to": reply_all_of(row["rcpts"], reply_from),
+            "reply_to": row["reply_to"], "can_reply_all": len((row["rcpts"] or "").split()) > 1,
             "group_key": row["group_key"], "to": row["to_addr"], "alias": row["alias"], "rcpts": [t.lstrip("*") for t in (row["rcpts"] or "").split()], "subject": row["subject"], "ts": row["ts"], "labels": labels,
             "folder": row["folder"], "category": row["category"], "subcategory": row["subcategory"], "source": row["source"],
             "rule_id": row["rule_id"], "confidence": row["confidence"], "risk_level": row["risk_level"],
@@ -663,7 +769,7 @@ def addon_package():
     try:   # never hand out a broken add-on: every file must be present and the manifest must parse
         man = json.loads((folder / "manifest.json").read_text("utf-8"))
         assert man.get("version") and man.get("manifest_version") == 2
-        for name in ("background.js", "sign.js", "options.js", "options.html", "icon.svg"):
+        for name in ("background.js", "sign.js", "send_api.js", "send_schema.json", "options.js", "options.html", "icon.svg"):
             assert (folder / name).stat().st_size > 0, name
     except Exception as e:
         raise ApiError("The add-on files in this install are damaged (" + str(e)[:80] + "). Install the newest version again.")
@@ -910,7 +1016,7 @@ class Handler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 return self._send(400, {"error": "bad length"})
-            if n < 0 or n > (100_000 if public else 80_000_000 if is_ingest else 32_000_000 if api in ("compose", "reply", "drafts/save") else 800_000_000 if api in ("backup/inspect", "backup/restore") else 8_000_000):
+            if n < 0 or n > (100_000 if public else 80_000_000 if is_ingest else 32_000_000 if api in ("send", "drafts/save") else 800_000_000 if api in ("backup/inspect", "backup/restore") else 8_000_000):
                 return self._send(413, {"error": "too large"})
             body_raw = self.rfile.read(n) if n else b""
             if len(body_raw) != n:
@@ -1145,45 +1251,16 @@ def route(method, path, q, b, req=None):
         # the installer waits for the app to close, updates it and opens it again
     if g and path == "update/status":
         return updater.progress()
-    # ----- writing: opens Betterbird's own write window (new, reply, reply all, forward). You press Send there. -----
-    if method == "POST" and path in ("reply", "compose"):
-        row, kind = None, "new"
-        conn = connect(check=False)
-        if path == "reply":
-            kind = str(b.get("kind"))
-            row = conn.execute("SELECT msgid, account, alias, from_addr FROM emails WHERE id=?", (int(b.get("id", 0)),)).fetchone()
-            own = aliases.sender_options(conn, row["account"], row["alias"]) if row else []
-        else:
-            acct = str(b.get("account") or "")
-            own = aliases.sender_options(conn, _pid(acct), None) if acct else []
-        conn.close()
-        if path == "reply" and not row:
-            raise ApiError("No such message", 404)
-        if path == "reply" and kind == "new":
-            raise ApiError("A new message goes through Compose.", 400)
-        # a reply goes to whoever Betterbird works out; only a forward or a new message takes typed recipients
-        to, cc, bcc = recipients_of(dict(b, to=b.get("to") if kind in ("forward", "new") else ""))
-        files = files_of(b)
-        want = str(b.get("from") or "").strip().lower()
-        have = [i["email"] for i in ingest.identities()]   # what Betterbird can really send from, once the add-on has said so
-        try:
-            cid = ingest.request_compose(row["msgid"] if row else "", kind, b.get("body"), want if want in (have or own) else "", to,
-                                         subject=b.get("subject") or "", html=b.get("html") or "", cc=cc, bcc=bcc, files=files,
-                                         expect_from=(row["from_addr"] or "") if row else "", look=b.get("look"))
-        except ConnectionError as e:
-            raise ApiError(str(e), 409)
-        except ValueError as e:
-            raise ApiError(str(e), 400)
-        return {"id": cid}
+    # ----- writing and sending -----
+    if g and path == "write/start":
+        return write_start(q)
+    if method == "POST" and path == "send":
+        return send_mail(b)
+    if g and path == "send/status":
+        return ingest.send_status(str(q.get("id", "")))
     # ----- drafts and address suggestions -----
     if g and path == "contacts":
         return contacts_for(q)
-    if g and path == "my-addresses":
-        acct = str(q.get("account") or "")
-        conn = connect(check=False)
-        out = aliases.sender_options(conn, _pid(acct), None) if acct else []
-        conn.close()
-        return {"senders": out}
     if g and path == "drafts":
         return drafts_list(q)
     if g and path == "draft":
@@ -1213,10 +1290,6 @@ def route(method, path, q, b, req=None):
     if method == "POST" and path == "reply/user-templates":
         import replies
         return {"templates": replies.save_user_templates(b.get("templates") or [])}
-    if g and path == "reply/status":
-        return ingest.compose_status(str(q.get("id", "")))
-    if method == "POST" and path == "ingest/composed":
-        return ingest.compose_done(b.get("id"), bool(b.get("ok")), b.get("message"))
     # ----- Tools tab: bulk clean, duplicates, digest, backup, self-check -----
     if g and path == "tools/senders":
         return tools.bulk_senders(q)
@@ -1333,10 +1406,15 @@ def route(method, path, q, b, req=None):
         return ingest.ping()
     if method == "POST" and path == "ingest/wait":
         return ingest.wait_ping(b.get("seconds", 20), b.get("ver"), b.get("ev"), b.get("caps"), b.get("ids"))
-    if method == "POST" and path == "ingest/attachment":
-        return ingest.compose_file(b.get("id"), b.get("n"))
-    if method == "POST" and path == "ingest/progress":
-        return ingest.compose_progress(b.get("id"), b.get("step"))
+    if method == "POST" and path == "ingest/send-part":
+        return ingest.send_part(b.get("id"), b.get("n"))
+    if method == "POST" and path == "ingest/send-claim":
+        return ingest.send_claim(b.get("id"))
+    if method == "POST" and path == "ingest/send-result":
+        did = ingest.send_result(b.get("id"), b.get("ok") is True, b.get("message"))
+        if did:
+            draft_delete(did)
+        return {"ok": True}
     if method == "POST" and path == "ingest/ack":
         ingest.STATE["want_sync"] = False
         return {"ok": True}

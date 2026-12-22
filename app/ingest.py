@@ -281,19 +281,24 @@ def finish(pid):
     return {"sorted": True}
 
 
-# ---- writing mail: the app never sends anything, and the add-on has no permission to. It opens Betterbird's own write window, where you press Send. ----
-COMPOSE = {}      # request id -> {kind, msgid, body, from, state, message, t}
-COMPOSE_TTL = 1800
-COMPOSE_KINDS = ("reply", "replyAll", "forward", "new")
-# Only a current add-on is handed anything to open.
-# Older add-ons treated a new message as a reply to "the message with no id", which matched any message, so they are shut out.
-# 1.13.0 also checks that every answer really comes from this app (see sign_response), so nobody else can give it orders.
-# 1.14.0 cannot send at all (it gave up that permission): it opens the write window in the app's colours, size and place, and says which addresses Betterbird has.
-COMPOSE_CAP = "compose-v5"
-ADDON_NEEDED = "1.14.0"
-MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL = 10, 15_000_000, 20_000_000   # attachments on one outgoing message
-_ctl = __import__("threading").Lock()
-WAKE = threading.Condition()   # long-poll: woken when a reply is queued or a sync is asked for
+# ---- sending mail ----
+# The app builds the finished email (outgoing.py) after you pressed Send and confirmed. It is handed over like this, so that it is sent once or not at all:
+#   queued     the add-on is told about it (only one that knows how: SEND_CAP) and fetches it in parts, over the signed link
+#   claimed    just before handing it to Betterbird the add-on asks "may I send this now?". Yes is said once, and only within a minute of your click
+#   done / failed / unknown   what Betterbird answered. Unknown = claimed, but no answer: it may have been sent, so nothing tries again
+OUT = {}
+OUT_TTL = 1800
+PICKUP = 60         # seconds to be claimed in. After that it is not sent any more, whatever happens
+ANSWER = 180        # seconds Betterbird gets to answer before the page says to look in Sent
+PART = 3_000_000
+SEND_CAP = "send-v1"
+ADDON_NEEDED = "1.15.0"   # older ones could open a write window at most; some very old ones could pick the wrong recipient. They are told nothing
+MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL = 30, 14_500_000, 14_500_000   # attachments on one message (see outgoing.MAX_MESSAGE)
+MAX_PER_10_MIN = 30
+KINDS = ("reply", "replyAll", "forward", "new")
+_sent_at = []
+_ctl = threading.Lock()
+WAKE = threading.Condition()   # long-poll: woken when a message is queued or a sync is asked for
 _gen = {"n": 0}
 
 
@@ -303,241 +308,99 @@ def wake():
         WAKE.notify_all()
 
 
-def _event(v, step):
-    """Timeline for one request: each step with the seconds since it was queued (shown in the reply window)."""
-    ev = v.setdefault("events", [])
-    if len(ev) < 24:
-        ev.append({"step": str(step)[:80], "at": round(time.time() - v["t"], 1)})
+def _settle(v, now):
+    """Time limits. Call with _ctl held."""
+    if v["state"] in ("queued", "delivered") and now - v["t"] > PICKUP:
+        v.update(state="failed", raw=b"", message="Betterbird did not pick this up in time, so it was not sent. Is Betterbird open with the Email Sorter add-on?")
+    elif v["state"] == "claimed" and now - v["claimed"] > ANSWER:
+        v.update(state="unknown", raw=b"", message="Betterbird has not said whether this was sent. It may be waiting for you (a password, for example): show its window, and look in Sent before you send it again.")
 
 
-CLEAN_IN, CLEAN_OUT, MAX_TEXT = 80_000, 40_000, 20_000   # characters of formatted text read and kept, and of plain text
-
-
-class _Clean(__import__("html.parser", fromlist=["HTMLParser"]).HTMLParser):
-    """Keeps only plain formatting from the reply editor (bold, italic, underline, lists, quotes, links) and builds the plain-text twin."""
-    OK = {"p", "div", "br", "b", "strong", "i", "em", "u", "s", "ul", "ol", "li", "blockquote", "a"}
-    BLOCK = {"p", "div", "li", "blockquote"}
-    DROP = {"script", "style", "head", "title", "iframe", "object", "embed", "template"}
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.html, self.text, self.stack, self.lists, self.skip = [], [], [], [], 0
-
-    def _nl(self, n=1):
-        have, empty = 0, True   # line ends already at the end of the text (looked up from the back: the text can be long)
-        for piece in reversed(self.text):
-            if not piece:
-                continue
-            empty = False
-            bare = piece.rstrip("\n")
-            have += len(piece) - len(bare)
-            if bare:
-                break
-        if not empty and have < n:
-            self.text.append("\n" * (n - have))
-
-    def handle_starttag(self, tag, attrs):
-        if tag in self.DROP:
-            self.skip += 1
-            return
-        if self.skip or tag not in self.OK:
-            return
-        tag = "div" if tag == "div" else {"strong": "b", "em": "i"}.get(tag, tag)
-        if tag == "br":
-            self.html.append("<br>"); self.text.append("\n"); return
-        if tag == "a":
-            href = next((v for k, v in attrs if k == "href"), "") or ""
-            href = href.strip()
-            if not href.lower().startswith(("http://", "https://", "mailto:")) or len(href) > 500 or any(c in href for c in '"<> \n\r'):
-                self.stack.append(None); return
-            self.html.append('<a href="' + href.replace("&", "&amp;") + '">'); self.stack.append(("a", href)); return
-        self.stack.append(tag)
-        self.html.append(f"<{tag}>")
-        if tag in ("ul", "ol"):
-            self.lists.append([tag, 0]); self._nl()
-        elif tag == "li":
-            self._nl()
-            if self.lists:
-                self.lists[-1][1] += 1
-                self.text.append("- " if self.lists[-1][0] == "ul" else f"{self.lists[-1][1]}. ")
-        elif tag == "blockquote":
-            self._nl(); self.text.append("> ")
-        elif tag in ("p", "div"):
-            self._nl()
-
-    def handle_endtag(self, tag):
-        if tag in self.DROP:
-            self.skip = max(0, self.skip - 1)
-            return
-        if self.skip or tag not in self.OK or tag == "br":
-            return
-        tag = {"strong": "b", "em": "i"}.get(tag, tag)
-        for i in range(len(self.stack) - 1, -1, -1):
-            top = self.stack[i]
-            name = top[0] if isinstance(top, tuple) else top
-            if name == tag or (top is None and tag == "a"):
-                for _ in range(len(self.stack) - i):   # close anything left open inside it
-                    t = self.stack.pop()
-                    if t is None:
-                        continue
-                    n = t[0] if isinstance(t, tuple) else t
-                    self.html.append(f"</{n}>")
-                    if isinstance(t, tuple):
-                        self.text.append(f" ({t[1]})" if t[1] not in "".join(self.text) else "")
-                    if n in self.BLOCK:
-                        self._nl(2 if n == "p" else 1)
-                    if n in ("ul", "ol") and self.lists:
-                        self.lists.pop(); self._nl()
-                break
-
-    def handle_data(self, data):
-        if self.skip:
-            return
-        esc = data.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        self.html.append(esc)
-        self.text.append(data.replace("\u00a0", " "))
-
-    def result(self):
-        while self.stack:
-            t = self.stack.pop()
-            if t is not None:
-                self.html.append(f"</{t[0] if isinstance(t, tuple) else t}>")
-        import re as _re
-        text = _re.sub(r"\n{3,}", "\n\n", "".join(self.text)).strip()
-        return "".join(self.html)[:CLEAN_OUT], text
-
-
-def clean_html(html):
-    """-> (safe html, plain text). Anything but simple formatting is dropped: no scripts, images, styles or other attributes."""
-    c = _Clean()
-    try:
-        c.feed(str(html or "")[:CLEAN_IN]); c.close()
-    except Exception:
-        return "", _clean_body(html)
-    return c.result()
-
-
-def _clean_subject(text):
-    return " ".join("".join(ch for ch in str(text or "") if ord(ch) >= 32).split())[:200]
-
-
-def _clean_body(text):
-    text = "".join(ch for ch in str(text or "") if ch in "\n\t" or ord(ch) >= 32)
-    return text[:MAX_TEXT]
-
-
-LOOK_COLORS = ("ground", "panel", "panel2", "ink", "muted", "rule", "accent", "accent-ink", "accent-soft")
-
-
-def clean_look(look):
-    """How the write window should look: the app theme's colours (as #rrggbb) and where the window goes, in screen pixels. {} if anything is off."""
-    if not isinstance(look, dict):
-        return {}
-    out = {}
-    colors = look.get("colors")
-    if isinstance(colors, dict) and all(re.fullmatch(r"#[0-9a-fA-F]{6}", str(colors.get(k) or "")) for k in LOOK_COLORS):
-        out["colors"] = {k: colors[k].lower() for k in LOOK_COLORS}
-        out["dark"] = bool(look.get("dark"))
-    r = look.get("rect")
-    try:
-        rect = {k: int(r[k]) for k in ("left", "top", "width", "height")}
-        if 500 <= rect["width"] <= 4000 and 400 <= rect["height"] <= 3000 and abs(rect["left"]) < 20000 and abs(rect["top"]) < 20000:
-            out["rect"] = rect
-    except (TypeError, KeyError, ValueError, OverflowError):
-        pass
-    return out
-
-
-def request_compose(msgid, kind, body, from_addr="", to=None, subject="", html="", cc=None, bcc=None, files=None, expect_from="", look=None):
-    """Queue a request for the add-on. msgid comes from our own database, never from the browser.
-    kind "new" starts a message of its own (no msgid); `files` are attachments: [{name, type, data}] checked by the caller.
-    `look` = the app's colours and the place for the window (clean_look).
-    `expect_from` = the sender of the message being answered, so the add-on can tell it found the right one."""
-    if kind not in COMPOSE_KINDS:
-        raise ValueError("Unknown action")
-    msgid = str(msgid or "").strip("<> ")
-    if not msgid and kind != "new":
-        raise ValueError("This message has no Message-ID, so Betterbird cannot find it.")
-    files = list(files or [])
-    if len(files) > MAX_FILES or sum(len(f["data"]) for f in files) > MAX_FILES_TOTAL or any(len(f["data"]) > MAX_FILE_BYTES for f in files):
-        raise ValueError(f"Attach at most {MAX_FILES} files, {MAX_FILE_BYTES // 1_000_000} MB each and {MAX_FILES_TOTAL // 1_000_000} MB together.")
-    if time.time() - STATE["last_seen"] > 90:
-        raise ConnectionError("The Betterbird add-on is not connected. Open Betterbird (with the Email Sorter add-on) and try again.")
-    if not compose_ready():
-        raise ConnectionError(f"The Email Sorter add-on in Betterbird ({STATE.get('addon') or 'an older version'}) is too old to open a write window from the app. "
-                              f"Install add-on {ADDON_NEEDED} or newer: Settings > Betterbird > Save the add-on. Until then, use your default mail app.")
-    safe_html, text_from_html = clean_html(html) if html else ("", "")
-    if len(str(html or "")) > CLEAN_IN or len(safe_html) >= CLEAN_OUT or len(text_from_html if safe_html else str(body or "")) > MAX_TEXT:
-        raise ValueError("This text is too long to hand to Betterbird in one piece, and part of it would be missing. Shorten it, or attach it as a file.")
+def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0):
+    """Queue one finished email. Called only from the Send button's request (server.py)."""
     now = time.time()
+    if now - STATE["last_seen"] > 90:
+        raise ConnectionError("Betterbird is not connected, so nothing was sent. Open Betterbird (with the Email Sorter add-on) and try again.")
+    if not send_ready():
+        raise ConnectionError(f"The Email Sorter add-on in Betterbird ({STATE.get('addon') or 'an older version'}) cannot send yet, so nothing was sent. "
+                              f"Install add-on {ADDON_NEEDED}: Settings > Betterbird > Save the add-on, then restart Betterbird.")
+    if sender not in [i["email"] for i in identities()]:
+        raise ValueError(f"Betterbird has no sender address {sender}, so nothing was sent.")
+    if not (to or cc or bcc):
+        raise ValueError("Add at least one recipient.")
     with _ctl:
-        for k in [k for k, v in COMPOSE.items() if now - v["t"] > COMPOSE_TTL]:
-            COMPOSE.pop(k, None)
-        if len(COMPOSE) > 50:
-            raise ConnectionError("Too many pending replies. Wait for Betterbird to pick them up.")
+        for k in [k for k, v in OUT.items() if now - v["t"] > OUT_TTL]:
+            OUT.pop(k)
+        _sent_at[:] = [x for x in _sent_at if now - x < 600]
+        if len(_sent_at) >= MAX_PER_10_MIN:
+            raise ConnectionError(f"{MAX_PER_10_MIN} emails were sent in the last 10 minutes. As a safety limit, wait a little before the next one.")
+        _sent_at.append(now)
         cid = secrets.token_urlsafe(9)
-        COMPOSE[cid] = {"kind": kind, "msgid": msgid, "body": _clean_body(text_from_html if safe_html else body), "html": safe_html, "subject": _clean_subject(subject), "from": str(from_addr or "").strip().lower()[:200],
-                        "to": [str(a)[:200] for a in (to or [])][:20], "cc": [str(a)[:200] for a in (cc or [])][:20], "bcc": [str(a)[:200] for a in (bcc or [])][:20],
-                        "files": files, "look": clean_look(look), "expect_from": str(expect_from or "").strip().lower()[:200],
-                        "state": "queued", "message": "", "t": now}
-        _event(COMPOSE[cid], "Queued in the app")
+        OUT[cid] = {"state": "queued", "message": "", "t": now, "raw": raw, "draft": draft,
+                    "head": {"id": cid, "from": sender, "to": to, "cc": cc, "bcc": bcc, "dsn": bool(dsn), "msgid": msgid, "size": len(raw),
+                             "parts": (len(raw) + PART - 1) // PART, "sha256": hashlib.sha256(raw).hexdigest()}}
     wake()
     return cid
 
 
-REOFFER_AFTER = 10   # seconds: a handed-over request the add-on has not acknowledged is offered again
+REOFFER_AFTER = 10   # seconds: a message the add-on was told about but has not fetched is offered again (Betterbird may have closed in between)
 
 
 def _needs_offer(v, now):
-    """Queued, or handed over but never acknowledged (the add-on may have closed while its long poll was open, so the answer went nowhere)."""
     return v["state"] == "queued" or (v["state"] == "delivered" and not v.get("acked") and now - v.get("delivered_at", now) > REOFFER_AFTER)
 
 
-def compose_pending():
-    out = []
-    now = time.time()
+def send_pending():
+    out, now = [], time.time()
     with _ctl:
-        for cid, v in COMPOSE.items():
+        for v in OUT.values():
+            _settle(v, now)
             if _needs_offer(v, now):
-                if v["state"] == "queued":
-                    _event(v, "Picked up by the Betterbird add-on")
-                v["state"] = "delivered"
-                v["delivered_at"] = now
-                out.append({"id": cid, "kind": v["kind"], "msgid": v["msgid"], "body": v["body"], "html": v.get("html", ""), "subject": v.get("subject", ""), "from": v["from"], "to": v["to"], "look": v.get("look", {}),
-                            "cc": v.get("cc", []), "bcc": v.get("bcc", []), "expect_from": v.get("expect_from", ""), "files": [{"n": i, "name": f["name"], "size": len(f["data"])} for i, f in enumerate(v.get("files", []))]})
+                v.update(state="delivered", delivered_at=now)
+                out.append(v["head"])
     return out
 
 
-def compose_done(cid, ok, message):
+def send_part(cid, n):
     with _ctl:
-        v = COMPOSE.get(str(cid))
-        if v and v["state"] in ("queued", "delivered"):
-            v["state"] = "done" if ok else "failed"
-            v.pop("files", None)   # the attachments are no longer needed
-            v["message"] = str(message or "")[:300]
-            _event(v, ("Finished: " if ok else "Failed: ") + v["message"][:60])
-    return {"ok": True}
-
-
-def compose_file(cid, n):
-    """One attachment of a request the add-on has been handed (it fetches them one by one, so no response is huge)."""
-    with _ctl:
-        v = COMPOSE.get(str(cid))
-        files = (v or {}).get("files") or []
-        if not v or v["state"] not in ("queued", "delivered") or not isinstance(n, int) or not 0 <= n < len(files):
+        v = OUT.get(str(cid))
+        if v:
+            _settle(v, time.time())
+        if not v or v["state"] != "delivered" or not isinstance(n, int) or not 0 <= n < v["head"]["parts"]:
             return {"ok": False}
-        f = files[n]
-        return {"ok": True, "name": f["name"], "type": f["type"], "b64": base64.b64encode(f["data"]).decode("ascii")}
+        v["acked"] = True
+        return {"ok": True, "b64": base64.b64encode(v["raw"][n * PART:(n + 1) * PART]).decode("ascii")}
 
 
-def compose_status(cid):
+def send_claim(cid):
+    """The add-on has the whole message and asks to send it now. Yes is said once."""
     with _ctl:
-        v = COMPOSE.get(cid)
+        v = OUT.get(str(cid))
+        if v:
+            _settle(v, time.time())
+        if not v or v["state"] != "delivered":
+            return {"ok": False}
+        v.update(state="claimed", claimed=time.time())
+        return {"ok": True}
+
+
+def send_result(cid, ok, message):
+    """What Betterbird answered. Returns the draft to delete when it was sent."""
+    with _ctl:
+        v = OUT.get(str(cid))
+        if not v or v["state"] not in ("delivered", "claimed", "unknown") or (ok and v["state"] == "delivered"):
+            return 0
+        v.update(state="done" if ok else "failed", raw=b"", message=" ".join(str(message or "").split())[:400])
+        return v["draft"] if ok else 0
+
+
+def send_status(cid):
+    with _ctl:
+        v = OUT.get(str(cid))
         if not v:
-            return {"state": "gone", "message": "Request expired."}
-        if v["state"] in ("queued", "delivered") and time.time() - v["t"] > 120:
-            return {"state": "failed", "message": "Betterbird did not pick this up. Is it running with the Email Sorter add-on?"}
-        return {"state": v["state"], "message": v["message"], "events": list(v.get("events", [])), "elapsed": round(time.time() - v["t"], 1)}
+            return {"state": "unknown", "message": "The app was restarted meanwhile. Look in Sent before you send this again."}
+        _settle(v, time.time())
+        return {"state": v["state"], "message": v["message"]}
 
 
 def request_sync():
@@ -545,24 +408,14 @@ def request_sync():
     wake()
 
 
-def compose_progress(cid, step):
-    """The add-on reports what it is doing (window opened, attachments added...) so a delay can be placed."""
-    with _ctl:
-        v = COMPOSE.get(str(cid))
-        if v and v["state"] in ("queued", "delivered"):
-            v["acked"] = True
-            _event(v, step)
-    return {"ok": True}
-
-
 def _has_queued():
     now = time.time()
     with _ctl:
-        return any(_needs_offer(v, now) for v in COMPOSE.values())
+        return any(_needs_offer(v, now) for v in OUT.values())
 
 
-def compose_ready():
-    """A recent call came from an add-on that knows how to open the write window (COMPOSE_CAP)."""
+def send_ready():
+    """A recent call came from an add-on that can send a finished message (SEND_CAP)."""
     return time.time() - STATE.get("caps_at", 0) < 90
 
 
@@ -584,7 +437,7 @@ def identities():
 def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
     """Long poll: answer at once if something is waiting, else hold the request up to `seconds` until something is."""
     seconds = max(0, min(float(seconds or 0), 25))
-    capable = isinstance(caps, list) and COMPOSE_CAP in caps
+    capable = isinstance(caps, list) and SEND_CAP in caps
     STATE["last_seen"] = time.time()
     STATE["wait_at"] = time.time()
     if ver:
@@ -611,14 +464,14 @@ def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
 
 
 def ping(capable=False):
-    """Answer to the add-on. Requests to open a write window go only to a current add-on (see COMPOSE_CAP)."""
+    """Answer to the add-on. Mail to send goes only to a current add-on (see SEND_CAP)."""
     STATE["last_seen"] = time.time()
     want = STATE["want_sync"]
-    return {"app": "email-sorter", "version": 1, "want_sync": want, "auto_sync": load_settings()["betterbird"]["auto_sync"], "compose": compose_pending() if capable else [],
+    return {"app": "email-sorter", "version": 1, "want_sync": want, "auto_sync": load_settings()["betterbird"]["auto_sync"], "send": send_pending() if capable else [],
             "sync_minutes": load_settings()["betterbird"]["sync_minutes"]}
 
 
 def status():
     return {"connected": time.time() - STATE["last_seen"] < 90, "last_seen": STATE["last_seen"], "want_sync": STATE["want_sync"],
             "last_sync": kv_get("betterbird:last", None), "token": common.betterbird_token(), "addon": STATE.get("addon", ""), "addon_ev": STATE.get("addon_ev", {}),
-            "compose_ready": compose_ready(), "addon_needed": ADDON_NEEDED, "identities": identities()}
+            "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities()}

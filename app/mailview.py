@@ -66,7 +66,7 @@ class _Cleaner(HTMLParser):
                         parts.append(f' src="{html.escape(v, quote=True)}"')
                     else:
                         self.blocked += 1
-                        parts.append(f' src="{PIXEL}"')
+                        parts.append(f' src="{PIXEL}" data-remote="{html.escape(v, quote=True)}"')
             elif k in GLOBAL_ATTRS or (k == "alt" and tag == "img"):
                 parts.append(f' {k}="{html.escape(v, quote=True)}"')
         if tag == "a":

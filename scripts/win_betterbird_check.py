@@ -1,14 +1,18 @@
 """Windows only: the real Betterbird with the real add-on and the real app.   python scripts/win_betterbird_check.py <betterbird.exe> [folder for screenshots]
 
-Makes a throw-away Betterbird profile (one local account, one message, no server), pairs the add-on, and asks the app to open the write window for
-a new message and for a reply. Checks what Betterbird really has: recipient, sender, text, size, place and colours. Nothing can be sent: there is no server.
+Makes a throw-away Betterbird profile (one account, one message) whose outgoing server is a small one in this script, pairs the add-on and sends from the
+app: a new message with Cc, Bcc, a picture and attachments, a reply, a forward, and one the server refuses. Checks what arrived at the server, who it was
+for, the copy in Sent, and that no window opened in Betterbird. Nothing leaves this computer.
 """
+import base64
 import ctypes
+import email
 import http.server
 import json
 import os
 import re
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -17,6 +21,7 @@ import time
 import urllib.request
 import zipfile
 from ctypes import wintypes
+from email import policy
 from email.utils import formatdate
 from pathlib import Path
 
@@ -59,6 +64,49 @@ class Listener(http.server.BaseHTTPRequestHandler):
         pass
 
 
+MAILS = []   # what the server got: {from, to: [...], data}
+
+
+class Smtp(socketserver.StreamRequestHandler):
+    """Just enough of a mail server. It refuses recipients at refused.example."""
+    def say(self, line):
+        self.wfile.write(line.encode() + b"\r\n")
+
+    def handle(self):
+        self.say("220 test ESMTP")
+        mail = {"from": "", "to": [], "opts": []}
+        while True:
+            line = self.rfile.readline().decode("latin1").strip()
+            cmd = line.upper()
+            if not line or cmd == "QUIT":
+                self.say("221 bye")
+                return
+            if cmd.startswith("EHLO"):
+                self.say("250-test")
+                self.say("250-DSN")
+                self.say("250 8BITMIME")
+            elif cmd.startswith("MAIL FROM:"):
+                mail = {"from": re.search(r"<(.*?)>", line)[1], "to": [], "opts": [line]}
+                self.say("250 ok")
+            elif cmd.startswith("RCPT TO:"):
+                a = re.search(r"<(.*?)>", line)[1]
+                if a.endswith("@refused.example"):
+                    self.say("550 5.1.1 no such mailbox here")
+                    continue
+                mail["to"].append(a)
+                mail["opts"].append(line)
+                self.say("250 ok")
+            elif cmd == "DATA":
+                self.say("354 go on")
+                out = []
+                while (x := self.rfile.readline()) != b".\r\n":
+                    out.append(x[1:] if x.startswith(b".") else x)
+                MAILS.append(dict(mail, data=b"".join(out)))
+                self.say("250 taken")
+            else:
+                self.say("250 ok")
+
+
 def main():
     exe, shots = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else ".")
     shots.mkdir(exist_ok=True)
@@ -67,6 +115,8 @@ def main():
     (work / "app" / "config" / "settings.json").write_text(json.dumps({"betterbird": {"token": "real-betterbird-test"}, "security": {"skip_setup": True}}))
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Listener)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    smtp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Smtp)
+    threading.Thread(target=smtp.serve_forever, daemon=True).start()
     app = subprocess.Popen([sys.executable, "-u", "-c", "import server; server.main(open_browser=False)"], cwd=work / "app", stdout=subprocess.PIPE, text=True,
                            env=dict(os.environ, SORTER_NO_BROWSER="1"))
     m = None
@@ -93,7 +143,9 @@ def main():
              "mail.server.server1.directory": str(mail), "mail.server.server1.directory-rel": "[ProfD]Mail/Local Folders",
              "mail.identity.id1.useremail": "me@example.com", "mail.identity.id1.fullName": "Me", "mail.identity.id1.valid": True, "mail.identity.id1.smtpServer": "smtp1",
              "mail.identity.id2.useremail": "second@example.com", "mail.identity.id2.fullName": "Second", "mail.identity.id2.valid": True, "mail.identity.id2.smtpServer": "smtp1",
-             "mail.smtpservers": "smtp1", "mail.smtp.defaultserver": "smtp1", "mail.smtpserver.smtp1.hostname": "127.0.0.1", "mail.smtpserver.smtp1.port": 9,
+             "mail.smtpservers": "smtp1", "mail.smtp.defaultserver": "smtp1", "mail.smtpserver.smtp1.hostname": "127.0.0.1", "mail.smtpserver.smtp1.port": smtp.server_address[1],
+             "mail.smtpserver.smtp1.authMethod": 1, "mail.smtpserver.smtp1.try_ssl": 0, "mail.identity.id1.fcc": True, "mail.identity.id1.fcc_folder": "mailbox://nobody@Local%20Folders/Sent",
+             "mail.identity.id2.fcc": True, "mail.identity.id2.fcc_folder": "mailbox://nobody@Local%20Folders/Sent",
              "xpinstall.signatures.required": False, "extensions.autoDisableScopes": 0, "extensions.enabledScopes": 15, "app.update.auto": False, "app.update.enabled": False, "mail.shell.checkDefaultClient": False,
              "mail.provider.suppress_dialog_on_startup": True, "mailnews.start_page.enabled": False, "mail.rights.version": 1, "datareporting.policy.dataSubmissionEnabled": False,
              "mailnews.start_page_override.mstone": "ignore", "mail.spotlight.firstRunDone": True, "app.donation.eoy.version.viewed": 999,
@@ -108,13 +160,9 @@ def main():
                 man["background"]["scripts"].insert(0, "seed.js")
                 man["permissions"].append("messagesImport")   # only here: puts the test message in the Inbox the way Betterbird does it
                 text = json.dumps(man)
-            if f.name == "background.js":   # what the shipped add-on ignores as "only cosmetic" is reported here
-                text = text.replace("catch (e) { /* only cosmetic */ }", "catch (e) { " + tell.replace("X", '"COSMETIC " + e') + " }")
             z.writestr(f.name, text)
         z.writestr("seed.js", 'messenger.storage.local.set({token:"real-betterbird-test"});'
-                   'async function dump(id){for(const t of await messenger.tabs.query({windowId:id})){const d=await messenger.compose.getComposeDetails(t.id),w=await messenger.windows.get(t.windowId),th=await messenger.theme.getCurrent(t.windowId);'
-                   + tell.replace("X", 'JSON.stringify({win:w,from:d.identityId,to:d.to,cc:d.cc,subject:d.subject,files:(await messenger.compose.listAttachments(t.id)).map(a=>a.name),body:d.body,theme:th&&th.colors})') + '}}'
-                   'messenger.windows.onCreated.addListener(w=>{' + tell.replace("X", '"CREATED "+w.type+" "+w.id') + ';setTimeout(()=>dump(w.id),6000)});'
+                   'messenger.windows.onCreated.addListener(w=>{' + tell.replace("X", '"CREATED "+w.type') + '});'
                    'setTimeout(async()=>{try{const a=(await messenger.accounts.list(true))[0],f=a.folders.find(x=>x.type==="inbox");await messenger.messages.import(new File([' + json.dumps(message)
                    + '],"lunch.eml",{type:"message/rfc822"}),f,{read:false});' + tell.replace("X", '"IMPORTED"') + '}catch(e){' + tell.replace("X", '"IMPORT FAILED "+e') + '}},4000);')
     bb = subprocess.Popen([exe, "-no-remote", "-profile", str(prof)])
@@ -129,58 +177,65 @@ def main():
     for _ in range(90):
         time.sleep(1)
         st = call("state")["betterbird"]
-        if st["compose_ready"] and st["identities"]:
+        if st["send_ready"] and st["identities"]:
             break
-    check(st["compose_ready"], f"the add-on runs in Betterbird and is paired (add-on {st.get('addon')})")
+    check(st["send_ready"], f"the add-on runs in Betterbird and is paired (add-on {st.get('addon')})")
     check([i["email"] for i in st["identities"]] == ["me@example.com", "second@example.com"], f"the app knows the addresses Betterbird can send from: {st['identities']}")
     time.sleep(6)
     print("  betterbird:", LOG)
     shot("0-main")
-    look = {"dark": False, "colors": {"ground": "#eceff3", "panel": "#ffffff", "panel2": "#f5f7fa", "ink": "#1a2530", "muted": "#5b6b7b", "rule": "#d4dbe3", "accent": "#2457c5", "accent-ink": "#ffffff", "accent-soft": "#dde7fb"},
-            "rect": {"left": 60, "top": 40, "width": 880, "height": 600}}
-    dark = {"dark": True, "colors": dict(zip(look["colors"], ("#11151b", "#181e26", "#1f2630", "#e4e9ef", "#92a0b0", "#2c3643", "#6d9bff", "#0b1220", "#22324f"))), "rect": {"left": 100, "top": 60, "width": 820, "height": 620}}
+    LOG.clear()
+    before = set(windows())
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
-    def ask(path, body, name):
-        LOG.clear()
-        before, t0 = windows(), time.time()
-        cid, s = call(path, body)["id"], {}
-        early = None
-        while time.time() - t0 < 60 and s.get("state") not in ("done", "failed"):
+    def send(name, **body):
+        n, t0, s = len(MAILS), time.time(), {}
+        cid = call("send", dict(body, confirmed=True))["id"]
+        while time.time() - t0 < 60 and s.get("state") not in ("done", "failed", "unknown"):
             time.sleep(0.25)
-            s = call("reply/status?id=" + cid)
-            if early is None and any(t.startswith("Write") and t not in before for t in windows()):
-                early = time.time() - t0
-                shot(name + "-early")
-        check(s.get("state") == "done", f"{name}: {s.get('message')} (window after {early and round(early, 1)} s) {s.get('events')}")
-        time.sleep(8)
+            s = call("send/status?id=" + cid)
+        print(f"  {name}: {s} after {time.time() - t0:.1f} s", flush=True)
         shot(name)
-        for x in LOG:
-            print("  betterbird:", x[:900])
-        new = {t: r for t, r in windows().items() if t.startswith("Write") and t not in before}
-        print("  window:", new)
-        got = [json.loads(x) for x in LOG if x.startswith("{")]
-        return next(iter(new.values()), None), got[-1] if got else {}
-    r, d = ask("compose", {"from": "second@example.com", "to": "bob@example.org", "body": "", "look": look}, "new-light")
-    check(d.get("to") == ["bob@example.org"] and d.get("from") == "id2", f"new message: goes to who you typed, from the address you chose ({d.get('to')}, {d.get('from')})")
-    check(r and abs(r[2] - 880) < 30 and abs(r[3] - 600) < 30 and abs(r[0] - 60) < 20 and abs(r[1] - 40) < 20, f"new message: the window has the size and place asked for {r}")
-    rows = []
-    for _ in range(60):
+        got = MAILS[n:]
+        return s, got[0] if len(got) == 1 else {"from": "", "to": [], "data": b"", "opts": [], "count": len(got)}
+    s, m = send("new", kind="new", **{"from": "second@example.com"}, to=[{"addr": "bob@example.org", "name": "Bob, Jr"}], cc=[{"addr": "carol@example.org", "name": "Zoë"}],
+                bcc=[{"addr": "secret@example.org", "name": "Very Secret"}, {"addr": "secret2@example.org"}], subject="Grüße from the app", dsn=True, priority="high", receipt=True,
+                html=f'<p>Hello <b style="color:#c00000">Bob</b></p><img src="data:image/png;base64,{png}">', attachments=[{"name": "résumé.txt", "type": "text/plain", "b64": base64.b64encode(b"x" * 200000).decode()}])
+    msg = email.message_from_bytes(m["data"], policy=policy.default)
+    check(s.get("state") == "done", f"new message: Betterbird says it was sent ({s})")
+    check(m["from"] == "second@example.com" and sorted(m["to"]) == ["bob@example.org", "carol@example.org", "secret2@example.org", "secret@example.org"], f"new message: from the address you chose, to exactly those people ({m['from']}, {m['to']})")
+    check(b"ecret" not in m["data"].split(b"\r\n\r\n")[0] and msg["Bcc"] is None, "new message: Bcc recipients are nowhere in what the others get")
+    check(msg["Subject"] == "Grüße from the app" and str(msg["To"]) == '"Bob, Jr" <bob@example.org>' and "Zoë" in str(msg["Cc"]) and str(msg["From"]) == "Second <second@example.com>", f"new message: subject and names ({msg['Subject']}, {msg['To']}, {msg['Cc']})")
+    page = msg.get_body(("html",))
+    check(page and "color:#c00000" in page.get_content() and "cid:" in page.get_content() and "Hello Bob" in msg.get_body(("plain",)).get_content(), "new message: formatting, picture and a plain-text version")
+    files = [(p.get_filename(), len(p.get_payload(decode=True))) for p in msg.walk() if p.get_content_disposition() == "attachment"]
+    check(files == [("résumé.txt", 200000)], f"new message: the attachment is whole ({files})")
+    check(msg["X-Priority"] == "2 (High)" and msg["Disposition-Notification-To"] and any("NOTIFY" in o for o in m["opts"]), f"new message: priority, read receipt and delivery notice ({m['opts'][-1:]})")
+    rows, sent = [], ""
+    for _ in range(80):
         pid = [p["id"] for p in call("state")["settings"]["profiles"] if "me@example.com" in p.get("addresses", [])]   # made for this Betterbird account
-        rows = call(f"messages?account={pid[0]}&limit=5")["rows"] if pid else []
-        if rows:
+        rows = call(f"messages?account={pid[0]}&limit=9")["rows"] if pid else []
+        sent = (mail / "Sent").read_text(errors="replace") if (mail / "Sent").exists() else ""
+        if any("Lunch" in r["subject"] for r in rows) and "from the app" in str([r["subject"] for r in call(f"messages?account={pid[0]}&folder=sent&limit=9")["rows"]]):
             break
         time.sleep(1)
-    check(bool(rows), "the message in Betterbird was synced into the app" + ("" if rows else f": {call('state')['betterbird']}"))
-    if rows:
-        r, d = ask("reply", {"id": rows[0]["id"], "kind": "reply", "body": "Yes, gladly.", "look": dark}, "reply-dark")
-        check("friend@example.org" in str(d.get("to")) and "Yes, gladly." in str(d.get("body")), f"reply: addressed to the sender, with your text ({d.get('to')})")
-        check("have lunch?" in str(d.get("body")), "reply: the original message is quoted")
-        check(r and abs(r[2] - 820) < 30 and abs(r[3] - 620) < 30, f"reply: the window has the size asked for {r}")
-        check((d.get("theme") or {}).get("toolbar") == "#181e26", "reply: the window has the app's dark colours")
-        check("<style" not in str(d.get("body")) and "#181e26" not in str(d.get("body")), "reply: the colours of the window are not part of the message")
-        r, d = ask("reply", {"id": rows[0]["id"], "kind": "forward", "to": "bob@example.org", "body": "See below.", "html": "<p>See <b>below</b>.</p>", "look": look,
-                             "attachments": [{"name": "note.txt", "type": "text/plain", "b64": "aGVsbG8="}]}, "forward")
-        check("bob@example.org" in str(d.get("to")) and "<b>below</b>" in str(d.get("body")) and "note.txt" in str(d.get("files")), f"forward: recipient, text and attachment are there ({d.get('to')}, {d.get('files')})")
+    check("\nBcc: Very Secret <secret@example.org>," in sent.replace("\r", ""), "new message: the copy in Sent has the Bcc line")
+    check(bool(rows), "mail in Betterbird is synced into the app" + ("" if rows else f": {call('state')['betterbird']}"))
+    check("from the app" in str([r["subject"] for r in call(f"messages?account={pid[0]}&folder=sent&limit=9")["rows"]]), "the sent copy comes back into the app")
+    lunch = next((r["id"] for r in rows if "Lunch" in r["subject"]), 0)
+    if lunch:
+        w = call(f"write/start?kind=reply&id={lunch}")
+        check(w["from"] == "me@example.com" and [p["addr"] for p in w["to"]] == ["friend@example.org"] and "Shall we have lunch?" in w["quote"], "reply: starts with the right people and the original quoted")
+        s, m = send("reply", kind="reply", ref_id=lunch, **{"from": w["from"]}, to=w["to"], cc=[], bcc=[], subject=w["subject"], html="<p>Yes, gladly.</p>" + w["quote"])
+        msg = email.message_from_bytes(m["data"], policy=policy.default)
+        check(s.get("state") == "done" and m["to"] == ["friend@example.org"] and msg["In-Reply-To"] == "<lunch-1@example.org>" and msg["Subject"] == "Re: Lunch on Friday", f"reply: sent to the sender, in the same conversation ({m['to']}, {msg['In-Reply-To']})")
+        check("> Shall we have lunch?" in msg.get_body(("plain",)).get_content(), "reply: with the original quoted")
+        w = call(f"write/start?kind=forward&id={lunch}")
+        s, m = send("forward", kind="forward", ref_id=lunch, **{"from": w["from"]}, to=[{"addr": "bob@example.org"}], subject=w["subject"], html="<p>See below.</p>" + w["quote"])
+        check(s.get("state") == "done" and m["to"] == ["bob@example.org"] and b"Forwarded Message" in m["data"], "forward: sent with the original")
+    check(not any(x.startswith("CREATED") for x in LOG) and set(windows()) <= before, f"no window opened in Betterbird ({[x for x in LOG if x.startswith('CREATED')]}, {set(windows()) - before})")
+    s, m = send("refused", kind="new", **{"from": "me@example.com"}, to=[{"addr": "nobody@refused.example"}], subject="No", html="x")
+    check(s.get("state") == "failed" and "could not send" in s.get("message", "") and not m["data"], f"a message the server refuses is reported as not sent ({s})")
     bb.kill()
     app.kill()
     print(f"{len(FAILS)} check(s) FAILED" if FAILS else "Betterbird checks: all good")

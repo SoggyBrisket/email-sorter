@@ -1,0 +1,57 @@
+[
+  {
+    "namespace": "sorterSend",
+    "description": "Sends one finished email through one of Betterbird's own accounts, without a window.",
+    "functions": [
+      {
+        "name": "sendFinished",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "mail",
+            "type": "object",
+            "properties": {
+              "identityId": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cc": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bcc": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "dsn": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "name": "bytes",
+            "type": "object",
+            "isInstanceOf": "ArrayBuffer",
+            "additionalProperties": true
+          }
+        ]
+      }
+    ]
+  }
+]
