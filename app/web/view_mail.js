@@ -92,30 +92,6 @@ function ruleModal({ account, rule, email, prefill, prefillCat, title, onSaved }
   build(); refreshPreview();
 }
 
-/* Small rich-text box for replies: bold, italic, underline, lists, quote, link. Only plain formatting is kept (the app cleans it again
-   before it goes to Betterbird). `.value` reads and writes plain text, so templates and the local AI work with it unchanged. */
-function richEditor(placeholder) {
-  const ed = h('div', { class: 'rte', contenteditable: 'true', spellcheck: 'true', 'data-ph': placeholder, role: 'textbox', 'aria-multiline': 'true' });
-  Object.defineProperty(ed, 'value', {
-    get() { return ed.innerText.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n'); },
-    set(v) { ed.innerHTML = ''; String(v || '').split(/\n{2,}/).filter(x => x.length).forEach(par => { const p = h('p', {}); par.split('\n').forEach((line, i) => { if (i) p.append(h('br')); p.append(document.createTextNode(line)); }); ed.append(p); }); },
-  });
-  ed.addEventListener('paste', e => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text/plain'); document.execCommand('insertText', false, t); });
-  let saved = null;
-  const keep = () => { const sel = getSelection(); if (sel.rangeCount && ed.contains(sel.anchorNode)) saved = sel.getRangeAt(0).cloneRange(); };
-  ed.addEventListener('keyup', keep); ed.addEventListener('mouseup', keep); ed.addEventListener('blur', keep);
-  const run = (cmd, arg) => { ed.focus(); if (saved) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(saved); } document.execCommand(cmd, false, arg); keep(); };
-  const btn = (label, title, fn, style) => h('button', { type: 'button', class: 'small ghost', title, style: style || '', onmousedown: e => e.preventDefault(), onclick: fn }, label);
-  const linkIn = h('input', { type: 'text', placeholder: 'https://…', style: 'width:220px' }), linkRow = h('span', { class: 'row', style: 'display:none;gap:4px' }, linkIn,
-    btn('Add', 'Add the link', () => { let u = linkIn.value.trim(); if (!u) return; if (!/^(https?:|mailto:)/i.test(u)) u = /@/.test(u) && !/\//.test(u) ? 'mailto:' + u : 'https://' + u; run('createLink', u); linkIn.value = ''; linkRow.style.display = 'none'; }),
-    btn('✕', 'Cancel', () => { linkRow.style.display = 'none'; }));
-  const bar = h('div', { class: 'rte-bar row', style: 'gap:2px;flex-wrap:wrap' },
-    btn('B', 'Bold (Ctrl+B)', () => run('bold'), 'font-weight:700'), btn('I', 'Italic (Ctrl+I)', () => run('italic'), 'font-style:italic'), btn('U', 'Underline (Ctrl+U)', () => run('underline'), 'text-decoration:underline'),
-    btn('• List', 'Bulleted list', () => run('insertUnorderedList')), btn('1. List', 'Numbered list', () => run('insertOrderedList')), btn('❝ Quote', 'Quote', () => run('formatBlock', 'blockquote')),
-    btn('Link', 'Add a link to the selected text', () => { keep(); linkRow.style.display = 'inline-flex'; linkIn.focus(); }), btn('Clear', 'Remove formatting', () => run('removeFormat')), linkRow);
-  return { ed, bar };
-}
-
 /* ---------- mail view: the list on the left, the reading pane on the right. Folders and categories are in the top bar. ---------- */
 VIEWS.mail = async function () {
   const M = S.mail;
@@ -223,10 +199,9 @@ VIEWS.mail = async function () {
           h('span', { class: 'small muted' }, m.source ? ({ rule: 'built-in rule ' + (m.rule_id || ''), user: 'your rule ' + (m.rule_id || ''), ai: 'AI', manual: 'moved by you' }[m.source] || m.source) : ''),
           m.labels.filter(l => !/^(inbox|spam|trash|sent|drafts|archive)$/i.test(l)).slice(0, 5).map(l => h('span', { class: 'pill' }, l))),
         h('div', { class: 'row', style: 'margin-top:10px' },
-          h('button', { class: 'small primary', onclick: guard(() => writeNow('reply', m)) }, 'Reply'),
-          m.can_reply_all ? h('button', { class: 'small', onclick: guard(() => writeNow('replyAll', m)) }, 'Reply all') : null,
-          h('button', { class: 'small', onclick: guard(() => writeNow('forward', m)) }, 'Forward'),
-          h('button', { class: 'small', title: 'Ready-made replies and the AI on this computer', onclick: () => composer({ kind: 'reply', m }) }, 'Reply with help…'), moveBtn,
+          h('button', { class: 'small primary', onclick: guard(() => composer({ kind: 'reply', m })) }, 'Reply'),
+          m.can_reply_all ? h('button', { class: 'small', onclick: guard(() => composer({ kind: 'replyAll', m })) }, 'Reply all') : null,
+          h('button', { class: 'small', onclick: guard(() => composer({ kind: 'forward', m })) }, 'Forward'), moveBtn,
           h('button', { class: 'small', onclick: () => ruleModal({ account: m.account, email: m, title: 'Make a rule from this email', onSaved: again }) }, 'Make rule…'),
           m.blocked_images ? h('button', { class: 'small', onclick: () => open(m.id, true) }, `Show ${m.blocked_images} blocked image(s)`) : null,
           h('button', { class: 'small ghost', onclick: () => { hdrs.style.display = hdrs.style.display === 'none' ? 'block' : 'none'; } }, 'Headers'),

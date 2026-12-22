@@ -195,7 +195,7 @@ async function betterbird(page) {
   page.append(
     h('div', { class: 'card col' }, h('div', { class: 'row' }, h('h3', {}, 'Betterbird sync'), h('div', { class: 'spacer' }),
       h('span', { class: 'pill ' + (b.connected ? 'finished' : '') }, b.connected ? 'add-on connected' : 'add-on not seen yet')),
-      b.connected && !b.compose_ready ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'The add-on does not match. '), addonProblem(b)) : null,
+      b.connected && !b.send_ready ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'The add-on does not match. '), addonProblem(b)) : null,
       h('p', { class: 'lead', style: 'margin:0' }, 'A small add-on inside Betterbird (or Thunderbird) sends your mail to this app on 127.0.0.1. It works for any account Betterbird has: Gmail, Outlook, Proton Bridge, IMAP. Each Betterbird account becomes a profile here, matched by its email address.'),
       h('div', { class: 'small muted' }, `Add-on last heard from: ${ago(b.last_seen)} · Last sync: ${b.last_sync ? `${b.last_sync.at} (${pname(b.last_sync.profile)})` : 'never'}`),
       (() => { const e = b.addon_ev || {}, t = v => v ? ago(v / 1000) : 'never';
@@ -264,7 +264,7 @@ async function replies(page) {
     h('div', { class: 'card col' }, h('h3', {}, 'About you'),
       h('p', { class: 'lead', style: 'margin:0' }, 'Used by the ready-made replies and the AI when you answer an email in Mail.'),
       h('div', { class: 'grid2' }, textField('Your name (for sign-offs)', r.my_name, v => saveSettings({ reply: { my_name: v } })), textField('Language to write in', r.language, v => saveSettings({ reply: { language: v } }))),
-      area('Signature (added under every message you start here; leave it empty if Betterbird adds its own)', r.signature, v => saveSettings({ reply: { signature: v } })),
+      area('Signature (added under every message you start here; the one set in Betterbird is not used here)', r.signature, v => saveSettings({ reply: { signature: v } })),
       profs().length ? h('div', { class: 'col' }, h('div', { class: 'small muted' }, 'A different signature for one profile. Leave it empty to use the signature above.'),
         profs().map(p => area('Signature for ' + p.name, (r.signatures || {})[p.id] || '', v => saveSettings({ reply: { signatures: { [p.id]: v } } })))) : null,
       h('label', { class: 'field' }, h('span', {}, 'Usual tone'), tone)),

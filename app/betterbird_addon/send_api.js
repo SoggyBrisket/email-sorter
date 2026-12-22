@@ -9,6 +9,7 @@ var sorterSend = class extends ExtensionCommon.ExtensionAPI {
     const MailServices = load("resource:///modules/MailServices.sys.mjs", "resource:///modules/MailServices.jsm", "MailServices");
     const setTimeout = load("resource://gre/modules/Timer.sys.mjs", "resource://gre/modules/Timer.jsm", "setTimeout");
     const { ExtensionError } = ExtensionUtils;
+    const files = typeof IOUtils === "undefined" ? Cu.getGlobalForObject(ExtensionCommon).IOUtils : IOUtils;   // not every version has it at hand here
     const fail = text => { throw new ExtensionError(text); };
     const ADDR = /^[^\s@<>",;:\\()\[\]]+@[^\s@<>",;:\\()\[\]]+$/;
     async function send(mail, bytes) {
@@ -19,7 +20,9 @@ var sorterSend = class extends ExtensionCommon.ExtensionAPI {
       if (Services.io.offline) fail("Betterbird is in offline mode (File > Offline).");
       const data = new Uint8Array(bytes);
       // the message has to say the same as the envelope: a Bcc line exactly when there are Bcc recipients, or Betterbird would not take it out
-      const text = new TextDecoder("latin1").decode(data), top = text.slice(0, text.indexOf("\r\n\r\n") + 2);
+      let end = 0; while (end < data.length && !(data[end] === 13 && data[end + 1] === 10 && data[end + 2] === 13 && data[end + 3] === 10)) end++;
+      if (end > 60000 || end >= data.length) fail("The message has no proper top part.");
+      const top = String.fromCharCode.apply(null, data.subarray(0, end + 2));
       if (/^Bcc:/im.test(top) !== mail.bcc.length > 0 || (top.match(/^Bcc:/gim) || []).length > 1 || (mail.bcc.length && !/^Bcc: /m.test(top))) fail("The message and its recipients do not match.");
       if (!top.includes("\r\nMessage-ID: " + mail.messageId + "\r\n") && !top.startsWith("Message-ID: " + mail.messageId + "\r\n")) fail("The message is not the one that was announced.");
 
@@ -29,7 +32,7 @@ var sorterSend = class extends ExtensionCommon.ExtensionAPI {
       fields.messageId = mail.messageId; fields.DSN = mail.dsn;
       const file = Services.dirsvc.get("TmpD", Ci.nsIFile);
       file.append("email-sorter.eml"); file.createUnique(Ci.nsIFile.NORMAL_FILE_TYPE, 0o600);
-      await IOUtils.write(file.path, data);
+      await files.write(file.path, data);
 
       const sender = Cc["@mozilla.org/messengercompose/send;1"].createInstance(Ci.nsIMsgSend);
       return new Promise((resolve, reject) => {

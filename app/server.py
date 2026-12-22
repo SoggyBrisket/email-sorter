@@ -392,8 +392,8 @@ def send_mail(b):
 
 def contacts_for(q):
     """Address suggestions while typing: people who wrote to you and people you wrote to, most frequent first. No bulk or no-reply senders."""
-    term = (q.get("q") or "").strip().lower()[:60]
-    if len(term) < 2:
+    term, everyone = (q.get("q") or "").strip().lower()[:60], q.get("all") == "1"      # all=1: the Contacts window, which starts with a list
+    if len(term) < 2 and not everyone:
         return {"contacts": []}
     like = "%" + term.replace("%", "").replace("_", "\\_") + "%"
     a = q.get("account", "")
@@ -406,10 +406,10 @@ def contacts_for(q):
         "  AND (from_addr LIKE ? ESCAPE '\\' OR LOWER(from_name) LIKE ? ESCAPE '\\') GROUP BY from_addr"
         " UNION ALL"
         f" SELECT to_addr addr, '' name, COUNT(*) * 3 n FROM emails WHERE {acct} folder='sent' AND to_addr LIKE ? ESCAPE '\\' GROUP BY to_addr"
-        ") WHERE addr != '' GROUP BY addr ORDER BY pre DESC, n DESC LIMIT 30", (start, start, start, *ap, like, like, *ap, like)).fetchall()
+        ") WHERE addr != '' GROUP BY addr ORDER BY pre DESC, n DESC LIMIT " + ("400" if everyone else "30"), (start, start, start, *ap, like, like, *ap, like)).fetchall()
     conn.close()
     skip = re.compile(r"(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce)", re.I)
-    return {"contacts": [{"addr": r["addr"], "name": r["name"] or "", "n": r["n"]} for r in rows if not skip.search(r["addr"])][:8]}
+    return {"contacts": [{"addr": r["addr"], "name": r["name"] or "", "n": r["n"]} for r in rows if not skip.search(r["addr"])][:200 if everyone else 8]}
 
 
 DRAFT_COLS = "id, account, kind, ref_id, sender, to_addr, cc, bcc, subject, html, body, files, opts, updated"

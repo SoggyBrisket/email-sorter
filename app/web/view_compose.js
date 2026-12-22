@@ -89,7 +89,8 @@ function mailEditor({ onChange, onFiles, onKey }) {
     [data-orig]{margin-top:1.2em;padding:10px 12px;background:#fff;color:#1b2733;border-radius:6px;color-scheme:light} [data-orig] a{color:#2457c5} [data-orig] img[data-remote]{min-width:18px;min-height:18px;background:#e8ecf1;border:1px dashed #a9b4c0}
     ::selection{background:${c('accent-soft')}}</style></head><body contenteditable="true" spellcheck="true"></body></html>`;
   let doc, win, ready; const loaded = new Promise(r => { ready = r; });
-  const exec = (cmd, arg = null, asCss = false) => { win.focus(); doc.execCommand('styleWithCSS', false, asCss); doc.execCommand(cmd, false, arg); state(); onChange(); };
+  const back = () => { frame.focus(); doc.body.focus({ preventScroll: true }); };      // the cursor goes back to where it was in the text
+  const exec = (cmd, arg = null, asCss = false) => { back(); doc.execCommand('styleWithCSS', false, asCss); doc.execCommand(cmd, false, arg); state(); onChange(); };
   const insert = html => exec('insertHTML', html);
 
   // ----- toolbar -----
@@ -99,11 +100,11 @@ function mailEditor({ onChange, onFiles, onKey }) {
   const block = h('select', { title: 'Paragraph style', 'aria-label': 'Paragraph style', onchange: () => exec('formatBlock', block.value) }, BLOCKS.map(([v, l]) => h('option', { value: v }, l)));
   const font = h('select', { title: 'Font', 'aria-label': 'Font', onchange: () => (font.value ? exec('fontName', font.value) : exec('fontName', 'system-ui')) }, FONTS.map(([v, l]) => h('option', { value: v }, l)));
   const size = d => { const now = parseInt(doc.queryCommandValue('fontSize'), 10) || 3; exec('fontSize', String(Math.max(1, Math.min(7, now + d)))); };
-  const grid = (list, fn, cls) => h('div', { class: 'w-grid ' + (cls || '') }, list.map(x => h('button', { type: 'button', onmousedown: keep, onclick: () => { fn(x); closePop(); } }, x)));
+  const grid = (list, fn, cls) => h('div', { class: 'w-grid ' + (cls || '') }, list.map(x => h('button', { type: 'button', onmousedown: keep, onclick: () => { closePop(); fn(x); } }, x)));
   const colours = (cmd, title) => e => popover(e.currentTarget, el => {
-    const own = h('input', { type: 'color', 'aria-label': 'Another colour', onchange: () => { exec(cmd, own.value, true); closePop(); } });
-    el.append(h('div', { class: 'small muted' }, title), h('div', { class: 'w-colours' }, SWATCHES.map(x => h('button', { type: 'button', style: 'background:' + x, title: x, 'aria-label': x, onmousedown: keep, onclick: () => { exec(cmd, x, true); closePop(); } })), own),
-      h('button', { type: 'button', class: 'small ghost', onmousedown: keep, onclick: () => { exec(cmd, cmd === 'foreColor' ? c('ink') : 'transparent', true); closePop(); } }, 'None'));
+    const own = h('input', { type: 'color', 'aria-label': 'Another colour', onchange: () => { closePop(); exec(cmd, own.value, true); } });
+    el.append(h('div', { class: 'small muted' }, title), h('div', { class: 'w-colours' }, SWATCHES.map(x => h('button', { type: 'button', style: 'background:' + x, title: x, 'aria-label': x, onmousedown: keep, onclick: () => { closePop(); exec(cmd, x, true); } })), own),
+      h('button', { type: 'button', class: 'small ghost', onmousedown: keep, onclick: () => { closePop(); exec(cmd, cmd === 'foreColor' ? c('ink') : 'transparent', true); } }, 'None'));
   });
   function linkPop(anchor) {
     const sel = win.getSelection(), at = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)?.closest('a');
@@ -127,7 +128,7 @@ function mailEditor({ onChange, onFiles, onKey }) {
       const r = h('input', { type: 'number', min: 1, max: 50, value: 3, 'aria-label': 'Rows' }), k = h('input', { type: 'number', min: 1, max: 12, value: 2, 'aria-label': 'Columns' });
       el.append(h('div', { class: 'col w-pop' }, h('label', { class: 'row' }, 'Rows', r), h('label', { class: 'row' }, 'Columns', k), h('button', { type: 'button', class: 'small primary', onclick: () => {
         const n = Math.min(50, Math.max(1, +r.value || 1)), m = Math.min(12, Math.max(1, +k.value || 1));
-        insert('<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border:1px solid #9aa5b1"><tbody>' + ('<tr>' + '<td style="border:1px solid #9aa5b1"><br></td>'.repeat(m) + '</tr>').repeat(n) + '</tbody></table><p><br></p>'); close();
+        insert('<div><table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border:1px solid #9aa5b1"><tbody>' + ('<tr>' + '<td style="border:1px solid #9aa5b1"><br></td>'.repeat(m) + '</tr>').repeat(n) + '</tbody></table></div><p><br></p>'); close();
       } }, 'Add table')));
     });
   }
@@ -188,7 +189,17 @@ function mailEditor({ onChange, onFiles, onKey }) {
   const own = () => { const out = []; for (const n of doc.body.childNodes) { if (n.nodeType === 1 && (n.hasAttribute('data-sig') || n.hasAttribute('data-orig'))) break; out.push(n); } return out; };   // what you wrote: everything above the signature and the quoted email
   return {
     frame, bar, loaded,
-    get html() { return doc.body.innerHTML; }, set html(v) { doc.body.innerHTML = v; },
+    get html() {
+      const d = doc.body.cloneNode(true), look = win.getComputedStyle(doc.body);
+      // Chrome puts lists and tables inside a paragraph, which is not valid and shows differently in other mail programs: take the paragraph away there
+      d.querySelectorAll('p').forEach(p => { if (p.querySelector('ul,ol,table,div,p,h1,h2,h3,pre,blockquote,hr')) p.replaceWith(...p.childNodes); });
+      // The colours and font of this window are how the app looks, not part of the email: light text from a dark theme would be invisible to the reader
+      const mine = [['color', look.color], ['background-color', win.getComputedStyle(doc.documentElement).backgroundColor], ['background-color', 'transparent'], ['font-size', look.fontSize], ['font-family', look.fontFamily], ['font-family', 'system-ui'], ['caret-color', look.color]];
+      d.querySelectorAll('[style]').forEach(e => { if (e.closest('[data-orig]')) return; for (const [k, v] of mine) if (e.style.getPropertyValue(k) === v) e.style.removeProperty(k); if (!e.getAttribute('style')) e.removeAttribute('style'); });
+      d.querySelectorAll('font[face="system-ui"]').forEach(e => { e.removeAttribute('face'); if (!e.attributes.length) e.replaceWith(...e.childNodes); });
+      return d.innerHTML;
+    },
+    set html(v) { doc.body.innerHTML = v; },
     get ownText() { const d = doc.createElement('div'); own().forEach(n => d.append(n.cloneNode(true))); d.style.cssText = 'position:absolute;left:-9999px'; doc.body.append(d); const t = d.innerText; d.remove(); return t.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); },
     setOwnText(v) { const old = own(), first = doc.body.firstChild, d = doc.createDocumentFragment(); String(v || '').split(/\n{2,}/).filter(Boolean).forEach(par => { const p = doc.createElement('p'); par.split('\n').forEach((l, i) => { if (i) p.append(doc.createElement('br')); p.append(l); }); d.append(p); }); doc.body.insertBefore(d, first); old.forEach(n => n.remove()); onChange(); },
     get signature() { return doc.body.querySelector('[data-sig]'); },
