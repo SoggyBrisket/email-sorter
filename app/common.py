@@ -402,7 +402,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, kind TEXT, ref_id INTEGER, sender TEXT,
-    to_addr TEXT, cc TEXT, bcc TEXT, subject TEXT, html TEXT, body TEXT, files TEXT, updated INTEGER
+    to_addr TEXT, cc TEXT, bcc TEXT, subject TEXT, html TEXT, body TEXT, files TEXT, opts TEXT, updated INTEGER
 );
 CREATE TABLE IF NOT EXISTS links (
     id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT, other TEXT, address TEXT, email_id INTEGER, found_in TEXT, ts INTEGER
@@ -418,6 +418,8 @@ def _migrate_db(conn):
     for col in ("rcpts", "alias", "prev_folder", "thread"):
         if col not in have:
             conn.execute(f"ALTER TABLE emails ADD COLUMN {col} TEXT")
+    if "opts" not in {r[1] for r in conn.execute("PRAGMA table_info(drafts)")}:
+        conn.execute("ALTER TABLE drafts ADD COLUMN opts TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_alias ON emails(account, alias)")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_msgid ON emails(msgid)")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_thread ON emails(account, thread)")

@@ -2,6 +2,13 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.21.12
+**Install add-on 1.15.0 in Betterbird and restart Betterbird** (Settings > Betterbird > Save the add-on to Downloads). Sending does not work with an older one. Betterbird will say the add-on has full access; the user guide explains why under "Sending".
+- **You write and send in the app.** New message, Reply, Reply all and Forward open the app's own write window with the tools you know from Betterbird: styles, fonts, colours, lists, alignment, links, pictures, tables, emoji, HTML, contacts, spelling, priority, receipts and plain text.
+- **No Betterbird window opens any more.** After "Send this?" the app builds the finished email and the add-on hands it to Betterbird's own mail sender. It goes out through your account and lands in Sent.
+- **Sent once or not at all**, only within a minute of your click, with the server's reason if it is refused. Your text is kept as a draft until it was sent.
+- Reply to your own sent mail goes to the people you wrote to; Reply-To is respected; nobody is listed twice.
+
 ## 2026.12.21.11
 The add-on is unchanged (1.14.0).
 - **Fixed: a crash when the app's window closes.** If the page was still talking to the window at that moment (which happens with its own X button, minimize, maximize, and when an update closes the app), the window's process could crash with a Windows error box. In a stress test the old version crashed in 101 of 240 closes, this one in none.

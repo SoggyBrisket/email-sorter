@@ -29,10 +29,10 @@ def clean_css(css):
 
 
 class _Cleaner(HTMLParser):
-    def __init__(self, allow_remote, cid_map):
+    def __init__(self, allow_remote, cid_map, keep_address=False):
         super().__init__(convert_charrefs=True)
         self.out, self.skip, self.in_style = [], 0, False
-        self.allow_remote, self.cid_map, self.blocked = allow_remote, cid_map or {}, 0
+        self.allow_remote, self.cid_map, self.blocked, self.keep_address = allow_remote, cid_map or {}, 0, keep_address
 
     def handle_starttag(self, tag, attrs):
         if tag in DROP_CONTENT:
@@ -66,7 +66,7 @@ class _Cleaner(HTMLParser):
                         parts.append(f' src="{html.escape(v, quote=True)}"')
                     else:
                         self.blocked += 1
-                        parts.append(f' src="{PIXEL}"')
+                        parts.append(f' src="{PIXEL}"' + (f' data-remote="{html.escape(v, quote=True)}"' if self.keep_address else ""))
             elif k in GLOBAL_ATTRS or (k == "alt" and tag == "img"):
                 parts.append(f' {k}="{html.escape(v, quote=True)}"')
         if tag == "a":
@@ -90,8 +90,9 @@ class _Cleaner(HTMLParser):
         self.out.append(clean_css(data) if self.in_style else html.escape(data))
 
 
-def sanitize_html(markup, allow_remote=False, cid_map=None):
-    c = _Cleaner(allow_remote, cid_map)
+def sanitize_html(markup, allow_remote=False, cid_map=None, keep_address=False):
+    """keep_address: a blocked picture keeps its address in data-remote (not loaded), so a reply can quote it as it was."""
+    c = _Cleaner(allow_remote, cid_map, keep_address)
     try:
         c.feed(markup)
         c.close()
@@ -109,7 +110,7 @@ def text_to_html(plain):
     return f'<pre style="white-space:pre-wrap;font-family:inherit;margin:0">{esc}</pre>'
 
 
-def render_message(raw, allow_remote=False):
+def render_message(raw, allow_remote=False, keep_address=False):
     """Parse raw bytes into everything the reader pane needs."""
     msg = parse_bytes(raw)
     plain, markup, attachments, cids = "", "", [], {}
@@ -133,7 +134,7 @@ def render_message(raw, allow_remote=False):
             markup = _decode(part)
     blocked = 0
     if markup:
-        body, blocked = sanitize_html(markup, allow_remote, cids)
+        body, blocked = sanitize_html(markup, allow_remote, cids, keep_address)
     else:
         body = text_to_html(plain)
     wanted = ("From", "To", "Cc", "Reply-To", "Date", "Subject", "Message-ID", "Return-Path", "List-Id",

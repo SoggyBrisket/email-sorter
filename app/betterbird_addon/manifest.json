@@ -1,19 +1,58 @@
 {
   "manifest_version": 2,
   "name": "Email Sorter sync",
-  "version": "1.14.0",
-  "description": "Sends your mail to the Email Sorter app running on this computer (127.0.0.1) so it can sort it, and opens the write window when you press New message or Reply in the app. It cannot send mail: you press Send in Betterbird. Nothing leaves your computer.",
+  "version": "1.15.0",
+  "description": "Sends your mail to the Email Sorter app running on this computer (127.0.0.1) so it can sort it, and sends the emails you write in the app through your Betterbird accounts, after you confirmed each one. It talks to nothing else.",
   "browser_specific_settings": {
-    "gecko": { "id": "email-sorter-sync@localhost", "strict_min_version": "115.0" }
+    "gecko": {
+      "id": "email-sorter-sync@localhost",
+      "strict_min_version": "115.0"
+    }
   },
-  "permissions": ["accountsRead", "messagesRead", "compose", "theme", "storage", "alarms", "notifications", "http://127.0.0.1/*"],
-  "background": { "scripts": ["sign.js", "background.js"] },
+  "permissions": [
+    "accountsRead",
+    "messagesRead",
+    "storage",
+    "alarms",
+    "notifications",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "scripts": [
+      "sign.js",
+      "background.js"
+    ]
+  },
+  "experiment_apis": {
+    "sorterSend": {
+      "schema": "send_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "paths": [
+          [
+            "sorterSend"
+          ]
+        ],
+        "script": "send_api.js"
+      }
+    }
+  },
   "browser_action": {
     "default_title": "Sync with Email Sorter",
     "default_label": "Sync Sorter",
     "default_icon": "icon.svg",
-    "default_windows": ["normal"]
+    "default_windows": [
+      "normal"
+    ]
   },
-  "options_ui": { "page": "options.html", "open_in_tab": true },
-  "icons": { "48": "icon.svg", "96": "icon.svg" }
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "48": "icon.svg",
+    "96": "icon.svg"
+  }
 }

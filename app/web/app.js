@@ -334,20 +334,20 @@ async function refresh(redraw = true) {
   drawBanner(); applyScale();
   if (redraw && VIEWS[S.tab + ':live']) VIEWS[S.tab + ':live']();
 }
-/* The add-on in Betterbird cannot open or send mail for this app: why, in words, and what to do. */
+/* The add-on in Betterbird cannot send mail for this app: why, in words, and what to do. */
 const verNum = v => String(v || '').split('.').map(x => parseInt(x, 10) || 0);
 const verLess = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 function addonProblem(bb) {
-  const have = bb.addon || '', need = bb.addon_needed || '1.14.0', mine = bb.addon_bundled || need;
+  const have = bb.addon || '', need = bb.addon_needed || '1.15.0', mine = bb.addon_bundled || need;
   if (have && !verLess(have, need)) return `Betterbird is running add-on ${have}, which this app (version ${S.st.app_version}) does not recognise. Update the app (Settings > Update), or install the add-on that comes with this app (${mine}).`;
-  return `Betterbird is running add-on ${have || 'an older version'}; New message and Reply need ${need} or newer. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
+  return `Betterbird is running add-on ${have || 'an older version'}; sending needs ${need} or newer. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
 }
 /* Banner: shown while Betterbird is not running (new mail cannot arrive then). The button opens it, hidden or as set in Settings > App. */
 function drawBanner() {
   const b = $('#banner'), a = S.st.app?.betterbird;
   const name = a ? a.name.charAt(0).toUpperCase() + a.name.slice(1) : 'Betterbird';
   const bb = S.st.betterbird || {};
-  if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an older add-on is never handed anything to open
+  if (bb.connected && !bb.send_ready && !S.ui.oldAddonOk) {   // an older add-on is never handed anything to send
     b.hidden = false; b.innerHTML = '';
     b.append(h('span', {}, addonProblem(bb) + ' Syncing still works.'), h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onclick: guard(saveAddon) }, 'Save the add-on to Downloads'),

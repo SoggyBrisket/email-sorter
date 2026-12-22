@@ -4,7 +4,7 @@
 (() => {
 "use strict";
 // Wrapped so none of these names clash with the add-on's own top-level names (it is loaded into this same worker).
-const LAB = { dressed: [], mail: [], accounts: [], folders: [], byId: new Map(), raws: new Map(), tabs: new Map(), nextTab: 1, log: [], sent: [], listeners: {}, store: {}, pages: new Map(), pageN: 1, badge: "" };
+const LAB = { mail: [], accounts: [], folders: [], byId: new Map(), raws: new Map(), tabs: new Map(), nextTab: 1, log: [], sent: [], listeners: {}, store: {}, pages: new Map(), pageN: 1, badge: "" };
 const post = m => self.postMessage(m);
 const log = (text, level) => { const line = { at: Date.now(), text, level: level || "" }; LAB.log.push(line); if (LAB.log.length > 300) LAB.log.shift(); post({ type: "log", line }); };
 
@@ -68,19 +68,19 @@ self.messenger = {
       return new Blob([new TextEncoder().encode(m.raw)], { type: "message/rfc822" });   // a File in the real thing
     },
     onNewMailReceived: ev("messages.onNewMailReceived"), onMoved: ev("messages.onMoved"), onCopied: ev("messages.onCopied") },
-  compose: {
-    beginNew: async details => fakeOpenCompose(null, "", details || {}),
-    beginReply: async (id, type, details) => fakeOpenCompose(id, "Re: ", details),
-    beginForward: (id, type, details) => (details && details.identityId ? fakeOpenCompose(id, "Fwd: ", details) : new Promise(() => {})),   // like the real one: no sender, no window and no answer
-    addAttachment: async (tab, data) => { const t = LAB.tabs.get(tab); const size = (await data.file.arrayBuffer()).byteLength; t.files.push({ name: data.name || data.file.name, size }); tabSync(t, "update"); return { id: t.files.length, name: data.name, size }; },
-    getComposeDetails: async tab => { const t = LAB.tabs.get(tab); return { ...t.details, isPlainText: false, body: t.body }; },
-    setComposeDetails: async (tab, d) => { const t = LAB.tabs.get(tab); if (d.body != null) t.body = d.body; Object.assign(t.details, { ...d, body: undefined }); tabSync(t, "update"); },
-    listAttachments: async tab => (LAB.tabs.get(tab) || { files: [] }).files.map((f, i) => ({ id: i + 1, name: f.name, size: f.size })),
-    onAfterSend: ev("compose.onAfterSend") },
-  // the add-on dresses the window it opened in the app's colours and puts it where the app is
-  theme: { update: async (id, th) => { LAB.dressed.push({ id, theme: th }); post({ type: "compose", op: "theme", tab: { id }, theme: th.colors }); } },
-  windows: { onCreated: ev("windows.onCreated"), update: async (id, info) => { if (info.width) { LAB.dressed.push({ id, rect: info }); post({ type: "compose", op: "size", tab: { id }, rect: info }); } return {}; } },
-  tabs: { insertCSS: async (id, o) => { LAB.dressed.push({ id, css: o.code }); } },
+  // the add-on's own part (send_api.js in the real thing): takes a finished email and "sends" it. Nothing leaves this computer.
+  sorterSend: { sendFinished: async (mail, bytes) => {
+    const raw = new TextDecoder("latin1").decode(bytes), top = raw.slice(0, raw.indexOf("\r\n\r\n")).replace(/\r\n /g, " ");
+    const head = k => { const m = top.match(new RegExp("^" + k + ": (.*)$", "im")); return m ? m[1].replace(/=\?utf-8\?([bq])\?([^?]*)\?=\s?/gi, (x, k, v) => new TextDecoder().decode(Uint8Array.from(k.toLowerCase() === "b" ? atob(v) : v.replace(/_/g, " ").replace(/=([0-9A-F]{2})/g, (y, h) => String.fromCharCode(parseInt(h, 16))), c => c.charCodeAt(0)))) : ""; };
+    const acc = LAB.accounts.find(a => a.identities.some(i => i.id === mail.identityId)); if (!acc) throw new Error("no such sender");
+    if (!!head("Bcc") !== mail.bcc.length > 0) throw new Error("The message and its recipients do not match.");
+    if (mail.to.concat(mail.cc, mail.bcc).some(a => /@refused\./.test(a))) throw new Error("Betterbird could not send it. No such mailbox (fake).");
+    addMail({ i: 900000000 + LAB.mail.length, a: LAB.accounts.indexOf(acc), f: LAB.folders.findIndex(f => f.type === "sent"), ts: Date.now(), read: 1, from: mail.from, subject: head("Subject"), mid: mail.messageId.replace(/[<>]/g, ""), raw });
+    LAB.sent.push({ at: Date.now(), from: mail.from, to: L(mail.to), cc: L(mail.cc), bcc: L(mail.bcc), subject: head("Subject"), raw: raw.slice(0, 60000) });
+    log(`FAKE SEND: "${head("Subject")}" to ${L([...mail.to, ...mail.cc, ...mail.bcc])}. Nothing left this computer.`, "warn");
+    post({ type: "state", state: snapshot() }); post({ type: "sent" });
+    return { sent: true };
+  } },
 };
 
 function fakeOpenCompose(id, prefix, details) {
@@ -90,7 +90,6 @@ function fakeOpenCompose(id, prefix, details) {
     body: m ? "<html><head></head><body><br><blockquote>quoted message</blockquote></body></html>" : "<html><head></head><body><br></body></html>" });
   log(m ? `fake Betterbird opened a compose window for: ${m.subject}` : "fake Betterbird opened a new, empty compose window");
   tabSync(LAB.tabs.get(tab), "open");
-  fire("windows.onCreated", { id: tab, type: "messageCompose" });
   return Promise.resolve({ id: tab, windowId: tab });
 }
 
@@ -116,7 +115,6 @@ async function fakeSend(tabId) {
   post({ type: "state", state: snapshot() });
   post({ type: "compose", op: "close", tab: { id: tabId }, sent: true });
   LAB.tabs.delete(tabId);
-  setTimeout(() => fire("compose.onAfterSend", { id: tabId }, {}), 100);
 }
 
 let nextLocal = 1;
@@ -138,7 +136,7 @@ function snapshot() {
   const counts = LAB.accounts.map(a => ({ id: a.id, name: a.name, email: a.identities[0].email, folders: a.folderObjs.map(f => { const l = inFolder(f); return { name: f.name, type: f.type, n: l.length, unread: l.filter(m => !m.read).length }; }) }));
   const d = typeof diag !== "undefined" ? diag : null;
   return { running: true, total: LAB.mail.length, counts, status: LAB.store.status || null, hasToken: !!LAB.store.token, fullSync: !!LAB.store.fullSync, badge: LAB.badge,
-    diag: d, syncing: typeof syncing !== "undefined" ? syncing : null, sent: LAB.sent.slice(-20), dressed: LAB.dressed.slice(-12), version: LAB.version };
+    diag: d, syncing: typeof syncing !== "undefined" ? syncing : null, sent: LAB.sent.slice(-20), version: LAB.version };
 }
 
 async function start(cfg) {
@@ -181,9 +179,9 @@ self.onmessage = async e => {
     }
     else if (c.cmd === "write") {   // you pressed Write / Reply / Forward in the fake program
       const src = c.id != null ? LAB.byId.get(c.id) : null, acc = LAB.accounts[src ? src.a : (c.acct || 0)] || LAB.accounts[0], det = { identityId: acc.identities[0].id };
-      if (c.kind === "reply") await messenger.compose.beginReply(c.id, "replyToSender", det);
-      else if (c.kind === "forward") await messenger.compose.beginForward(c.id, "forwardInline", det);
-      else await messenger.compose.beginNew(det);
+      if (c.kind === "reply") await fakeOpenCompose(c.id, "Re: ", det);
+      else if (c.kind === "forward") await fakeOpenCompose(c.id, "Fwd: ", det);
+      else await fakeOpenCompose(null, "", det);
     }
     else if (c.cmd === "markRead") { const m = LAB.byId.get(c.id); if (m) m.read = 1; }
     else if (c.cmd === "composeSend") {   // you pressed Send in the fake Write window

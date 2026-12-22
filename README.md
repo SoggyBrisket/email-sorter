@@ -13,7 +13,7 @@ All screenshots use the built-in **fake demo mailbox**. No real mail is shown an
 - **Sorts** mail into categories (Finance / Banking, Shopping, Accounts, Marketing, ...) with counts, using a big rule set you can edit. Your own rules always win, and mail you move by hand stays where you put it.
 - **Urgent:** urgent mail from every category: account closures, sign-in alerts, bills due, fraud, expiring things, legal notices, and a grouped list of data-breach notices.
 - **Filters:** writes Proton Sieve blocks and a Gmail `filters.xml`. **Nothing is applied for you**; you paste or import them yourself.
-- **A small email client:** opens on your inbox with a top bar (folders, Rules, Reports, Tools) and a side bar for Urgent and your sorting categories (you choose what is in the bar, under **More**, or hidden in Settings > Menu), conversations, search, "Make rule..." and remote images blocked. New message, Reply, Reply all and Forward open Betterbird's own write window in the app's colours, already addressed and signed; you press Send there (add-on 1.14 or newer). Ready-made replies, a local reply AI and drafts are in the app. The app never changes or deletes anything in your mailbox.
+- **A small email client:** opens on your inbox with a top bar (folders, Rules, Reports, Tools) and a side bar for Urgent and your sorting categories (you choose what is in the bar, under **More**, or hidden in Settings > Menu), conversations, search, "Make rule..." and remote images blocked. A full write window for new messages, replies and forwards (formatting, pictures, tables, attachments, signatures, contacts, drafts, ready-made replies and a local reply AI). Emails go out through your Betterbird accounts without opening a Betterbird window, each one only after you confirmed it (add-on 1.15 or newer). The app never changes or deletes anything in your mailbox.
 - **Many mailboxes:** several Gmail accounts, Proton with aliases nested under the main address, Outlook/other via Betterbird. Shows which online accounts are tied to an address, and which mail was moved from one address to another.
 - **Betterbird add-on:** new mail is pushed to the app as it arrives (signed, paired by a code).
 - **Tools:** daily digest, bulk clean (hide noisy senders inside the app, show unsubscribe links), duplicates and attachments report, encrypted backup and restore, self-check.
@@ -21,7 +21,7 @@ All screenshots use the built-in **fake demo mailbox**. No real mail is shown an
 
 <table>
 <tr>
-<td><img src="docs/screenshots/04b-compose.png" alt="New message"><br><sub>New message: who from and who to, then Betterbird's write window opens in the app's colours</sub></td>
+<td><img src="docs/screenshots/04b-compose.png" alt="New message"><br><sub>The write window: formatting, contacts, attachments, signature</sub></td>
 <td><img src="docs/screenshots/06-risk.png" alt="Urgent mail"><br><sub>Urgent: urgent mail from every category</sub></td>
 </tr>
 <tr>
@@ -67,7 +67,7 @@ More detail: **[docs/USER-GUIDE.md](docs/USER-GUIDE.md)**. Live sync from Better
 
 - Everything runs locally. The rule sorter never touches the network.
 - The optional **Claude API** step sends sender addresses, a few subjects and short previews to Anthropic. It is off until you pick it. **Ollama** keeps the AI step on your computer.
-- Nothing is deleted from a mailbox, nothing is filtered outside the app and the app cannot send mail: it opens Betterbird's write window and you press Send there.
+- Nothing is deleted from a mailbox, nothing is filtered outside the app and no mail is sent without you pressing Send and confirming who gets it.
 - Every removal and every unsubscribe asks "Are you sure?".
 - Security issues: see [SECURITY.md](.github/SECURITY.md).
 

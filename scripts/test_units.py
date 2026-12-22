@@ -54,16 +54,17 @@ def main():
     check(key({"Subject": "x"}, "") == "", "no ids at all gives an empty key (listed alone)")
 
     # ----- addresses -----
-    ao = server.addresses_of
-    check(ao("a@x.com, Bob <b@y.org>, A@X.COM", "To") == ["a@x.com", "b@y.org"], "addresses: names dropped, case folded, duplicates removed")
-    check(ao(["a@x.com", "c@z.net"], "To") == ["a@x.com", "c@z.net"], "addresses: a list works too")
-    check(ao("", "To") == [] and ao(None, "To") == [], "addresses: empty is fine")
-    check(raises(lambda: ao("nobody", "To"), "not a valid address"), "addresses: text that is not an address is refused")
-    check(raises(lambda: ao("a@b", "Cc"), "Cc"), "addresses: no dot after the @ is refused, and the field is named")
-    check(raises(lambda: ao("a@x.com, bad address", "Bcc")), "addresses: one bad entry refuses the whole field")
-    many = ", ".join(f"u{i}@x.com" for i in range(21))
-    check(raises(lambda: server.recipients_of({"to": many}), "At most"), "recipients: more than 20 is refused")
-    check(server.recipients_of({"to": ""}) == ([], [], []), "recipients: none is fine, you can type them in Betterbird")
+    po = server.people_of
+    names = lambda ps: [(p["addr"], p["name"]) for p in ps]
+    check(names(po('Bob <bob@x.com>, "Doe, Jane" <jane@y.com>', "To")) == [("bob@x.com", "Bob"), ("jane@y.com", "Doe, Jane")], "addresses: names and commas in names are read")
+    check(names(po([{"addr": "a@x.com", "name": "A\r\nBcc: thief@evil.example"}, {"addr": "A@x.com"}], "To")) == [("a@x.com", "A Bcc: thief@evil.example")], "addresses: a line break in a name is only a space, and nobody is listed twice")
+    check(po("", "To") == [] and po(None, "To") == [], "addresses: empty is fine")
+    check(raises(lambda: po("nobody", "To"), "is not an address"), "addresses: text that is not an address is refused")
+    check(raises(lambda: po("a@b", "Cc"), "Cc"), "addresses: no dot after the @ is refused, and the field is named")
+    check(raises(lambda: po("a@x.com, bad address", "Bcc")), "addresses: one bad entry refuses the whole field")
+    check(raises(lambda: server.recipients_of({"to": ", ".join(f"u{i}@x.com" for i in range(51))}), "At most"), "recipients: more than 50 is refused")
+    to, cc, bcc = server.recipients_of({"to": "a@x.com", "cc": "A@x.com, b@x.com", "bcc": "b@x.com, c@x.com"})
+    check([names(x) for x in (to, cc, bcc)] == [[("a@x.com", "")], [("b@x.com", "")], [("c@x.com", "")]], "recipients: nobody is in two fields")
 
     # ----- attachments -----
     def f(name="a.txt", data=b"hello", typ="text/plain"):
@@ -72,37 +73,87 @@ def main():
     check(out[0]["name"] == "evil_name_.txt" and out[0]["data"] == b"hello", "attachments: unsafe characters and folders are removed from the name")
     check(out[1]["type"] == "application/octet-stream", "attachments: an invalid type becomes octet-stream")
     check(server.files_of({}) == [], "attachments: none is fine")
-    check(raises(lambda: server.files_of({"attachments": [f() for _ in range(11)]}), "at most"), "attachments: more than 10 files is refused")
+    check(raises(lambda: server.files_of({"attachments": [f() for _ in range(31)]}), "at most"), "attachments: more than 30 files is refused")
     check(raises(lambda: server.files_of({"attachments": [{"name": "x", "b64": "!!!"}]}), "could not be read"), "attachments: broken base64 is refused")
     big = base64.b64encode(b"\0" * 15_000_001).decode()
-    check(raises(lambda: server.files_of({"attachments": [{"name": "big", "type": "a/b", "b64": big}]}), "larger"), "attachments: a file over 15 MB is refused")
+    check(raises(lambda: server.files_of({"attachments": [{"name": "big", "type": "a/b", "b64": big}]}), "larger"), "attachments: a file that is too large is refused")
     mid = base64.b64encode(b"\0" * 9_000_000).decode()
-    check(raises(lambda: server.files_of({"attachments": [{"name": f"m{i}", "type": "a/b", "b64": mid} for i in range(3)]}), "together"), "attachments: more than 20 MB together is refused")
+    check(raises(lambda: server.files_of({"attachments": [{"name": f"m{i}", "type": "a/b", "b64": mid} for i in range(2)]}), "together"), "attachments: too much together is refused")
 
-    # ----- only a current add-on is handed anything to open (add-on 1.9 sent a new message to the wrong person) -----
+    # ----- the finished email -----
+    import email as em
+    import outgoing
+    from email import policy
+    P = lambda a, n="": {"addr": a, "name": n}
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    html = (f'<p onclick="x()">Hällo <b>there</b></p><script>bad()</script><style>p{{}}</style><iframe src="x"></iframe><img src="{png}" onerror="x()"><a href="javascript:x()">l</a>'
+            '<p style="background:url(http://t.example/x)">s</p><div data-orig="1"><blockquote type="cite">old<img src="data:image/gif;base64,R0lG" data-remote="https://t.example/p.gif?a=1&amp;b=2"></blockquote></div>')
+    m = outgoing.build(P("me@x.org", "Mé, Too"), [P("bob@x.org", "Bob, Jr")], [P("zoe@x.org", "Zoë")], [P("s1@x.org", "Se Cret"), P("s2@x.org")], "Grüße " * 30, html,
+                       [{"name": "résumé.pdf", "type": "application/pdf", "data": b"%PDF" * 9999}, {"name": "m.eml", "type": "message/rfc822", "data": b"a: b\r\n\r\nc"}], in_reply_to="<" + "a" * 100 + "@x>", references="<" + "b" * 100 + "@x> <" + "a" * 100 + "@x>")
+    raw, top = m["raw"], m["raw"].split(b"\r\n\r\n")[0].decode("ascii")
+    p = em.message_from_bytes(raw, policy=policy.default)
+    check(b"\n" not in raw.replace(b"\r\n", b"") and max(map(len, raw.split(b"\r\n"))) < 998 and raw.isascii(), "email: proper line ends, no line too long, plain ASCII")
+    check([a.addr_spec for a in p["to"].addresses] == ["bob@x.org"] and p["to"].addresses[0].display_name == "Bob, Jr" and p["cc"].addresses[0].display_name == "Zoë" and p["from"].addresses[0].display_name == "Mé, Too" and p["subject"] == ("Grüße " * 30).strip(), "email: names, subject and special letters arrive as written")
+    check(top.count("\r\nBcc: ") == 1 and all(ln[:1] == " " or ":" in ln for ln in top.split("\r\n")) and "\r\nBcc: Se Cret <s1@x.org>,\r\n s2@x.org\r\n" in top, "email: the Bcc line is written so that Betterbird can take it out whole")
+    check(top.startswith("Message-ID: " + m["id"] + "\r\n") and "\r\nIn-Reply-To: <aaa" in top and p["references"].count("@x>") == 2, "email: long ids stay on their line")
+    page = p.get_body(("html",)).get_content()
+    check(not any(x in page for x in ("bad()", "onclick", "onerror", "javascript", "<style", "iframe", "url(", "data-", "data:")) and "<b>there</b>" in page, "email: nothing that runs is sent")
+    check("cid:" in page and 'src="https://t.example/p.gif?a=1&amp;b=2"' in page and [x.get_content_type() for x in p.walk() if x.get("Content-ID")] == ["image/png"], "email: your pictures are inside it, the quoted one keeps its address")
+    check("> old" in p.get_body(("plain",)).get_content() and [x.get_filename() for x in p.iter_attachments()] == ["résumé.pdf", "m.eml"], "email: plain text twin and attachments")
+    check("javascript" not in outgoing.clean(html, hold=True)[0] and 'src="https' not in outgoing.clean(html, hold=True)[0], "editor: a quoted email loads nothing from the internet")
+    check(raises(lambda: outgoing.build(P("me@x.org"), [P("b@x.org")], [], [], "s", "x", [{"name": "a", "type": "a/b", "data": b"\0" * 16_000_000}]), "The most that can be sent"), "email: too large is said, not sent")
+    check(raises(lambda: outgoing.build(P("me@x.org"), [P("b@x.org")], [], [], "s", "x" * 2_100_000), "too long"), "email: a text that is too long is refused, not cut")
+    plain = em.message_from_bytes(outgoing.build(P("me@x.org"), [], [], [P("b@x.org")], "a\r\nBcc: thief@evil.example", "<p>a</p><p>b</p>", plain=True)["raw"], policy=policy.default)
+    check(plain.get_content_type() == "text/plain" and plain.get_content().split() == ["a", "b"] and [a.addr_spec for a in plain["bcc"].addresses] == ["b@x.org"] and "thief" in plain["subject"], "email: plain text only; a line break in the subject cannot add a recipient")
+
+    # ----- what a reply starts with -----
+    row = {"from_addr": "ann@x.org", "from_name": "Ann", "subject": "Re: Hi", "ts": 1766300000}
+    src = (b"From: Ann <ann@x.org>\r\nTo: Me <me@x.org>, =?utf-8?q?Doe=2C_evil=40e=2Eexample?= <jo@x.org>\r\nCc: kim@x.org, me2@x.org\r\nReply-To: list@x.org\r\nMessage-ID: <m1@x.org>\r\nReferences: <m0@x.org>\r\n"
+           b"Subject: Re: Hi\r\nContent-Type: text/html\r\n\r\n<p>Body</p><img src=http://t.example/a.png>")
+    b = outgoing.begin(row, src, "replyAll", {"me@x.org", "me2@x.org"})
+    check([x["addr"] for x in b["to"]] == ["list@x.org", "jo@x.org"] and [x["addr"] for x in b["cc"]] == ["kim@x.org"], "reply all: Reply-To first, the others where they were, never you; a name cannot invent a recipient")
+    check([x["addr"] for x in outgoing.begin(row, src, "reply", {"me@x.org"})["to"]] == ["list@x.org"] and b["subject"] == "Re: Hi", "reply: to Reply-To, one Re:")
+    check([x["addr"] for x in outgoing.begin(row, src, "reply", {"ann@x.org"})["to"]] == ["me@x.org", "jo@x.org"], "reply: answering your own sent mail goes to the people you wrote to")
+    fw = outgoing.begin(row, src, "forward", {"me@x.org"})
+    check(fw["to"] == [] and fw["subject"] == "Fwd: Hi" and "Forwarded Message" in fw["quote"], "forward: to nobody yet, with the original")
+    check(outgoing.thread_headers(src, "m1@x.org") == ("<m1@x.org>", "<m0@x.org> <m1@x.org>"), "reply: stays in the conversation")
+
+    # ----- handing it to Betterbird: sent once or not at all -----
+    import hashlib
     import ingest
     import time as _t
     ingest.STATE["last_seen"] = _t.time()
     ingest.STATE["caps_at"] = 0
-    ingest.wait_ping(0, "1.13.0", None, ["compose-v4"])   # an older add-on, which could still send
-    check(raises(lambda: ingest.request_compose("", "new", "hi", to=["me@x.test"]), "too old"), "compose: refused while only an old add-on is connected")
-    V5 = ["compose-v5"]
-    ingest.wait_ping(0, "1.14.0", None, V5, [{"email": "Me@X.test", "name": " Me  Too "}, {"email": "me@x.test"}, {"email": "no address"}, "junk", {"email": 'a"<b@x.test'}])
-    check(ingest.identities() == [{"email": "me@x.test", "name": "Me Too"}], "compose: the addresses Betterbird can send from are kept, cleaned")
-    check(raises(lambda: ingest.request_compose("", "reply", "hi"), "message-id"), "compose: a reply without a message id is refused")
-    look = {"dark": 1, "colors": {k: "#A1b2c3" for k in ingest.LOOK_COLORS}, "rect": {"left": -5, "top": 0, "width": 900, "height": 600}}
-    cid = ingest.request_compose("", "new", "hi", to=["Me@X.test"], look=look)
-    check(ingest.ping(False)["compose"] == [], "compose: an add-on without the capability is never handed the request")
-    got = ingest.wait_ping(0, "1.14.0", None, V5)["compose"]
-    check(len(got) == 1 and got[0]["id"] == cid and got[0]["to"] == ["Me@X.test"] and got[0]["kind"] == "new" and "send" not in got[0], "compose: the current add-on gets it, and it holds no order to send")
-    check(got[0]["look"] == {"colors": {k: "#a1b2c3" for k in ingest.LOOK_COLORS}, "dark": True, "rect": look["rect"]}, "look: colours and place reach the add-on")
-    cl = ingest.clean_look
-    check(cl({"colors": dict(look["colors"], ink="red;}")}) == {} and cl({"rect": {"left": 0, "top": 0, "width": 9e9, "height": 1}}) == {} and cl("x") == {} and cl({"rect": {"left": "a"}}) == {}, "look: anything that is not a colour or a sensible size is dropped")
-    ingest.compose_done(cid, True, "Opened in Betterbird. Press Send there.")
-    check(ingest.compose_status(cid)["state"] == "done", "compose: the add-on's answer ends the request")
-    check(server.reply_all_of("a@x.test *me@x.test b@y.test me2@x.test", ["me2@x.test"]) == ["a@x.test", "b@y.test"], "reply all: your own addresses are left out")
-    check(not hasattr(server, "check_may_send") and "allow_send" not in common.DEFAULT_SETTINGS["reply"], "sending: the app has no way to send")
-    ingest.COMPOSE.clear()
+    q = lambda **k: ingest.request_send(k.get("raw", b"x" * 10), "<i@x>", k.get("sender", "me@x.test"), ["bob@x.test"], [], ["s@x.test"], draft=7)
+    ingest.wait_ping(0, "1.14.0", None, ["compose-v5"])   # an older add-on
+    check(raises(q, "cannot send yet"), "send: refused while only an old add-on is connected")
+    V, IDS = ["send-v1"], [{"email": "Me@X.test", "name": " Me  Too "}, {"email": "me@x.test"}, {"email": "no address"}, "junk", {"email": 'a"<b@x.test'}]
+    ingest.wait_ping(0, "1.15.0", None, V, IDS)
+    check(ingest.identities() == [{"email": "me@x.test", "name": "Me Too"}], "send: the addresses Betterbird can send from are kept, cleaned")
+    check(raises(lambda: q(sender="other@x.test"), "no sender address"), "send: only from an address Betterbird has")
+    big = bytes(range(256)) * 30000
+    cid = q(raw=big)
+    check(ingest.ping(False)["send"] == [] and not ingest.send_claim(cid)["ok"], "send: an add-on that cannot do it is told nothing, and nothing can be claimed before it is fetched")
+    got = ingest.wait_ping(0, "1.15.0", None, V)["send"]
+    parts = b"".join(base64.b64decode(ingest.send_part(cid, n)["b64"]) for n in range(got[0]["parts"]))
+    check(len(got) == 1 and got[0]["to"] == ["bob@x.test"] and got[0]["bcc"] == ["s@x.test"] and parts == big and got[0]["sha256"] == hashlib.sha256(big).hexdigest() and got[0]["size"] == len(big), "send: the add-on gets the whole message, with its fingerprint")
+    check(ingest.send_result(cid, True, "Sent.") == 0 and ingest.send_status(cid)["state"] == "delivered", "send: it does not count as sent if the add-on never asked to send it")
+    check(ingest.send_claim(cid)["ok"] and not ingest.send_claim(cid)["ok"], "send: permission to send is given exactly once")
+    check(not ingest.send_part(cid, 0)["ok"] and ingest.wait_ping(0, "1.15.0", None, V)["send"] == [], "send: after that it is not offered again")
+    check(ingest.send_result(cid, True, "Sent.") == 7 and ingest.send_status(cid) == {"state": "done", "message": "Sent."} and ingest.OUT[cid]["raw"] == b"", "send: done, the draft can go, and the app keeps no copy")
+    cid = q()
+    ingest.OUT[cid]["t"] -= 61
+    check(ingest.wait_ping(0, "1.15.0", None, V)["send"] == [] and ingest.send_status(cid)["state"] == "failed" and not ingest.send_claim(cid)["ok"], "send: not picked up within a minute means not sent, also not later")
+    cid = q()
+    ingest.wait_ping(0, "1.15.0", None, V)
+    ingest.send_claim(cid)
+    ingest.OUT[cid]["claimed"] -= 181
+    check(ingest.send_status(cid)["state"] == "unknown" and "look in Sent" in ingest.send_status(cid)["message"], "send: no answer from Betterbird is called unknown, not failed")
+    ingest._sent_at[:] = [_t.time()] * 30
+    check(raises(q, "safety limit"), "send: at most 30 in 10 minutes")
+    ingest._sent_at.clear()
+    ingest.OUT.clear()
+    check(raises(lambda: server.send_mail({"from": "me@x.test", "to": "a@x.test"}), "confirmation is missing") and not ingest.OUT, "send: nothing without the confirmation")
 
     # ----- one-time links for extra windows (the fake Betterbird) -----
     import auth

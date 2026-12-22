@@ -196,24 +196,26 @@ def betterbird_link():
     check(not ingest.verify_request(dict(req(3), **{"X-Sorter-Sig": "ü"}), "POST", "/p", body), "link: a strange signature is refused, not an error")
     s = ingest.sign_response(key, 5, 200, b"x")
     check(len({s, ingest.sign_response(key, 6, 200, b"x"), ingest.sign_response(key, 5, 404, b"x"), ingest.sign_response(key, 5, 200, b"y")}) == 4, "link: an answer's signature covers the request, the status and the text")
-    ingest.wait_ping(0, "1.13.0", None, ["compose-v4"])
-    check("too old" in error(ingest.request_compose, "", "new", "x", to=["a@b.co"]), "link: an older add-on is given nothing to open")
-    ingest.wait_ping(0, "1.14.0", None, ["compose-v5"])
-    check("too long" in error(ingest.request_compose, "", "new", "x" * 30000, to=["a@b.co"]), "send: a text that would be cut off is refused, not shortened silently")
-    man = json.loads((REPO / "app" / "betterbird_addon" / "manifest.json").read_text())
-    check("compose.send" not in man["permissions"] and "<all_urls>" not in man["permissions"], "send: the add-on has no permission to send mail")
-    ingest.COMPOSE.clear()
+    ingest.wait_ping(0, "1.14.0", None, ["compose-v5"], [{"email": "a@b.co"}])
+    check("cannot send yet" in error(ingest.request_send, b"x", "<i>", "a@b.co", ["c@d.co"], [], []), "link: an older add-on is given nothing to send")
+    addon = REPO / "app" / "betterbird_addon"
+    man = json.loads((addon / "manifest.json").read_text())
+    api, schema = (addon / "send_api.js").read_text(), json.loads((addon / "send_schema.json").read_text())
+    check("<all_urls>" not in man["permissions"] and "compose" not in man["permissions"] and [p for p in man["permissions"] if "://" in p] == ["http://127.0.0.1/*"], "add-on: it can talk to this computer only")
+    check([f["name"] for f in schema[0]["functions"]] == ["sendFinished"] and list(man["experiment_apis"]) == ["sorterSend"] and not any(x in api for x in ("fetch(", "XMLHttpRequest", "eval(", "nsIProcess", "loadSubScript", "Services.prefs", "getPassword")),
+          "add-on: its privileged part has one function and does nothing but send")
+    ingest.OUT.clear()
 
 
 def hostile_mail():
-    import ingest
     import mailparse
     import mailview
+    import outgoing
     import report
     for what, fn in {"unclosed <script>": lambda: mailparse.strip_html("<script>" * 500000), "a million <": lambda: mailparse.strip_html("<" * 4000000),
                      "script closed as style": lambda: mailparse.strip_html("<style>" * 250000 + "</script>" * 250000),
                      "unclosed url(": lambda: mailview.clean_css("url(" * 1000000), "100,000 recipients": lambda: mailparse.summarize(mailparse.parse_bytes(b"To: " + b"a@b.co," * 100000 + b"\r\n\r\nx")),
-                     "deep editor text": lambda: ingest.clean_html("<p>a" * 20000)}.items():
+                     "deep editor text": lambda: outgoing.text_of(outgoing.clean("<div>a" * 200000)[0]), "deep quotes": lambda: outgoing.text_of(outgoing.clean("<blockquote>" * 100000 + "x")[0])}.items():
         t = took(fn)
         check(t < 5, f"mail: {what} is read in {t:.1f} s")
     check(mailparse.strip_html("a<script>x<b></script>b <i>c</i> &lt;d> 1 < 2") == "a b c <d> 1 < 2", "mail: normal HTML still becomes text")

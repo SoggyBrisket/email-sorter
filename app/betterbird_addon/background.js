@@ -8,7 +8,7 @@ let syncing = false, lastAutoSync = 0, newMailTimer = null, appBase = null, auto
 const sk = (id, type) => id + (type === "inbox" ? "|i" : "|o");   // an inbox copy and a sent copy of one message (mail to yourself) are different
 const seen = new Set(), diag = { events: 0, last_event: 0, last_check: 0, last_new: 0, checks: 0, folder_ev: 0, moved_ev: 0, sent_ev: 0, watch_ev: 0, watch_n: 0, last_signal: 0 };   // seen: mail already sent this session, so a quick check can skip the app when nothing is new
 const pendingNew = new Map();   // headerMessageId -> {m, folder}: mail Betterbird just told us about
-const CAPS = ["compose-v5"];   // tells the app this add-on opens the write window (and cannot send); others are never handed anything to open
+const CAPS = ["send-v1"];   // tells the app this add-on can send a finished message
 
 const store = {
   get: async keys => messenger.storage.local.get(keys),
@@ -240,26 +240,7 @@ async function pushNew() {
   } finally { syncing = false; if (pendingNew.size) newMailTimer = setTimeout(pushNew, 1500); }
 }
 
-// ---- New message, reply, reply all and forward asked for by the app. ----
-// It opens Betterbird's own write window, dressed in the app's colours and put where the app is. You write and press Send there.
-// This add-on cannot send mail: it does not have that permission.
-const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-async function findLocalMessage(headerId) {
-  const want = String(headerId || "").replace(/^<|>$/g, "").trim();
-  if (!want) return null;   // an empty id would match every message
-  const page = await messenger.messages.query({ headerMessageId: want });
-  // Only a message whose id is exactly the one asked for counts (an older Betterbird may ignore the search and list everything).
-  const same = m => m && typeof m.headerMessageId === "string" && m.headerMessageId.replace(/^<|>$/g, "").trim().toLowerCase() === want.toLowerCase();
-  const list = ((page && page.messages) || []).filter(same);
-  return list.find(m => !(m.folder && /trash|junk|spam/i.test(m.folder.type || ""))) || list[0] || null;
-}
-
-async function identityFor(email) {
-  const want = (email || "").toLowerCase(); if (!want) return null;
-  for (const a of await messenger.accounts.list(false)) for (const i of a.identities || []) if ((i.email || "").toLowerCase() === want) return i.id;
-  return null;
-}
+// ---- Sending. The app hands over one finished email after you pressed Send there and confirmed it. ----
 // The addresses Betterbird can send from, for the From list in the app.
 let idCache = null, idAt = 0;
 async function identities() {
@@ -271,131 +252,55 @@ async function identities() {
   return idCache;
 }
 
-async function addText(tabId, text, richHtml) {
-  const d = await messenger.compose.getComposeDetails(tabId);
-  if (d.isPlainText) { await messenger.compose.setComposeDetails(tabId, { plainTextBody: text + "\n\n" + (d.plainTextBody || "") }); return; }
-  // richHtml was cleaned by the app (bold, italic, underline, lists, quotes, links only); plain text is escaped here
-  const html = richHtml ? richHtml + "<br>" : "<p>" + esc(text).replace(/\n/g, "<br>") + "</p>", b = d.body || "", m = /<body[^>]*>/i.exec(b);
-  await messenger.compose.setComposeDetails(tabId, { body: m ? b.slice(0, m.index + m[0].length) + html + b.slice(m.index + m[0].length) : html + b });
+async function identityFor(email) {
+  const want = String(email || "").toLowerCase();
+  for (const a of await messenger.accounts.list(false)) for (const i of a.identities || []) if (want && (i.email || "").toLowerCase() === want) return i.id;
+  return null;
 }
 
-async function progress(req, step) {
-  try { const { token } = await store.get("token"); if (appBase && token) await api(appBase, token, "/api/ingest/progress", { id: req.id, step }); } catch (e) { /* only a timeline note */ }
-}
-
-// Attachments are fetched from the app one at a time (signed, like everything else) and added to the write window.
-async function addFiles(tabId, req, notes) {
-  let bad = 0;
-  for (const f of req.files || []) {
-    try {
-      const { token } = await store.get("token");
-      const r = await api(appBase, token, "/api/ingest/attachment", { id: req.id, n: f.n });
-      if (!r.ok) throw new Error("the app no longer has it");
-      const bin = atob(r.b64), bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      await messenger.compose.addAttachment(tabId, { file: new File([bytes], r.name, { type: r.type || "application/octet-stream" }), name: r.name });
-    } catch (e) { bad++; notes.push(`could not attach ${f.name}`); }
-  }
-  return bad;
-}
-
-// ---- The look: only the window opened for the app is changed, never your other Betterbird windows. ----
-const HEX = /^#[0-9a-f]{6}$/i;
-function themeFor(look) {
-  const c = look && look.colors; if (!c || Object.values(c).some(v => !HEX.test(v))) return null;
-  const ink = c.ink, line = c.rule, soft = c["accent-soft"], scheme = look.dark ? "dark" : "light";
-  return { colors: {
-    frame: c.ground, frame_inactive: c.ground, tab_background_text: ink, tab_selected: c.panel, tab_text: ink, tab_line: c.accent, tab_background_separator: line,
-    toolbar: c.panel, toolbar_text: ink, bookmark_text: ink, icons: ink, icons_attention: c.accent,
-    toolbar_field: c.panel, toolbar_field_text: ink, toolbar_field_border: line, toolbar_field_focus: c.panel, toolbar_field_text_focus: ink, toolbar_field_border_focus: c.accent,
-    toolbar_field_highlight: c.accent, toolbar_field_highlight_text: c["accent-ink"], toolbar_top_separator: line, toolbar_bottom_separator: line, toolbar_vertical_separator: line,
-    button_background_hover: soft, button_background_active: soft,
-    popup: c.panel, popup_text: ink, popup_border: line, popup_highlight: soft, popup_highlight_text: ink,
-    sidebar: c.panel, sidebar_text: ink, sidebar_border: line, sidebar_highlight: soft, sidebar_highlight_text: ink,
-  }, properties: { color_scheme: scheme, content_color_scheme: scheme } };
-}
-async function dress(windowId, look) {
-  if (windowId == null || !look) return;
-  const theme = themeFor(look), r = look.rect;
-  if (theme && messenger.theme) try { await messenger.theme.update(windowId, theme); } catch (e) { /* only cosmetic */ }
-  if (r && messenger.windows) try {
-    await messenger.windows.update(windowId, { state: "normal" });   // a window that opens maximised cannot be placed
-    await messenger.windows.update(windowId, { left: r.left, top: r.top, width: r.width, height: r.height });
-  } catch (e) { /* only cosmetic */ }
-}
-// The text area. This styles what you see while writing; it is not part of the message.
-async function dressText(tabId, look) {
-  const c = look && look.colors; if (!themeFor(look) || !messenger.tabs || !messenger.tabs.insertCSS) return;
-  const code = `html{background:${c.panel}!important}body{background:${c.panel}!important;color:${c.ink};margin:0!important;padding:14px 18px!important}a{color:${c.accent}}::selection{background:${c["accent-soft"]}}`;
-  try { await messenger.tabs.insertCSS(tabId, { code }); } catch (e) { /* only cosmetic */ }
-}
-let nextLook = null;   // set while the app's window is being opened, so it is dressed as soon as it exists and not after a flash of Betterbird's own colours
-function onWindowCreated(w) { if (nextLook && w && w.type === "messageCompose") { const look = nextLook; nextLook = null; dress(w.id, look); } }
-
-const OPEN_WAIT = globalThis.__SORTER_TEST__ ? 150 : 30000;
-async function openCompose(req) {
-  if (!["new", "reply", "replyAll", "forward"].includes(req.kind)) throw new Error("Unknown request from the app.");
-  let msg = null;
-  if (req.kind !== "new") {
-    msg = await findLocalMessage(req.msgid);
-    if (!msg) throw new Error("Betterbird cannot find this message. Is the mailbox added to Betterbird?");
-    const exp = String(req.expect_from || "").toLowerCase();
-    if (exp && !String(msg.author || "").toLowerCase().includes(exp)) throw new Error("Betterbird found a different message than the one in the app, so nothing was opened.");
-    await progress(req, "Found the message in Betterbird");
-  }
-  const details = {}, notes = [];
-  if ((req.kind === "forward" || req.kind === "new") && Array.isArray(req.to) && req.to.length) details.to = req.to.slice(0, 20);
-  if (Array.isArray(req.cc) && req.cc.length) details.cc = req.cc.slice(0, 20);
-  if (Array.isArray(req.bcc) && req.bcc.length) details.bcc = req.bcc.slice(0, 20);
-  if (req.subject && typeof req.subject === "string") details.subject = req.subject.slice(0, 200);
-  if (req.from) { const idn = await identityFor(req.from); if (idn) details.identityId = idn; else notes.push(`Betterbird has no address ${req.from}, so check From`); }
-  // Betterbird 153 opens nothing, and never answers, when it is asked to forward without being told the sender. So always name one:
-  // the first address of the account the message is in, or else the first one there is.
-  if (req.kind === "forward" && !details.identityId) {
-    const accs = (await messenger.accounts.list(false)).filter(a => (a.identities || []).length), at = msg.folder && msg.folder.accountId;
-    const acc = accs.find(a => a.id === at) || accs[0];
-    if (acc) details.identityId = acc.identities[0].id;
-  }
-  let tab;
-  nextLook = req.look || null;
-  try {
-    const opening = req.kind === "new" ? messenger.compose.beginNew(details)
-      : req.kind === "forward" ? messenger.compose.beginForward(msg.id, "forwardInline", details)
-      : messenger.compose.beginReply(msg.id, req.kind === "replyAll" ? "replyToAll" : "replyToSender", details);
-    // never wait for ever: that would also hold up everything you ask for after this
-    tab = await Promise.race([opening, new Promise((_, no) => setTimeout(() => no(new Error("Betterbird did not open the write window. Try again, or do it in Betterbird itself.")), OPEN_WAIT))]);
-  } finally { nextLook = null; }
-  await dress(tab.windowId, req.look);
-  await dressText(tab.id, req.look);
-  await progress(req, "Write window opened");
-  if (req.body || req.html) { try { await addText(tab.id, req.body || "", req.html || ""); } catch (e) { notes.push("could not add your text, please paste it"); } }
-  if ((req.files || []).length) await progress(req, (await addFiles(tab.id, req, notes)) ? "Some attachments could not be added" : "Attachments added");
-  try { if (messenger.windows) await messenger.windows.update(tab.windowId, { focused: true }); } catch (e) { /* it is open, only not in front */ }
-  return "Opened in Betterbird. Press Send there." + (notes.length ? " (" + notes.join("; ") + ")" : "");
-}
-
-// Each request is handled once, also across a restart of Betterbird (the ids are kept in the add-on's storage).
-async function claimCompose(id) {
-  const { doneCompose } = await store.get("doneCompose");
-  const list = Array.isArray(doneCompose) ? doneCompose : [];
+// Each message is taken on once, also across a restart of Betterbird (the ids are kept in the add-on's storage).
+async function takeOnce(id) {
+  const { sentIds } = await store.get("sentIds"), list = Array.isArray(sentIds) ? sentIds : [];
   if (list.includes(id)) return false;
   list.push(id);
-  await store.set({ doneCompose: list.slice(-300) });
+  await store.set({ sentIds: list.slice(-300) });
   return true;
 }
 
-async function processCompose(base, token, list) {
-  for (const req of list || []) {
-    if (!req || !req.id || !(await claimCompose(req.id))) continue;
-    await progress(req, "Received by the add-on");
-    let ok = true, message = "";
-    try { message = await openCompose(req); } catch (e) { ok = false; message = e.message || String(e); }
-    try { await api(base, token, "/api/ingest/composed", { id: req.id, ok, message }); } catch (e) { /* the app shows "not picked up" */ }
+async function sendOne(base, token, req) {
+  if (!messenger.sorterSend) throw new Error("The add-on was updated. Restart Betterbird, then send again.");
+  const id = await identityFor(req.from);
+  if (!id) throw new Error(`Betterbird has no sender address ${req.from}, so nothing was sent.`);
+  const bytes = new Uint8Array(req.size); let at = 0;
+  for (let n = 0; n < req.parts; n++) {
+    const r = await api(base, token, "/api/ingest/send-part", { id: req.id, n });
+    if (!r.ok) throw new Error("The app took the message back, so nothing was sent.");
+    const bin = atob(r.b64); if (at + bin.length > bytes.length) throw new Error("The message did not arrive whole, so nothing was sent.");
+    for (let i = 0; i < bin.length; i++) bytes[at++] = bin.charCodeAt(i);
   }
+  const sum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");
+  if (at !== req.size || sum !== req.sha256) throw new Error("The message did not arrive whole, so nothing was sent.");
+  // The last question to the app. It says yes once, and only shortly after your click: nothing old is ever sent by surprise.
+  if (!(await api(base, token, "/api/ingest/send-claim", { id: req.id })).ok) throw new Error("It took too long, so nothing was sent.");
+  await messenger.sorterSend.sendFinished({ identityId: id, from: req.from, to: req.to, cc: req.cc, bcc: req.bcc, messageId: req.msgid, dsn: !!req.dsn }, bytes.buffer);
 }
 
-// Long poll: the app holds this request until a reply is queued (or ~20 s pass), so New message and Reply are picked up at once.
-// Older apps without the wait call are polled every 2 seconds instead (they do not hand this add-on anything to open: see CAPS).
+let sending = Promise.resolve();   // one after the other, without holding up the connection to the app (a server can be slow, or ask for a password)
+function processSend(base, token, list) {
+  for (const req of list || []) sending = sending.then(async () => {
+    if (!req || !req.id || !(await takeOnce(req.id))) return;
+    let ok = true, message = "Sent.";
+    try { await sendOne(base, token, req); } catch (e) { ok = false; message = e.message || String(e); }
+    for (let i = 0; i < 5; i++) {   // the answer matters: without it the app can only say "look in Sent"
+      try { await api(appBase || base, token, "/api/ingest/send-result", { id: req.id, ok, message }); break; } catch (e) { await sleep(1500); }
+    }
+    if (ok) kick("sent_ev");
+  }).catch(() => {});
+  return sending;
+}
+
+// Long poll: the app holds this request until a message is queued (or ~20 s pass), so an email you send is picked up at once.
+// Older apps without the wait call are polled every 2 seconds instead (they do not hand this add-on anything to send: see CAPS).
 let pollRunning = false, pollFails = 0, noWait = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function pollLoop() {
@@ -409,7 +314,7 @@ async function pollLoop() {
         const p = noWait ? await api(appBase, token, "/api/ingest/ping") : await api(appBase, token, "/api/ingest/wait", { seconds: 20, ver: messenger.runtime.getManifest().version, caps: CAPS, ids: await identities(), ev: diag });
         pollFails = 0;
         if (typeof p.auto_sync === "boolean") autoSyncOn = p.auto_sync;
-        if (p.compose && p.compose.length) await processCompose(appBase, token, p.compose);
+        processSend(appBase, token, p.send);
         if (p.want_sync && !syncing) syncAll("app asked");
         if (noWait) await sleep(2000);
       } catch (e) {
@@ -454,7 +359,7 @@ async function tick() {
   try {
     const p = await api(base, token, "/api/ingest/wait", { seconds: 0, ver: messenger.runtime.getManifest().version, caps: CAPS, ids: await identities(), ev: diag });
     if (typeof p.auto_sync === "boolean") autoSyncOn = p.auto_sync;
-    if (p.compose && p.compose.length) await processCompose(base, token, p.compose);
+    processSend(base, token, p.send);
     if (p.want_sync) { await syncAll("app asked"); return; }
     if (!p.auto_sync || syncing) return;
     const { fullSync } = await store.get("fullSync");
@@ -478,9 +383,7 @@ if (typeof messenger !== "undefined" && !globalThis.__SORTER_TEST__) {
     try { messenger.messages.onNewMailReceived.addListener(queueNewMail, true); } catch (e) { messenger.messages.onNewMailReceived.addListener(queueNewMail); }
     try { if (messenger.folders && messenger.folders.onFolderInfoChanged) messenger.folders.onFolderInfoChanged.addListener((f, info) => { if (info && info.totalMessageCount !== undefined && !SKIP_FOLDERS.has(((f && f.type) || "").toLowerCase())) kick("folder_ev"); }); } catch (e) {}
     try { if (messenger.messages.onMoved) messenger.messages.onMoved.addListener(() => kick("moved_ev")); if (messenger.messages.onCopied) messenger.messages.onCopied.addListener(() => kick("moved_ev")); } catch (e) {}
-    try { if (messenger.compose.onAfterSend) messenger.compose.onAfterSend.addListener(() => { setTimeout(() => kick("sent_ev"), 3000); }); } catch (e) {}   // the Sent copy is saved a moment later
   } else { /* very old Betterbird without the event: keep the scheduled full sync */ store.set({ fullSync: null }); }
-  try { messenger.windows.onCreated.addListener(onWindowCreated); } catch (e) { /* the window is dressed a moment later instead */ }
   messenger.runtime.onMessage.addListener(msg => msg === "sync-now" ? syncAll("button") : msg === "find-app" ? findApp()
     : msg === "test" ? (async () => { try { const { token } = await store.get("token"); const base = await findApp(); if (!base) return { error: "Email Sorter is not running on this computer." };
         SIGN.forget(); await api(base, token, "/api/ingest/ping"); return { ok: true, base }; } catch (e) { return { error: e.message }; } })() : undefined);

@@ -23,6 +23,7 @@ async function bbStart(reset) {
     else if (m.type === 'state') { BB.st = m.state; drawAll(); }
     else if (m.type === 'rpc') { const f = BB.rpcs.get(m.id); BB.rpcs.delete(m.id); f && f(m.result); }
     else if (m.type === 'compose') onCompose(m);
+    else if (m.type === 'sent') { toast('Sent from Email Sorter (fake). It is in the fake Sent folder.'); BB.listSig = ''; drawList(); }
   };
   w.onerror = e => addLog({ at: Date.now(), text: 'The fake Betterbird crashed: ' + (e.message || 'unknown error'), level: 'bad' });
   BB.worker = w; BB.st = null; BB.sel = null; BB.rows = []; BB.listSig = '';
@@ -189,17 +190,11 @@ function drawDock() {
   lg.textContent = BB.log.slice(-120).map(l => `${tm(l.at)}  ${l.text}`).join('\n'); if (atEnd) lg.scrollTop = lg.scrollHeight;
 }
 
-/* ---------- Write windows (a compose window the add-on or you opened) ---------- */
+/* ---------- Write windows (opened with the buttons of this fake program) ---------- */
 function closeAllWrites() { BB.wins.forEach(w => w.el.remove()); BB.wins.clear(); }
 function onCompose(m) {
   const t = m.tab;
   if (m.op === 'close') { const w = BB.wins.get(t.id); if (w) { w.el.remove(); BB.wins.delete(t.id); } if (m.sent) { toast('Message sent (fake). It is in the fake Sent folder.'); BB.listSig = ''; drawList(); } return; }
-  if (m.op === 'theme' || m.op === 'size') {   // the add-on gives the window the app's colours and size
-    const w = BB.wins.get(t.id); if (!w) return;
-    if (m.op === 'size') { w.el.style.width = Math.min(m.rect.width, innerWidth - 80) + 'px'; w.el.style.height = Math.min(m.rect.height, innerHeight - 60) + 'px'; }
-    else { w.el.style.background = m.theme.toolbar; w.el.style.color = m.theme.toolbar_text; w.el.querySelector('.tt').style.background = m.theme.frame; w.el.querySelectorAll('input').forEach(x => { x.style.background = m.theme.toolbar_field; x.style.color = m.theme.toolbar_field_text; }); }
-    return;
-  }
   let w = BB.wins.get(t.id);
   if (!w) w = openWrite(t);
   const set = (k, v) => { if (w.f[k].value !== v && document.activeElement !== w.f[k]) w.f[k].value = v; };

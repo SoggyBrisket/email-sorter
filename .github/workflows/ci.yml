@@ -31,7 +31,7 @@ jobs:
         run: python -m compileall -q app
       - name: Rule tests (tests/cases.json)
         run: python app/tests/run_cases.py
-      - name: Mail-client unit checks (conversations, addresses, attachments, send gate)
+      - name: Mail-client unit checks (conversations, addresses, attachments, sending)
         run: python scripts/test_units.py
       - name: Security checks (web server, PIN, updater, parsers, backups)
         run: |

@@ -54,15 +54,15 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     check(got2.to === "y@example.org" && got2.files.length === 1, "saving again without attachments keeps the stored ones");
     const del = await (await g.fetch("/api/drafts/" + dr.id, { method: "DELETE" })).json();
     check(del.ok && !(await J("/api/drafts")).drafts.some(d => d.id === dr.id), "a draft can be deleted");
-    const bad1 = await J("/api/compose", { account: "test-one-lab", to: "not an address" });
-    check(/not a valid address/.test(bad1.error || ""), "a bad address is refused");
+    const bad1 = await J("/api/send", { confirmed: true, from: "test.one@lab.example", to: "not an address" });
+    check(/is not an address/.test(bad1.error || ""), "a bad address is refused");
     const pv = await J("/api/testlab/preview?i=3");
     check(!!pv.subject && typeof pv.text === "string" && pv.text.length > 0, "the fake Betterbird window can show a message (headers and text)");
     await J("/api/settings", { menu: { placement: { rules: "off", archive: "bar" }, order: ["tools", "inbox"], hidden_cats: ["Shopping", "Work > Email"] } });
     const ms = (await J("/api/state")).settings.menu;
     check(ms.placement.rules === "off" && ms.placement.archive === "bar" && ms.order[0] === "tools" && ms.hidden_cats.length === 2, "the menu choices are saved");
     await J("/api/settings", { menu: { placement: { rules: "bar", archive: "more" }, order: [], hidden_cats: [] } });
-    const bad3 = await J("/api/compose", { account: "test-one-lab", to: "a@b.org", attachments: [{ name: "big", b64: "!!!" }] });
+    const bad3 = await J("/api/send", { confirmed: true, from: "test.one@lab.example", to: "a@b.org", attachments: [{ name: "big", b64: "!!!" }] });
     check(/could not be read/.test(bad3.error || ""), "an unreadable attachment is refused");
   } else {
     const before = (await total("test-one-lab")) + (await total("test-two-lab"));
@@ -71,30 +71,32 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     const after = (await total("test-one-lab")) + (await total("test-two-lab"));
     check(after === before + 4, `4 emails that arrived while Betterbird was closed were caught up at start (${before} -> ${after})`);
     const rows = (await J("/api/messages?account=test-one-lab&limit=1")).rows;
-    // New message and Reply open a write window in Betterbird; nothing is sent until you press Send in it.
-    const waitFor = async (id, want) => { let st = {}; for (let i = 0; i < 25 && !want.includes(st.state); i++) { await sleep(1000); st = await J("/api/reply/status?id=" + id); } return st; };
-    const colors = Object.fromEntries(["ground", "panel", "panel2", "ink", "muted", "rule", "accent", "accent-ink", "accent-soft"].map((k, i) => [k, "#10203" + i]));
-    const look = { dark: true, colors, rect: { left: 50, top: 40, width: 900, height: 600 } };
-    const r = await J("/api/reply", { id: rows[0].id, kind: "reply", body: "Thanks, got it.", send: true, look });
-    let rs = await waitFor(r.id, ["done", "failed"]);
-    check(rs.state === "done" && /^Opened in Betterbird/.test(rs.message), `a reply opens in Betterbird (${rs.state}: ${rs.message})`);
-    await sleep(2500);
-    check(state().sent.length === 0, "nothing is sent, even if a page asked for it");
-    const dr1 = state().dressed || [];
-    check(dr1.some(x => x.theme && x.theme.colors.toolbar === "#102031") && dr1.some(x => x.rect && x.rect.width === 900), "the window got the app's colours and size");
+    const go = async o => { const r = await J("/api/send", { confirmed: true, from: "test.one@lab.example", ...o }); if (!r.id) return r; let st = {}; for (let i = 0; i < 40 && !["done", "failed", "unknown"].includes(st.state); i++) { await sleep(500); st = await J("/api/send/status?id=" + r.id); } return st; };
     check(((await J("/api/state")).betterbird.identities || []).some(x => x.email === "test.one@lab.example"), "the app knows which addresses Betterbird can send from");
-    const fw = await waitFor((await J("/api/reply", { id: rows[0].id, kind: "forward", to: "bob@example.org", body: "" })).id, ["done", "failed"]);
-    check(fw.state === "done", `a forward opens too (${fw.state}: ${fw.message})`);
-    // a brand new message with Cc, Bcc and an attachment; then you press Send in Betterbird
-    const nr = await J("/api/compose", { from: "test.one@lab.example", to: "Bob Example <bob@example.org>, carol@example.org", cc: "dan@example.org", bcc: "erin@example.org",
-      subject: "Hello from the lab", body: "Hi there", html: "<p>Hi <b>there</b></p>", look, attachments: [{ name: "note.txt", type: "text/plain", b64: Buffer.from("hello attachment").toString("base64") }] });
-    const ns = await waitFor(nr.id, ["done", "failed"]);
-    check(ns.state === "done", `a new message opens in Betterbird (${ns.state}: ${ns.message})`);
-    await send({ cmd: "composeSend", tab: 3, to: "bob@example.org, carol@example.org", cc: "dan@example.org", bcc: "erin@example.org", subject: "Hello from the lab" });
-    await sleep(2500);
+    const no = await J("/api/send", { from: "test.one@lab.example", to: "bob@example.org", subject: "x", html: "x" });
+    check(/confirmation is missing/.test(no.error || "") && state().sent.length === 0, "nothing is sent without the confirmation");
+    const who = await go({ from: "thief@evil.example", to: "bob@example.org" });
+    check(/no sender address/.test(who.error || "") && state().sent.length === 0, "an address Betterbird does not have cannot send");
+    // a new message with Cc, Bcc, formatting and an attachment, from a saved draft
+    const dr = await J("/api/drafts/save", { account: "test-one-lab", kind: "new", to: "bob@example.org", subject: "Hello from the lab", html: "<p>Hi</p>" });
+    const ns = await go({ kind: "new", to: [{ addr: "bob@example.org", name: "Bob Example" }, { addr: "carol@example.org" }], cc: "dan@example.org", bcc: "erin@example.org", draft: dr.id,
+      subject: "Hello from the lab ä", html: "<p>Hi <b>there</b></p><script>x()</script>", attachments: [{ name: "note.txt", type: "text/plain", b64: Buffer.from("hello attachment").toString("base64") }] });
     const last = state().sent[state().sent.length - 1] || {};
-    check(state().sent.length === 1 && last.subject === "Hello from the lab" && last.from === "test.one@lab.example", "Send in Betterbird sends it from the chosen address");
-    check(last.files && last.files.length === 1 && last.files[0].name === "note.txt" && last.files[0].size === 16 && /Hi there/.test(last.text || ""), "with your text and the attachment");
+    check(ns.state === "done" && state().sent.length === 1, `a new message is sent (${ns.state}: ${ns.message})`);
+    check(last.from === "test.one@lab.example" && last.to === "bob@example.org, carol@example.org" && last.cc === "dan@example.org" && last.bcc === "erin@example.org" && last.subject === "Hello from the lab ä", "from the chosen address, to exactly those people");
+    check(/<b>there<\/b>/.test(last.raw) && !/x\(\)/.test(last.raw) && last.raw.includes(Buffer.from("hello attachment").toString("base64")), "with the formatting and the attachment, without scripts");
+    check(!(await J("/api/drafts")).drafts.some(d => d.id === dr.id), "its draft is gone");
+    // a reply
+    const w = await J("/api/write/start?kind=reply&id=" + rows[0].id);
+    check(w.from === "test.one@lab.example" && w.to.length === 1 && /^Re: /.test(w.subject) && /blockquote/.test(w.quote), "a reply starts with the sender, the subject and the original quoted");
+    const rs = await go({ kind: "reply", ref_id: rows[0].id, to: w.to, subject: w.subject, html: "<p>Thanks, got it.</p>" + w.quote });
+    const re = state().sent[1] || {};
+    check(rs.state === "done" && re.to === w.to[0].addr && /^In-Reply-To: </m.test(re.raw) && /^References: </m.test(re.raw), "a reply goes to the sender, in the same conversation");
+    const rf = await go({ to: "x@refused.example", subject: "no" });
+    check(rf.state === "failed" && /No such mailbox/.test(rf.message) && state().sent.length === 2, "a refused message is reported as not sent, with the reason");
+    await sleep(4000);
+    const back = (await J("/api/messages?account=test-one-lab&folder=sent&limit=10")).rows;
+    check(back.some(x => x.subject === "Hello from the lab ä"), "the sent message comes back into the app's Sent");
     const c = await J("/api/testlab/clear", {});
     check(c.removed.length === 2, "clean-up removed both fake profiles");
   }

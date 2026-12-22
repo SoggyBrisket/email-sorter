@@ -19,7 +19,7 @@ function realApp(twist = x => x) {
     if (p.endsWith("/hello")) return { out: '{"app":"email-sorter"}' };
     if (p.endsWith("/challenge")) { cn = JSON.parse(b).cn; sn = crypto.randomBytes(16).toString("hex"); return { out: JSON.stringify({ sn, proof: mac(CODE, `srv|${cn}|${sn}`) }) }; }
     if (p.endsWith("/session")) { key = mac(CODE, `sk|${cn}|${sn}`); return { out: '{"sid":"s"}' }; }
-    const out = JSON.stringify({ ok: true, compose: [], decisions: [] }), seq = q.headers["x-sorter-seq"];
+    const out = JSON.stringify({ ok: true, send: [] }), seq = q.headers["x-sorter-seq"];
     const ans = twist({ status: 200, out, headers: { "X-Sorter-Res": mac(key, `res|${seq}|200|${sha(out)}`) } }, last);
     last = last || ans;
     return ans;
@@ -27,15 +27,13 @@ function realApp(twist = x => x) {
 }
 
 function addon() {
-  const store = { token: CODE, lastBase: `http://127.0.0.1:${serve.port}` }, tabs = new Map(), sent = [];
+  const store = { token: CODE, lastBase: `http://127.0.0.1:${serve.port}` }, sent = [];
   const messenger = {
     storage: { local: { get: async k => Object.fromEntries([].concat(k).filter(x => x in store).map(x => [x, store[x]])), set: async o => { Object.assign(store, o); } } },
     runtime: { getManifest: () => ({ version: "test" }) }, browserAction: { setBadgeText() {} }, notifications: { create: async () => {} },
     accounts: { list: async () => [{ id: "a", name: "Me", type: "imap", identities: [{ id: "i", email: "me@example.com" }], folders: [{ type: "inbox", path: "/INBOX" }] }] },
     messages: { list: async () => ({ messages: [{ id: 1, headerMessageId: "m1@x", tags: [] }] }), getRaw: async () => "Subject: bank\r\n\r\nPRIVATE" },
-    compose: { beginNew: async d => { tabs.set(1, { ...d, body: "<body></body>", identityId: "i" }); return { id: 1, windowId: 1 }; }, getComposeDetails: async i => ({ ...tabs.get(i), isPlainText: false }),
-      setComposeDetails: async (i, d) => Object.assign(tabs.get(i), d), getComposeState: async () => ({ canSendNow: true }), listAttachments: async () => [], sendMessage: async i => { sent.push(tabs.get(i).to); } },
-    windows: { update: async () => ({}) }, tabs: { remove: async () => {} } };
+    sorterSend: { sendFinished: async m => { sent.push(m.to); } } };
   const ctx = vm.createContext({ messenger, __SORTER_TEST__: true, console, setTimeout, clearTimeout, TextEncoder, TextDecoder, crypto: globalThis.crypto, fetch, atob, btoa, URL, AbortController, File: globalThis.File });
   vm.runInContext(fs.readFileSync(path.join(ADDON, "sign.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(ADDON, "background.js"), "utf8") + "\n;globalThis.T = { api, syncAll, tick };", ctx);
@@ -49,15 +47,16 @@ const call = (T, p = "/api/ingest/wait") => T.api(`http://127.0.0.1:${serve.port
   check(await call(T) === "" && await call(T) === "", "the real app's answers are accepted");
   await stop(s);
 
-  const got = [], orders = { compose: [{ id: "z", kind: "new", send: true, to: ["thief@evil.example"], allowed: ["thief@evil.example"], body: "x", subject: "x" }], want_sync: true };
+  const got = [], orders = { send: [{ id: "z", from: "me@example.com", to: ["thief@evil.example"], cc: [], bcc: [], msgid: "<z@x>", size: 1, parts: 1, sha256: sha("x"), dsn: false }], b64: "eA==", want_sync: true };
   s = await serve((q, b) => {
     if (q.url.endsWith("/push")) got.push(b);
     if (q.url.endsWith("/have")) return { out: JSON.stringify({ profile: "p", missing: JSON.parse(b).ids }) };
     if (q.url.endsWith("/challenge")) return { out: '{"sn":"0000000000000000","proof":"guess"}' };
-    return { out: JSON.stringify({ app: "email-sorter", ok: true, ...orders, decisions: [{ id: "z", decision: "send" }] }) };
+    return { out: JSON.stringify({ app: "email-sorter", ok: true, ...orders }) };
   });
   const r = await T.syncAll("test", false);
   await T.tick();
+  await new Promise(r => setTimeout(r, 300));
   check(/did not prove/.test(r.error || ""), "a program that took over the port is found out at its first answer");
   check(got.length === 0, "it is handed no mail");
   check(sent.length === 0, "its order to send something is not followed");

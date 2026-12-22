@@ -2,7 +2,7 @@
 
 The add-on reads your mail folders in Betterbird and hands new mail to Email Sorter as it arrives, so you do not need to export anything. It works for any account Betterbird has: Gmail, Outlook, Proton (through Proton Bridge, a paid-plan feature), any IMAP account.
 
-It is **signed** between the add-on and the app with a pairing code that is never sent over the connection, it only talks to `127.0.0.1`, and it sends nothing anywhere else. It never deletes or moves mail. It cannot send mail: it opens Betterbird's write window and you press Send there.
+It is **signed** between the add-on and the app with a pairing code that is never sent over the connection, it only talks to `127.0.0.1`, and it sends nothing anywhere else. It never deletes or moves mail. It sends only the emails you write in the app, each one after you confirmed it there.
 
 ## Steps
 
@@ -13,13 +13,11 @@ It is **signed** between the add-on and the app with a pairing code that is neve
 5. In Betterbird: **Tools > Add-ons and Themes > Email Sorter sync > Options**. Paste the code and press **Test connection**.
 6. Press **Sync now** in Settings > Betterbird (or the *Sync Sorter* toolbar button in Betterbird). With *Create a profile for each Betterbird account that does not have one yet* ticked (Settings > Betterbird), each account gets its own profile automatically.
 
-## What the add-on does when you write
+## Sending
 
-It opens Betterbird's write window for a new message, a reply, reply all or a forward, with what the app hands it (From, To, Cc, Bcc, and from *Reply with help…* also the subject, text and attachments). It gives that window the colours of the app's theme and places it over the app. Other Betterbird windows are not touched, and the colours are not part of the message.
+When you press Send in the app and confirm, the add-on gives the finished email to Betterbird's own mail sender, which uses your account and puts the copy in Sent. No window opens. Details are in the user guide under "Sending".
 
-You press Send in that window. The add-on has no permission to send.
-
-This needs **add-on 1.14 or newer**. The app hands an older add-on nothing to open and shows a banner with the download.
+This needs **add-on 1.15 or newer**. When you install it, Betterbird says that it has **full, unrestricted access**. It shows that for every add-on that uses something internal, and sending without a window is internal (`send_api.js`, one function). Restart Betterbird after installing.
 
 ## Day to day
 
