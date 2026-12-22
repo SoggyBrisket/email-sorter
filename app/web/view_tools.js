@@ -53,7 +53,7 @@ async function toolClean(page) {
     h('td', {}, fmt(r.n)), h('td', {}, fmt(r.unread || 0)), h('td', {}, when(r.last_ts)), h('td', {}, bytesFmt(r.bytes)),
     h('td', { style: 'white-space:nowrap' },
       r.unsub ? h('button', { class: 'small', onclick: guard(() => unsubFlow(r)) }, 'Unsubscribe…') : null, ' ',
-      h('button', { class: 'small', onclick: () => { S.mail.filter = { sender: r.group_key }; go('mail'); } }, 'View'), ' ',
+      h('button', { class: 'small', onclick: () => { go('mail', { account: curProfile(), filter: { sender: r.group_key } }); } }, 'View'), ' ',
       h('button', { class: 'small', onclick: guard(() => removeFlow(r)) }, 'Remove from app…')))));
   page.append(d.rows.length ? h('div', { class: 'card', style: 'overflow:auto' }, t) : h('div', { class: 'empty' }, 'No senders match.'));
   const rm = await api('tools/removed?' + acctQ());

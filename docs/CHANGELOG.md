@@ -2,6 +2,12 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.21.13
+The add-on is unchanged (1.15.0).
+- **A sub account stays selected.** Choose one of a mailbox's addresses in the account list and it now stays chosen for everything in Mail: folders, categories, search, Urgent and Drafts, also after a restart. The side bar lists only the categories and counts of that address. Choose the mailbox itself, or press the × on the address above the list, to see all of it again.
+- New message starts with that address in From when Betterbird can send from it.
+- The totals at the top of Urgent are for the selected account, not for all of them.
+
 ## 2026.12.21.12
 **Install add-on 1.15.0 in Betterbird and restart Betterbird** (Settings > Betterbird > Save the add-on to Downloads). Sending does not work with an older one. Betterbird will say the add-on has full access; the user guide explains why under "Sending".
 - **You write and send in the app.** New message, Reply, Reply all and Forward open the app's own write window with the tools you know from Betterbird: styles, fonts, colours, lists, alignment, links, pictures, tables, emoji, HTML, contacts, spelling, priority, receipts and plain text.

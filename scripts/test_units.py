@@ -155,6 +155,29 @@ def main():
     ingest.OUT.clear()
     check(raises(lambda: server.send_mail({"from": "me@x.test", "to": "a@x.test"}), "confirmation is missing") and not ingest.OUT, "send: nothing without the confirmation")
 
+    # ----- a sub account (one address of a mailbox) that stays selected -----
+    conn = common.connect(check=False)
+    for i, (al, cat, sub, risk, ack) in enumerate([("shop@m.test", "Shopping", "Orders", 0, 0), ("shop@m.test", "Shopping", "Returns", 3, 0), ("shop@m.test", None, None, 0, 0), ("main@m.test", "Work", "Email", 2, 0), ("main@m.test", "Shopping", "Orders", 2, 1), (None, "Work", "Email", 1, 0)]):
+        conn.execute("INSERT INTO emails(uid, account, src, msgid, folder, ts, alias, category, subcategory, risk_level, risk_ack, risk_types, subject) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (f"al{i}", "proton", "x", f"al{i}@t", "inbox", 10 + i, al, cat, sub, risk, ack, '["bill_due"]' if risk else None, "s"))
+    conn.commit()
+    server.invalidate()
+    pick = lambda **k: server.route("POST", "settings", {}, k, None) and (server.invalidate() or server.state())
+    s = pick(profile="proton", alias="Shop@m.test")
+    tree = lambda x: {c["category"]: (c["count"], {y["sub"]: y["count"] for y in c["subs"]}) for c in x["categories"]}
+    check(s["scope"]["alias"] == "shop@m.test" and tree(s["scope"]) == {"Shopping": (2, {"Orders": 1, "Returns": 1})} and (s["scope"]["total"], s["scope"]["unsorted"], s["scope"]["risk_open"]) == (3, 1, 1), "sub account: categories and counts are its own")
+    check(tree(s["accounts"]["proton"])["Shopping"][0] == 3 and s["accounts"]["proton"]["risk_open"] == 3, "sub account: the mailbox keeps its own counts")
+    check(server.list_messages({"account": "proton", "alias": "shop@m.test", "category": "Shopping"})["total"] == 2, "sub account: a category lists only its mail")
+    r = server.risk_list({"account": "proton", "alias": "shop@m.test"})
+    check(r["total"] == 1 and r["levels"] == {3: 1} and r["types"] == {"bill_due": 1}, "sub account: Urgent and its totals are its own")
+    check(server.risk_list({"account": "proton"})["levels"] == {3: 1, 2: 1, 1: 1} and server.risk_list({"account": "gmail"})["levels"] == {}, "Urgent: the totals are for the selected account")
+    check(pick(theme="harbor")["scope"]["alias"] == "shop@m.test", "sub account: other settings do not change it")
+    check(pick(profile="proton")["scope"] is None and pick(profile="", alias="shop@m.test")["scope"] is None and pick(profile="proton", alias="gone@m.test")["scope"] is None, "sub account: choosing a mailbox shows all of it; an address without mail is not kept")
+    conn.execute("DELETE FROM emails WHERE uid LIKE 'al%'")
+    conn.commit()
+    conn.close()
+    server.invalidate()
+
     # ----- one-time links for extra windows (the fake Betterbird) -----
     import auth
     k1 = auth.new_extra_key()

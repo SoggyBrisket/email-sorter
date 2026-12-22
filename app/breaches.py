@@ -61,12 +61,14 @@ def _company(name, domain, addr):
     return base.capitalize()
 
 
-def scan(conn, account=None, ack=None, days=None, limit=400):
+def scan(conn, account=None, alias="", ack=None, days=None, limit=400):
     """-> {"groups": [...], "rows": [...], "total": n}. Newest first inside each group."""
     where = ["folder NOT IN (%s)" % ",".join("?" * len(SKIP_FOLDERS))]
     p = list(SKIP_FOLDERS)
     if account:
         where.append("account=?"); p.append(account)
+    if alias:
+        where.append("alias=?"); p.append(alias)
     if days:
         import time
         where.append("ts>=?"); p.append(int(time.time()) - int(days) * 86400)

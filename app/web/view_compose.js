@@ -219,7 +219,7 @@ const parsePeople = s => String(s || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).m
 async function composer(o = {}) {
   const kind = o.kind || 'new', m = o.m || null, dr = o.draft || null, refId = m?.id || dr?.ref_id || 0;
   const account = dr?.account || m?.account || curProfile() || firstProfile() || '';
-  const start = await api('write/start?' + new URLSearchParams(kind === 'new' || dr ? { kind: 'new', account } : { kind, id: m.id }));
+  const start = await api('write/start?' + new URLSearchParams(kind === 'new' || dr ? { kind: 'new', account, alias: dr ? '' : curAlias() } : { kind, id: m.id }));
   const opts = { reply_to: '', plain: false, receipt: false, dsn: false, priority: '', ...(dr?.opts || {}) };
   let draftId = dr?.id || 0, saved = null, finished = false, sending = false, M = null, maybeSent = false;
   let files = (dr?.files || []).map(f => ({ name: f.name, type: f.type || 'application/octet-stream', size: f.size, b64: f.b64 || '' })).concat(dr ? [] : start.files.map(f => ({ name: f.name, type: f.type, size: f.size, original: f.index })));

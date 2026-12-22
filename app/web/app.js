@@ -9,6 +9,8 @@ const ACCOUNTS = { map: f => profs().map(p => p.id).map(f), forEach: f => profs(
 const pname = id => (profs().find(p => p.id === id) || {}).name || id;
 const NICE = new Proxy({}, { get: (_, id) => pname(id) });
 const curProfile = () => S.st?.settings.profile || '';
+/* one address of that mailbox (a sub account), or '' for all of it. It stays selected until another mailbox or address is chosen. */
+const curAlias = () => S.st?.scope?.alias || '';
 const pids = () => profs().map(p => p.id);
 const firstProfile = () => curProfile() || profs()[0]?.id || '';
 
@@ -149,6 +151,7 @@ const NAV = [
   { id: 'tools', label: 'Tools', group: 'tools', tab: 'tools', def: 'bar' },
 ];
 const filterKey = f => JSON.stringify(Object.entries(f || {}).filter(([k, v]) => v && k !== 'q').sort(([a], [b]) => (a < b ? -1 : 1)));
+async function pickAccount(pid, alias = '') { await api('settings', { body: { profile: pid, alias } }); await refresh(false); }
 function openMail(f) { S.mail.filter = f; S.mail.sel = null; return go('mail'); }
 
 /* Which items are in the bar, which under More, which hidden: the saved choice, else the built-in one. Settings itself is never hidden. */
@@ -186,7 +189,7 @@ function popover(anchor, build, wide) {
 }
 function navData() {
   const a = curProfile();
-  return a ? S.st.accounts[a] || {} : { total: sumAcc('total'), risk_open: sumAcc('risk_open'), unsorted: sumAcc('unsorted'), categories: mergedCategories(), aliases: [] };
+  return a ? { ...S.st.accounts[a], ...(S.st.scope || {}) } : { total: sumAcc('total'), risk_open: sumAcc('risk_open'), unsorted: sumAcc('unsorted'), categories: mergedCategories(), aliases: [] };
 }
 /* the lists under Categories and Addresses (categories start closed; a click on the arrow opens its sub-categories) */
 function fillCategories(el, close) {
@@ -204,7 +207,7 @@ function fillCategories(el, close) {
 }
 function fillAddresses(el, close) {
   const d = navData();
-  (d.aliases || []).forEach(x => el.append(h('button', { class: 'pop-item' + (S.tab === 'mail' && S.mail.filter.alias === x.address ? ' on' : ''), onclick: () => { close(); openMail({ alias: x.address, all: '1' }); } },
+  (d.aliases || []).forEach(x => el.append(h('button', { class: 'pop-item' + (curAlias() === x.address ? ' on' : ''), onclick: guard(async () => { close(); await pickAccount(curProfile(), x.address); openMail({ all: '1' }); refreshDrafts(); }) },
     h('span', {}, (x.address === d.alias_primary ? '' : '↳ ') + x.address), h('span', { class: 'n' }, fmt(x.count)))));
 }
 
@@ -243,7 +246,7 @@ function drawNav(force) {
   const items = navAll().filter(it => navAvailable(it, d) && navPlace(it) !== 'off');
   const testEd = S.st.app?.edition === 'test';
   const sig = JSON.stringify([S.tab, fk, a, profs().map(p => [p.id, p.name]), d.total, d.risk_open, d.unsorted, S.draftCount, items.map(i => [i.id, navPlace(i)]), testEd, box.clientWidth,
-    Object.fromEntries(Object.entries(S.st.accounts).map(([k, v]) => [k, v.aliases?.length])), S.mail.filter.category || '', S.mail.filter.sub || '', S.mail.filter.alias || '',
+    Object.fromEntries(Object.entries(S.st.accounts).map(([k, v]) => [k, v.aliases?.length])), S.mail.filter.category || '', S.mail.filter.sub || '', curAlias(),
     (d.categories || []).map(c => [c.category, c.count, (c.subs || []).length]), S.st.settings.menu?.hidden_cats || [], S.ui.catOpen || {}]);
   if (!force && box.dataset.sig === sig) return;
   if (POP.el && !force) return;   // a list is open: redraw after it closes (the next refresh), do not pull it away from under the mouse
@@ -254,14 +257,15 @@ function drawNav(force) {
   // profile picker (a mailbox's aliases are listed under it)
   const NB = '\u00a0\u00a0\u00a0', opts = [h('option', { value: '' }, 'All profiles')];
   profs().forEach(p => {
-    opts.push(h('option', { value: p.id, selected: p.id === a }, p.name));
+    opts.push(h('option', { value: p.id, selected: p.id === a && !curAlias() }, p.name));
     const dd = S.st.accounts[p.id] || {};
-    (dd.aliases || []).filter(x => x.address !== dd.alias_primary).slice(0, 12).forEach(x => opts.push(h('option', { value: p.id + '\u0001' + x.address }, `${NB}↳ ${x.address} (${fmt(x.count)})`)));
+    const sel = p.id === a ? curAlias() : '';
+    (dd.aliases || []).filter(x => x.address !== dd.alias_primary || x.address === sel).filter((x, i) => i < 12 || x.address === sel).forEach(x => opts.push(h('option', { value: p.id + '\u0001' + x.address, selected: x.address === sel }, `${NB}↳ ${x.address} (${fmt(x.count)})`)));
   });
   const picker = h('select', { class: 'nav-picker', 'aria-label': 'Profile', title: 'Which mailbox to show. Aliases are listed under the mailbox they deliver to.',
-    onchange: guard(async e => { const [pid, al] = e.target.value.split('\u0001'); await api('settings', { body: { profile: pid } }); await refresh(false); S.mail.sel = null; if (al) S.mail.filter = { alias: al, all: '1' }; await go(al ? 'mail' : S.tab); refreshDrafts(); }) }, opts);
+    onchange: guard(async e => { const [pid, al] = e.target.value.split('\u0001'); await pickAccount(pid, al || ''); S.mail.sel = null; if (al) S.mail.filter = { all: '1' }; await go(al ? 'mail' : S.tab); refreshDrafts(); }) }, opts);
 
-  const isOn = it => it.tab ? S.tab === it.tab : it.filter ? S.tab === 'mail' && filterKey(it.filter) === fk : it.menu === 'cat' ? S.tab === 'mail' && !!S.mail.filter.category : it.menu === 'addr' ? S.tab === 'mail' && !!S.mail.filter.alias : false;
+  const isOn = it => it.tab ? S.tab === it.tab : it.filter ? S.tab === 'mail' && filterKey(it.filter) === fk : it.menu === 'cat' ? S.tab === 'mail' && !!S.mail.filter.category : false;
   const extra = it => it.id === 'drafts' && S.draftCount ? h('span', { class: 'n' }, S.draftCount) : it.id === 'urgent' && d.risk_open ? h('span', { class: 'badge' }, d.risk_open > 999 ? '999+' : d.risk_open)
     : it.id === 'unsorted' && d.unsorted ? h('span', { class: 'n' }, fmt(d.unsorted)) : it.id === 'all' ? h('span', { class: 'n' }, fmt(d.total)) : null;
   const menuFill = it => it.menu === 'cat' ? fillCategories : fillAddresses;
@@ -315,7 +319,7 @@ let navT = 0;
 window.addEventListener('resize', () => { clearTimeout(navT); navT = setTimeout(() => drawNav(true), 120); });
 const drawSide = drawNav, drawTabs = drawNav, drawSwitcher = () => drawNav(true);
 async function refreshDrafts() {
-  try { S.draftCount = (await api('drafts?account=' + encodeURIComponent(curProfile()))).drafts.length; } catch (e) { return; }
+  try { S.draftCount = (await api('drafts?' + new URLSearchParams({ account: curProfile(), alias: curAlias() }))).drafts.length; } catch (e) { return; }
   drawSide();
 }
 async function go(tab, opts) {

@@ -96,8 +96,9 @@ function ruleModal({ account, rule, email, prefill, prefillCat, title, onSaved }
 VIEWS.mail = async function () {
   const M = S.mail;
   if (S.ui.account !== undefined) {
-    const want = S.ui.account; M.filter = S.ui.filter || {}; M.sel = S.ui.sel || null; delete S.ui.account; delete S.ui.filter; delete S.ui.sel;
-    if (want !== curProfile()) { await api('settings', { body: { profile: want } }); await refresh(false); drawSwitcher(); }
+    // opened from another page: that page says which mailbox, and which address of it (none = the whole mailbox, as its numbers are)
+    const want = S.ui.account, { alias = S.ui.alias || '', ...f } = S.ui.filter || {}; M.filter = f; M.sel = S.ui.sel || null; for (const k of ['account', 'filter', 'sel', 'alias']) delete S.ui[k];
+    if (want !== curProfile() || alias !== curAlias()) { await pickAccount(want, alias); drawSwitcher(); }
   }
   const a = () => curProfile();
   const v = view();
@@ -116,7 +117,6 @@ VIEWS.mail = async function () {
     if (f.category) return f.sub ? `${f.category} / ${f.sub}` : f.category;
     if (f.unsorted) return 'Not sorted';
     if (f.linked) return 'Linked to another profile';
-    if (f.alias) return f.alias;
     if (f.sender) return 'From ' + f.sender;
     if (f.risk) return 'Urgent';
     const x = FOLDER_NAV.find(([, ff]) => filterKey(ff) === filterKey(f));
@@ -125,9 +125,9 @@ VIEWS.mail = async function () {
   async function load(reset) {
     if (reset) { rows = []; list.querySelector('.scroll')?.scrollTo(0, 0); }
     const f = { ...M.filter }; if (isDrafts()) { delete f.drafts; f.folder = 'drafts'; }
-    const qs = new URLSearchParams({ account: a(), offset: rows.length, limit: PAGE, ...Object.fromEntries(Object.entries(f).filter(([, x]) => x)) });
+    const qs = new URLSearchParams({ account: a(), alias: curAlias(), offset: rows.length, limit: PAGE, ...Object.fromEntries(Object.entries(f).filter(([, x]) => x)) });
     if (M.threads && !isDrafts()) qs.set('threads', '1');
-    if (reset && isDrafts()) { const d = await guard(() => api('drafts?account=' + encodeURIComponent(a())))(); drafts = d ? d.drafts : []; }
+    if (reset && isDrafts()) { const d = await guard(() => api('drafts?' + new URLSearchParams({ account: a(), alias: curAlias() })))(); drafts = d ? d.drafts : []; }
     else if (reset) drafts = [];
     const r = await guard(() => api('messages?' + qs))(); if (!r) return;
     const from = rows.length; rows = rows.concat(r.rows); total = r.total; drawList(reset ? 0 : from);
@@ -142,6 +142,7 @@ VIEWS.mail = async function () {
       list.innerHTML = '';
       const thr = h('input', { type: 'checkbox', checked: M.threads, onchange: () => { M.threads = thr.checked; load(true); } });
       appendAll(list, h('div', { class: 'pane-head' }, h('b', {}, title()), h('span', { class: 'muted small cnt' }, count),
+        curAlias() ? h('button', { class: 'pill aliaspill', type: 'button', title: `Only mail of ${curAlias()}. Press to show the whole mailbox.`, onclick: guard(async () => { await pickAccount(a()); drawSwitcher(); refreshDrafts(); await load(true); }) }, h('span', {}, '↳ ' + curAlias()), ' ×') : null,
         isDrafts() ? null : h('label', { class: 'chk', title: 'Show each conversation once, with the number of messages in it' }, thr, 'Conversations')));
       sc = h('div', { class: 'scroll' }); appendAll(list, sc);
       sc.addEventListener('scroll', () => { if (!M.loading && rows.length < total && sc.scrollTop + sc.clientHeight > sc.scrollHeight - 400) { M.loading = true; load(false).finally(() => { M.loading = false; }); } });
@@ -158,7 +159,7 @@ VIEWS.mail = async function () {
     rows.slice(from).forEach(m => appendAll(sc, h('div', { class: 'msg-row' + (M.sel === m.id ? ' on' : '') + (m.unread ? ' unread' : ''), 'data-id': m.id, onclick: () => open(m.id) },
       h('div', { class: 'l1' }, h('span', { class: 'from' }, sentLike() ? rowTo(m) : (m.from_name || m.from_addr || '(unknown)')), h('span', { class: 'when' }, when(m.ts))),
       h('div', { class: 'subj' }, h('span', {}, m.subject || '(no subject)'), m.tcount > 1 ? h('span', { class: 'tcount', title: `${m.tcount} messages in this conversation` }, m.tcount) : null),
-      h('div', { class: 'l3' }, m.category ? chip(m.category, m.subcategory) : h('span', { class: 'pill' }, 'not sorted'), m.risk_level ? lvPill(m.risk_level) : null, m.has_attach ? '📎' : null, prim && m.alias && m.alias !== prim && !M.filter.alias ? h('span', { class: 'pill', title: 'Sent to this alias' }, '↳ ' + m.alias.split('@')[0]) : null, !a() ? h('span', { class: 'pname' }, pname(m.account)) : null))));
+      h('div', { class: 'l3' }, m.category ? chip(m.category, m.subcategory) : h('span', { class: 'pill' }, 'not sorted'), m.risk_level ? lvPill(m.risk_level) : null, m.has_attach ? '📎' : null, prim && m.alias && m.alias !== prim && !curAlias() ? h('span', { class: 'pill', title: 'Sent to this alias' }, '↳ ' + m.alias.split('@')[0]) : null, !a() ? h('span', { class: 'pname' }, pname(m.account)) : null))));
     if (rows.length < total) appendAll(sc, h('div', { class: 'more', style: 'padding:10px;text-align:center' }, h('button', { onclick: () => load(false) }, `Load more (${fmt(total - rows.length)} left)`)));
   }
   async function open(id, remote) {

@@ -1,7 +1,7 @@
 /* Risk tab: urgent mail from every category, plus the Reports tab. */
 VIEWS.risk = async function () {
   const F = S.ui.riskF ||= { account: '', level: '', type: '', days: '', ack: '' };
-  F.account = curProfile();
+  F.account = curProfile(); F.alias = curAlias();
   const v = view(); v.innerHTML = '';
   if (S.ui.riskMode === 'breach') return riskBreaches(v, F);
   const qs = () => new URLSearchParams(Object.fromEntries(Object.entries(F).filter(([, x]) => x)));
@@ -26,7 +26,7 @@ VIEWS.risk = async function () {
     reader.append(h('div', { class: 'alert lv' + m.risk_level }, h('b', {}, lvName[m.risk_level].toUpperCase()), h('span', {}, m.risk_reasons || '')),
       h('div', { class: 'meta' }, h('h2', {}, m.subject), h('div', {}, `${m.from_name || ''} <${m.from_addr}>`), h('div', { class: 'small muted' }, new Date(m.ts * 1000).toLocaleString()),
         h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'small', onclick: guard(async () => { await api('risk/ack', { body: { ids: [m.id], ack: !m.risk_ack } }); await refresh(); VIEWS.risk(); }) }, m.risk_ack ? 'Mark unhandled' : 'Mark handled'),
-          h('button', { class: 'small', onclick: () => go('mail', { account: m.account, filter: { sender: m.group_key } }) }, 'Open in Mail'))), f);
+          h('button', { class: 'small', onclick: () => go('mail', { account: m.account, alias: curAlias(), filter: { sender: m.group_key } }) }, 'Open in Mail'))), f);
   }
   const typeOpts = [['', 'All types'], ...Object.entries(r.types).sort((a, b) => b[1] - a[1]).map(([t, n]) => [t, `${r.type_labels[t] || t} (${n})`])];
   v.append(h('div', { class: 'split' }, h('section', {},
@@ -67,7 +67,7 @@ function riskModeTabs() {
 /* Data breach notices: emails that tell you a company was breached, grouped by company. Read-only. */
 async function riskBreaches(v, F) {
   const B = S.ui.breachF ||= { days: '', ack: '0' };
-  const qs = new URLSearchParams({ account: F.account || '', days: B.days, ack: B.ack });
+  const qs = new URLSearchParams({ account: F.account || '', alias: F.alias || '', days: B.days, ack: B.ack });
   const r = await api('risk/breaches?' + qs);
   const list = h('div', {}), reader = h('section', { class: 'reader' });
   const sel = (key, opts) => h('select', { style: 'width:auto', onchange: e => { B[key] = e.target.value; VIEWS.risk(); } }, opts.map(([val, l]) => h('option', { value: val, selected: B[key] === val }, l)));
@@ -79,7 +79,7 @@ async function riskBreaches(v, F) {
     reader.append(h('div', { class: 'alert lv2' }, h('b', {}, 'CHECK BEFORE ACTING'), h('span', {}, 'Fake breach notices are a common scam. Do not use links or phone numbers in the email: open the company site yourself, and never send a password by reply.')),
       h('div', { class: 'meta' }, h('h2', {}, d.subject), h('div', {}, `${d.from_name || ''} <${d.from_addr}>`), h('div', { class: 'small muted' }, new Date(d.ts * 1000).toLocaleString()),
         h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'small', onclick: () => mark([d.id], !d.risk_ack) }, d.risk_ack ? 'Mark unhandled' : 'Mark handled'),
-          h('button', { class: 'small', onclick: () => go('mail', { account: d.account, filter: { sender: d.group_key } }) }, 'Open in Mail'))), f);
+          h('button', { class: 'small', onclick: () => go('mail', { account: d.account, alias: curAlias(), filter: { sender: d.group_key } }) }, 'Open in Mail'))), f);
   }
   r.groups.forEach(g => {
     const rows = r.rows.filter(m => g.ids.includes(m.id));

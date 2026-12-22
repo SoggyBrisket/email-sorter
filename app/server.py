@@ -57,9 +57,10 @@ def inside(path, root):
         return False
 
 
-def categories(conn, account):
-    rows = conn.execute("SELECT category, subcategory, COUNT(*) n FROM emails WHERE account=? AND folder != 'removed' AND category IS NOT NULL "
-                        "GROUP BY category, subcategory", (account,)).fetchall()
+def categories(conn, account, alias=""):
+    w, p = ("account=? AND alias=?", (account, alias)) if alias else ("account=?", (account,))
+    rows = conn.execute(f"SELECT category, subcategory, COUNT(*) n FROM emails WHERE {w} AND folder != 'removed' AND category IS NOT NULL "
+                        "GROUP BY category, subcategory", p).fetchall()
     tree = {}
     for r in rows:
         t = tree.setdefault(r["category"], {"category": r["category"], "count": 0, "subs": []})
@@ -68,7 +69,7 @@ def categories(conn, account):
     out = sorted(tree.values(), key=lambda t: -t["count"])
     for t in out:
         t["subs"].sort(key=lambda s: -s["count"])
-    unsorted = conn.execute("SELECT COUNT(*) FROM emails WHERE account=? AND folder != 'removed' AND category IS NULL", (account,)).fetchone()[0]
+    unsorted = conn.execute(f"SELECT COUNT(*) FROM emails WHERE {w} AND folder != 'removed' AND category IS NULL", p).fetchone()[0]
     return out, unsorted
 
 
@@ -77,6 +78,7 @@ _acct_cache = {"t": 0.0, "v": None, "gen": -1}
 
 def invalidate():
     _acct_cache["t"] = 0.0
+    _scope_cache["key"] = None
 
 
 def _accounts(s):
@@ -99,12 +101,32 @@ def _accounts(s):
     return acct
 
 
+_scope_cache = {"key": None, "t": 0.0, "v": None}
+
+
+def _scope(s):
+    """The same counts for the one address that is selected (settings: profile + alias), or None. An address with no mail (any more) does not count as selected."""
+    a, alias = s.get("profile") or "", str(s.get("alias") or "").lower()
+    if not alias or a not in [p["id"] for p in s["profiles"]]:
+        return None
+    key = (a, alias, common.GEN["n"])
+    if _scope_cache["key"] == key and time.time() - _scope_cache["t"] < 3:
+        return _scope_cache["v"]
+    conn = connect(check=False)
+    total, risk = conn.execute("SELECT COUNT(*), COALESCE(SUM(risk_level>0 AND risk_ack=0), 0) FROM emails WHERE account=? AND alias=? AND folder != 'removed'", (a, alias)).fetchone()
+    tree, unsorted = categories(conn, a, alias)
+    conn.close()
+    v = {"alias": alias, "total": total, "risk_open": risk, "categories": tree, "unsorted": unsorted} if total else None
+    _scope_cache.update(key=key, t=time.time(), v=v)
+    return v
+
+
 def state():
     s = load_settings()
     acct = _accounts(s)
     import importlib.util
     import ai_classify
-    return {"settings": s, "accounts": acct, "kinds": common.KINDS, "app_version": updater.version(), "cores": __import__("pool").cores(), "jobs": common.all_jobs(), "running": jobs.running(), "running_all": jobs.running_all(),
+    return {"settings": s, "accounts": acct, "scope": _scope(s), "kinds": common.KINDS, "app_version": updater.version(), "cores": __import__("pool").cores(), "jobs": common.all_jobs(), "running": jobs.running(), "running_all": jobs.running_all(),
             "ai": {"pending": ai_classify.pending_counts(), "sdk_installed": importlib.util.find_spec("anthropic") is not None,
                    "key_set": bool(os.environ.get("ANTHROPIC_API_KEY"))},
             "meta_keys": {p["id"]: common.kv_get(f"{p['id']}:meta_keys", {}) for p in s["profiles"]},
@@ -302,7 +324,7 @@ def own_addresses(conn, account):
     return out
 
 
-def senders_for(conn, account, wanted):
+def senders_for(conn, account, wanted, answering=True):
     """The From list for a message, which one to start with, and a remark if that is not the address the mail came to."""
     have = ingest.identities()
     emails = [i["email"] for i in have]
@@ -314,7 +336,7 @@ def senders_for(conn, account, wanted):
     if not pick:
         pick = next((p for p in prof if p in emails), "") or next((same[ingest._canon(p)] for p in prof if ingest._canon(p) in same), "") or (emails[0] if emails else "")
         if known and pick:
-            note = f"This came to {known[0]}, which Betterbird has no sender address for. It will be sent from {pick}. (You can add the other one in Betterbird: Account Settings > Manage Identities.)"
+            note = f"{'This came to' if answering else 'You selected'} {known[0]}, which Betterbird has no sender address for. It will be sent from {pick}. (You can add the other one in Betterbird: Account Settings > Manage Identities.)"
     by = {}
     for p in load_settings()["profiles"]:
         for a in p.get("addresses", []):
@@ -332,7 +354,7 @@ def write_start(q):
     try:
         if kind == "new":
             acct = str(q.get("account") or "")
-            return dict(senders_for(conn, acct if acct in profile_ids() else "", []), to=[], cc=[], subject="", quote="", files=[])
+            return dict(senders_for(conn, acct if acct in profile_ids() else "", [q.get("alias") or ""], answering=False), to=[], cc=[], subject="", quote="", files=[])
         row = _row(int(q.get("id") or 0))
         try:
             out = outgoing.begin(row, read_raw(row), kind, own_addresses(conn, row["account"]))
@@ -424,9 +446,9 @@ def draft_out(r, with_files):
 
 
 def drafts_list(q):
-    a = q.get("account", "")
+    a, alias = q.get("account", ""), q.get("alias", "").lower() if q.get("account") else ""
     conn = connect(check=False)
-    rows = conn.execute(f"SELECT {DRAFT_COLS} FROM drafts" + (" WHERE account=?" if a else "") + " ORDER BY updated DESC LIMIT 100", [a] if a else []).fetchall()
+    rows = conn.execute(f"SELECT {DRAFT_COLS} FROM drafts" + (" WHERE account=?" if a else "") + (" AND LOWER(sender)=?" if alias else "") + " ORDER BY updated DESC LIMIT 100", [x for x in (a, alias) if x]).fetchall()
     conn.close()
     return {"drafts": [dict(draft_out(r, False), html="", body=(r["body"] or "")[:140]) for r in rows]}
 
@@ -582,6 +604,9 @@ def risk_list(q):
     where, p = ["risk_level>0"], []
     if q.get("account") in profile_ids():
         where.append("account=?"); p.append(q["account"])
+        if q.get("alias"):
+            where.append("alias=?"); p.append(q["alias"].lower())
+    mine, mp = " AND ".join(where), list(p)      # the mailbox (or address) that is selected: the counts at the top are for that too
     where.append("risk_ack=?"); p.append(1 if q.get("ack") == "1" else 0)
     if q.get("level"):
         where.append("risk_level=?"); p.append(int(q["level"]))
@@ -597,10 +622,10 @@ def risk_list(q):
                         f"subcategory, folder FROM emails WHERE {w} ORDER BY risk_level DESC, ts DESC LIMIT ? OFFSET ?",
                         (*p, limit, offset)).fetchall()
     types = {}
-    for r in conn.execute("SELECT risk_types FROM emails WHERE risk_level>0 AND risk_ack=0"):
+    for r in conn.execute(f"SELECT risk_types FROM emails WHERE {mine} AND risk_ack=0", mp):
         for t in json.loads(r[0] or "[]"):
             types[t] = types.get(t, 0) + 1
-    lv = {r[0]: r[1] for r in conn.execute("SELECT risk_level, COUNT(*) FROM emails WHERE risk_level>0 AND risk_ack=0 GROUP BY 1")}
+    lv = {r[0]: r[1] for r in conn.execute(f"SELECT risk_level, COUNT(*) FROM emails WHERE {mine} AND risk_ack=0 GROUP BY 1", mp)}
     conn.close()
     out = [dict(r, risk_types=json.loads(r["risk_types"] or "[]")) for r in rows]
     labels = (read_json(CONFIG_DIR / "risk.json", {}) or {}).get("types", {})
@@ -613,7 +638,7 @@ def breach_list(q):
     ack = {"1": True, "0": False}.get(q.get("ack", "0"))
     conn = connect(check=False)
     try:
-        r = breaches.scan(conn, account=acct, ack=ack, days=int(q["days"]) if q.get("days") else None)
+        r = breaches.scan(conn, account=acct, alias=(q.get("alias") or "").lower() if acct else "", ack=ack, days=int(q["days"]) if q.get("days") else None)
     finally:
         conn.close()
     for g in r["groups"]:
@@ -1146,6 +1171,8 @@ def route(method, path, q, b, req=None):
         return {"stopped": jobs.stop(b.get("account"))}
     if method == "POST" and path == "settings":
         old = load_settings()
+        if "profile" in b:   # choosing a mailbox means all of it, unless one of its addresses is named too
+            b = dict(b, alias=str(b.get("alias") or "").strip().lower()[:200] if b["profile"] else "")
         common.save_settings(b)
         appctl.write_launcher_prefs()
         try:

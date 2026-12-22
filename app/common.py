@@ -29,6 +29,7 @@ DEFAULT_SETTINGS = {
         {"id": "gmail", "name": "Gmail", "kind": "gmail", "source": "", "addresses": []},
     ],
     "profile": "",                          # which profile the top-bar switcher shows ("" = all)
+    "alias": "",                            # ...and which of its addresses ("" = the whole mailbox). Choosing a profile clears it
     "security": {"auto_lock_minutes": 15},
     "window": {"app_mode": True, "quit_on_close": True, "show_console": False, "engine": "auto", "ui_scale": 0},           # open in its own window (Edge/Chrome/Chromium/Brave app mode) instead of a browser tab
     "betterbird": {"token": "", "auto_sync": True, "sync_minutes": 1, "auto_create_profiles": True, "app_name": "betterbird", "exe_path": "",
