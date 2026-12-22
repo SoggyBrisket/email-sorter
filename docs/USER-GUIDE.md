@@ -59,15 +59,13 @@ Every item has a choice: **Shown in the bar**, **Under More** or **Hidden**, and
 - **Bulk clean**: your noisiest senders. *Remove from app* only hides their emails inside this app (nothing is deleted from your mailbox or export; Restore brings them back, and a re-import does not resurrect them). *Unsubscribe* only shows the sender's own unsubscribe link or address; you open it yourself. Both ask "Are you sure?" with a tick box first. Filters are never applied outside the app.
 - **Duplicates & attachments**: reports only.
 - **Backup**: an encrypted `.esbk` file (your own passphrase). Two kinds: *with rules and filters* (index with sorting results, your rules, settings, reply templates, generated reports/filters) or *raw database only* (no categories, no rules, no filters). The pairing code and PIN are never included. Restoring saves a safety copy first.
-- **Self-check**: tests the database, export folders, Betterbird add-on, instant pickup, Send now and Ollama.
+- **Self-check**: tests the database, export folders, Betterbird add-on, instant pickup and Ollama.
 
 When you move one email to another category in Mail, the app offers a rule for that sender and says how many other emails it would affect. Nothing is saved until you confirm.
 
-Sending shows a timeline (queued, received by the add-on, compose window opened, recipients checked, sent) so any delay can be placed. The add-on keeps a request open to the app, so it is told at once.
-
 **Own window.** The app opens in its own window (Edge, Chrome, Chromium, Brave or Vivaldi in "app mode": no tabs or address bar, its own taskbar icon, a separate profile folder under `data/window`). Switch it off in Settings > App to get a browser tab. Closing the window does not stop the app; start it again and it opens a new window on the copy that is running (`data/instance.json`). Numbers and lists redraw by themselves: the app holds one request open (`api/events`) and answers it when mail arrives, a sync or job finishes, or anything is edited.
 
-**Subject and formatting.** The writing window has a Subject field and a small editor (bold, italic, underline, lists, quote, link). The app cleans the HTML down to those tags (no images, styles or scripts) and makes a plain-text version for plain-text compose windows and for the Send now confirmation.
+**Subject and formatting.** The app's own editor (*Reply with help…* and drafts) has a Subject field and a small editor (bold, italic, underline, lists, quote, link). The app cleans the HTML down to those tags (no images, styles or scripts) and makes a plain-text version for plain-text compose windows.
 
 **New mail.** Several signals, because Betterbird's own new-mail event is unreliable: the add-on listens for that event on every folder, reacts when a folder's message count changes, when mail is moved or copied (filters) and when you send something, and it reads the Inbox counts every 6 seconds (a tiny local call). Each signal starts a quick check that sends only mail the app does not have yet. Safety net: it also checks on your schedule (Settings > Betterbird, every 1 minute by default, 0 = never), looking only at recent mail, so it is light. A full check runs when Betterbird starts and every 6 hours. Mail appears only after Betterbird itself has downloaded it, so keep Betterbird's own check interval short. A message you send to yourself is stored once as Sent and once as Inbox. The app sorts only the new messages; the slow whole-mailbox refresh (aliases, services, reports, links) runs at most every 10 minutes.
 
@@ -78,19 +76,14 @@ Settings > Betterbird has the add-on download, the pairing code and the steps. T
 you press Sync now in the app, when the app starts, when new mail arrives, and on a schedule. Each Betterbird account becomes
 a profile, matched by its email address. Only new mail is sent each time. Pushed mail is kept under `data/ingest/` (encrypted when a PIN is set).
 
-**Writing and replying (add-on 1.13 or newer).** New message, Reply, Reply all and Forward ask the add-on to open a compose window in Betterbird, with your text (above the quoted message for a reply) and the address the mail arrived at (the alias) chosen as the sender when Betterbird has an identity for it. The app holds no mail passwords: with **Open in Betterbird** you check it and press Send there, and the sent copy comes back on the next sync. At most 20 recipients and 10 sends per 10 minutes (changeable); every send is listed in Settings > Writing mail. AI-written text is never sent by itself. If the add-on is not connected, "Use my default mail app" opens a mailto: link instead.
+**Writing and replying (add-on 1.14 or newer).** You write and send in Betterbird's own write window. The app opens it for you and cannot send mail itself; neither can the add-on, which does not have Betterbird's permission to send.
 
-**Send now: you confirm Betterbird's own message.** Turn it on in Settings > Writing mail AND tick "Let the app send replies without opening a window" in the add-on's options (both are off by default). Press **Send now** and:
-1. the add-on builds the message in a Betterbird compose window and minimizes it, without sending;
-2. it reads the message back from that window (From, To, Cc, Bcc, subject, the text including the quoted original, attachments) and the app shows exactly that in **Send this?**;
-3. **Send** sends it. **Cancel** closes it in Betterbird and nothing is sent (your message stays open in the app to edit). **Check it in Betterbird** brings the Betterbird window back for you. Closing the question counts as Cancel; with no answer for 10 minutes it is not sent and stays in Betterbird.
+- **New message** asks who it is from (the addresses Betterbird can send from) and who it goes to. Press **Write** and Betterbird's write window opens with that and your signature filled in.
+- **Reply, Reply all** and **Forward** open it straight away, with the original message quoted and the address the mail arrived at chosen as the sender when Betterbird has it.
+- The window gets the colours of the app's theme and opens over the app window, a little smaller than it. The title bar keeps the colours Windows gives it. Only windows opened from the app are changed, and the colours are not part of your message.
+- Press **Send** there. The sent copy comes back into the app on the next sync.
 
-**Checks.** The app never offers Send (it shows **Not sent** with the reasons) unless:
-- the add-on is 1.13 or newer (the app hands older add-ons nothing to open or send, and shows a banner with the download);
-- for a reply or forward, Betterbird found the message with exactly the same Message-ID and the same sender as in the app (so the mailbox must also be added to Betterbird);
-- Betterbird's own To, Cc and Bcc are exactly the people you chose in the app (for a reply: the sender, or Reply-To, plus anyone you added; for reply all: also the other people on the message);
-- the compose window has finished loading, and your text and every attachment were added.
-If the sender address you chose has no identity in Betterbird, the question says so and shows the address Betterbird would really use. When you press Send, the add-on checks once more that the message in Betterbird is still exactly what you saw; if it was changed, it is not sent. Each request and each answer is handled once, even if Betterbird restarts in between (a message prepared before a restart is not sent).
+A reply opens only if Betterbird finds the message with exactly the same Message-ID and sender as in the app, so its mailbox must also be added to Betterbird. The app hands an older add-on nothing to open and shows a banner with the download. If Betterbird has no identity for the address you chose, the app says so, so check From before you send.
 
 **Pairing.** The pairing code never travels. The add-on and the app each prove they know it (the add-on checks the app first, so
 it never sends mail to something else listening on the port), then every request is signed with a session key and a rising counter,
@@ -140,21 +133,19 @@ a random master key is wrapped by it, so changing the PIN is instant). The app a
 
 ## Writing mail (new messages, drafts, signatures, attachments)
 
-**New message** (left of the top bar) opens one window for a new email, a reply, reply to all and a forward.
+**New message** (left of the top bar) asks for From, To and, if you want them, Cc and Bcc, then opens Betterbird's write window (see "Writing and replying" above). Subject, text, attachments and Send are all in that window.
 
-- **To, Cc, Bcc** take addresses as chips. As you type, people you have heard from or written to are suggested (from your own mail, never from the internet). Several at once can be pasted. An address that is not valid turns red and blocks sending. At most 20 recipients.
-- **From** lists your addresses for the profile (the main one and its aliases). With several profiles, choose the profile first.
-- **Signature** sits under the text and is added to what is sent. Set a default and one per profile in Settings > Writing mail; the box in the window can be changed for just that message.
-- **Attachments**: press *Attach files* or drop files on the window. Up to 10 files, 15 MB each, 20 MB together. They go to Betterbird through the add-on and are sent from there.
-- **Drafts** are saved in this app only (nothing appears in Betterbird or on your mail server). A draft is saved when you press *Save draft*, and about every 20 seconds while you type (not while files are attached; press *Save draft* for those). Closing a window with unsaved changes asks whether to save. *Discard* asks first and also deletes the saved draft. A draft is removed once its message was sent. Find drafts under **Drafts** in the top bar.
-- **Open in Betterbird** puts the message in a compose window there for you to check and send. **Send now** sends it straight away, only when both switches are on (Settings > Writing mail in the app, and the add-on option) and only after a confirmation that shows From, To, Cc, Bcc, subject, attachments and the text. Nothing is ever sent automatically. A sent email cannot be recalled.
-- The app cannot star, mark read, move or delete mail in Betterbird or your mailbox. It only reads, and writes new messages through Betterbird.
+- **To, Cc, Bcc** take addresses as chips. As you type, people you have heard from or written to are suggested (from your own mail, never from the internet). Several at once can be pasted. An address that is not valid turns red. At most 20 recipients from here; you can add more in Betterbird.
+- **Signature**: set a default and one per profile in Settings > Writing mail. It is put in the message when the window opens. If you also have a signature in Betterbird, leave this one empty or you will get both.
+- **Reply with help…** (on an open message) is the app's own editor, for ready-made replies and the AI on your computer. It can also hold attachments (up to 10 files, 15 MB each, 20 MB together). **Continue in Betterbird** moves everything to the write window, where you check it and press Send.
+- **Drafts** made in that editor are saved in this app only (nothing appears in Betterbird or on your mail server): when you press *Save draft*, and about every 20 seconds while you type (not while files are attached). A draft is removed once its message has arrived in Betterbird's window. Find drafts under **Drafts** in the top bar. To keep a message you are writing in Betterbird, save it there.
+- Nothing is ever sent by the app. It also cannot star, mark read, move or delete mail in Betterbird or your mailbox.
 
 **Conversations.** The mail list shows each conversation once, with the number of messages in it (turn it off with the *Conversations* box above the list). Messages are grouped only by the real `References` / `In-Reply-To` headers, so two statements with the same subject are never merged. Opening a message shows the whole conversation, including your own replies from Sent, as a strip above the text; click one to read it. Mail imported before conversations existed gets them filled in quietly in the background.
 
 ## Writing replies (ready-made and local AI)
 
-In the reply window: pick a **ready-made reply** (19 built in: thanks, acknowledge, decline, scheduling, support, cancel a subscription, delete my data, stop emailing me... with the sender's first name, subject and your name filled in), or press **Write with local AI** to have a draft written from the email plus what you want to say, in the tone you pick. **Polish / Shorter / More formal / Friendlier** rework the text you typed. The AI is Ollama on this computer (Settings > AI for the address, Settings > Writing mail for the model); the email is not sent anywhere else, and the app refuses a non-local Ollama address unless you allow it. The email text is treated as untrusted, and the AI only returns text for you to edit. Your own ready-made replies are in Settings > Writing mail; they are kept in `config/replies_user.json` (encrypted with a PIN) and never replaced by an update. Small models make mistakes, so read the draft before you use it.
+Press **Reply with help…** on an open message. Pick a **ready-made reply** (19 built in: thanks, acknowledge, decline, scheduling, support, cancel a subscription, delete my data, stop emailing me... with the sender's first name, subject and your name filled in), or press **Write with local AI** to have a draft written from the email plus what you want to say, in the tone you pick. **Polish / Shorter / More formal / Friendlier** rework the text you typed. The AI is Ollama on this computer (Settings > AI for the address, Settings > Writing mail for the model); the email is not sent anywhere else, and the app refuses a non-local Ollama address unless you allow it. The email text is treated as untrusted, and the AI only returns text for you to edit. Your own ready-made replies are in Settings > Writing mail; they are kept in `config/replies_user.json` (encrypted with a PIN) and never replaced by an update. Small models make mistakes, so read the draft before you use it.
 
 ## Updating
 

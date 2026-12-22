@@ -1,6 +1,6 @@
-/* Compose window: a new message, a reply, reply to all, a forward, or a saved draft.
-   Everything leaves through Betterbird (this app never has your mail password) and sending needs two switches plus a confirmation.
-   Drafts are kept in this app only; nothing is changed in Betterbird or in your mailbox until you press Send. */
+/* Writing mail. You write and send in Betterbird's own write window, opened in this app's colours, size and place. This app cannot send.
+   writeNew: asks who from and who to, then opens that window. writeNow: opens it for a reply, reply to all or forward.
+   composer: "Reply with help" (ready-made replies and the AI on this computer) and saved drafts; it hands the text to that same window. */
 
 const ADDR_RE = /^[^@\s<>",;]+@[^@\s<>",;]+\.[^@\s<>",;]+$/;
 const LIMITS = { files: 10, one: 15e6, total: 20e6 };   // the same limits the app and the add-on enforce
@@ -159,7 +159,7 @@ async function composer(o) {
   const noteBox = h('div', { class: 'small', style: 'color:var(--bad)' });
   const notes = () => {
     const bb = S.st.betterbird || {};
-    noteBox.textContent = bb.connected && !bb.compose_ready ? addonProblem(bb) + ' Until then Open in Betterbird and Send now are blocked (Settings > Betterbird has the add-on).' : '';
+    noteBox.textContent = bb.connected && !bb.compose_ready ? addonProblem(bb) + ' (Settings > Betterbird has the add-on.)' : '';
   };
 
   // ----- saving drafts -----
@@ -184,46 +184,24 @@ async function composer(o) {
     if (dirty() && !empty() && !files.length && !storedFiles) save(true).catch(() => {});
   }, 20000);
 
-  // ----- sending -----
-  function check(send) {
-    if (reply && kind === 'forward' && send && !toIn.list().length) throw new Error('Type who to forward it to.');
-    if (kind === 'new' && send && !(toIn.list().length + ccIn.list().length + bccIn.list().length)) throw new Error('Type at least one recipient.');
+  // ----- on to Betterbird -----
+  function check() {
     if (toIn.anyBad() || ccIn.anyBad() || bccIn.anyBad()) throw new Error('One of the addresses (in red) is not valid. Fix or remove it.');
-    if (send && !body.value.trim() && !files.length) throw new Error(reply ? 'Write the reply first.' : 'Write something first, or attach a file.');
     if (toIn.list().length + ccIn.list().length + bccIn.list().length > 20) throw new Error('At most 20 recipients per message.');
   }
-  const payload = send => {
-    const p = { from: from.value, cc: ccIn.text(), bcc: bccIn.text(), subject: subjNow(), body: combinedText(), html: combinedHtml(), send };
+  const payload = () => {
+    const p = { from: from.value, cc: ccIn.text(), bcc: bccIn.text(), subject: subjNow(), body: combinedText(), html: combinedHtml() };
     if (files.length) p.attachments = files.map(f => ({ name: f.name, type: f.type, b64: f.b64 }));
     if (kind === 'new') return { ...p, account, to: toIn.text() };
     return { ...p, id: m.id, kind, to: kind === 'forward' ? toIn.text() : undefined };
   };
-  const endpoint = kind === 'new' ? 'compose' : 'reply';
   const removeDraft = async () => { if (draftId) { try { await api('drafts/' + draftId, { method: 'DELETE' }); } catch (e) {} draftId = 0; refreshDrafts(); } };
-  // Send now: Betterbird prepares the message (without sending) and the app shows Betterbird's own copy as the last question (reviewSend).
-  // This window stays open until it is sent, so after Cancel you can keep editing.
-  let sending = false;
-  async function confirmSend() {
-    check(true);
-    if (sending) return toast('Already preparing this message in Betterbird…');
-    sending = true;
-    try { await save(false); } catch (e) { /* a full drafts list must not stop sending */ }
-    try {
-      await postReply(payload(true), { endpoint, onReview: reviewSend,
-        onDone: async st => { sending = false; if (/^Sent/.test(st.message || '')) { await removeDraft(); finished = true; M.close(); } },
-        onFail: () => { sending = false; } });
-    } catch (e) { sending = false; throw e; }
-  }
-  function sendNow() {
-    check(true);
-    if (!R().allow_send) {
-      modal('Turn on "Send now"?', h('div', { class: 'col' },
-        h('div', {}, 'Send now has Betterbird prepare the message, shows you Betterbird\'s own copy, and sends it when you confirm. It is off until you turn it on, because a sent email cannot be recalled.'),
-        h('div', { class: 'small muted' }, 'It needs two switches: this one in the app, and "Let the app send replies without opening a window" in the add-on options (Betterbird > Add-ons > Email Sorter sync > Options, add-on 1.3 or newer). If the add-on one is off, the message just opens in Betterbird as usual.')),
-        [{ label: 'Back' }, { label: 'Turn on Send now', cls: 'primary', run: async () => { await api('settings', { body: { reply: { allow_send: true } } }); await refresh(false); toast('Send now is on. You can turn it off in Settings > Writing mail.'); setTimeout(guard(confirmSend), 0); } }], true, { stack: true });
-      return;
-    }
-    return confirmSend();
+  // The text moves to Betterbird's window. The draft here is kept until Betterbird says everything arrived there.
+  async function toBetterbird() {
+    check();
+    if (dirty() && !empty()) try { await save(false); } catch (e) { /* a full drafts list must not stop you */ }
+    await openWrite(kind === 'new' ? 'compose' : 'reply', payload(), st => { if (st.message === OPENED) return removeDraft(); });
+    finished = true;
   }
   function discard() {
     modal('Discard this message?', h('div', {}, draftId ? 'The message and its saved draft are deleted from this app. Nothing was sent.' : 'The message is thrown away. Nothing was saved or sent.'),
@@ -251,7 +229,7 @@ async function composer(o) {
     h('div', { class: 'cmp-row' }, h('label', {}, 'From'), from),
     kind === 'new' || kind === 'forward'
       ? h('div', { class: 'cmp-row' }, h('label', {}, 'To'), h('div', {}, toIn.el, moreLinks))
-      : h('div', { class: 'cmp-row' }, h('label', {}, 'To'), h('div', {}, h('div', { style: 'padding:6px 0' }, replyTo, kind === 'replyAll' && m.reply_all_to?.length ? ` and ${m.reply_all_to.length} more` : ''), moreLinks, h('div', { class: 'small muted' }, 'Betterbird fills in who it goes to. Send now only sends if that is exactly who is shown here. Add Cc or Bcc if you like.'))),
+      : h('div', { class: 'cmp-row' }, h('label', {}, 'To'), h('div', {}, h('div', { style: 'padding:6px 0' }, replyTo, kind === 'replyAll' && m.reply_all_to?.length ? ` and ${m.reply_all_to.length} more` : ''), moreLinks, h('div', { class: 'small muted' }, 'Betterbird fills in who it goes to. Add Cc or Bcc if you like.'))),
     ccRow, bccRow,
     h('div', { class: 'cmp-row' }, h('label', {}, 'Subject'), subjIn),
     reply ? h('div', { class: 'row' }, tplSel, h('div', { class: 'spacer' }), h('span', { class: 'small muted' }, 'Tone'), tone) : null,
@@ -260,8 +238,8 @@ async function composer(o) {
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'small', onclick: () => fileIn.click() }, '📎 Attach files…'), fileIn, attachBox),
     reply ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fix my text:'), aiBtn('Polish', 'polish'), aiBtn('Shorter', 'shorter'), aiBtn('More formal', 'formal'), aiBtn('Friendlier', 'friendly')) : null,
     statusLine, noteBox,
-    h('div', { class: 'small muted' }, 'Open in Betterbird puts it in a compose window there so you can check it and press Send. Send now has Betterbird prepare it, shows you Betterbird\'s own copy, and sends only when you confirm that' + (R().allow_send ? '.' : ' (it is off until you turn it on).') + ' ',
-      h('a', { href: '#', onclick: e => { e.preventDefault(); check(false); if (files.length) toast('Your default mail app cannot take the attachments from here. Use Open in Betterbird for those.', true); window.open(mailto(), '_self'); } }, 'Use my default mail app instead'), '.'));
+    h('div', { class: 'small muted' }, 'Continue in Betterbird moves this to Betterbird\'s write window, where you check it and press Send. ',
+      h('a', { href: '#', onclick: e => { e.preventDefault(); check(); if (files.length) toast('Your default mail app cannot take the attachments from here. Use Continue in Betterbird for those.', true); window.open(mailto(), '_self'); } }, 'Use my default mail app instead'), '.'));
   col.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); col.classList.add('drop-on'); } });
   col.addEventListener('dragleave', e => { if (e.target === col) col.classList.remove('drop-on'); });
   col.addEventListener('drop', guard(async e => { e.preventDefault(); col.classList.remove('drop-on'); await addFiles([...(e.dataTransfer?.files || [])]); }));
@@ -269,9 +247,8 @@ async function composer(o) {
   M = modal(COMPOSE_LABEL[kind] + (m ? ` · ${(m.subject || '(no subject)').slice(0, 60)}` : ''), col,
     [{ label: 'Discard…', cls: 'ghost', run: () => { discard(); return false; } },
      { label: 'Close', run: () => { if (!guardClose()) return false; } },
-     { label: 'Save draft', keep: true, run: async () => { if (empty()) throw new Error('There is nothing to save yet.'); check(false); await save(false); toast('Draft saved'); } },
-     { label: 'Open in Betterbird', run: async () => { check(false); await postReply(payload(false), { endpoint }); finished = true; } },
-     { label: 'Send now…', cls: 'primary', run: async () => { await sendNow(); return false; } }],
+     { label: 'Save draft', keep: true, run: async () => { if (empty()) throw new Error('There is nothing to save yet.'); check(); await save(false); toast('Draft saved'); } },
+     { label: 'Continue in Betterbird', cls: 'primary', run: toBetterbird }],
     true, { sticky: true, guardClose, onclose: () => { clearInterval(timer); if (!finished && dirty() && !empty() && !files.length && !storedFiles) save(true).catch(() => {}); } });
   const foot = M.box.querySelector('footer'); foot.prepend(status); status.style.marginRight = 'auto';   // the draft status sits left of the buttons
   saved = snapshot(); touch();
@@ -279,7 +256,87 @@ async function composer(o) {
   return M;
 }
 
-function composeNew(o) { return composer({ kind: 'new', ...(o || {}) }); }
+/* ---------- Betterbird's write window ---------- */
+const OPENED = 'Opened in Betterbird. Press Send there.';
+const hexOf = c => { const x = hexOf.x ||= document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; return x.fillStyle; };   // any CSS colour -> #rrggbb
+
+/* How the window should look: the colours of the theme in use, and a place centred on this app's window, a little smaller than it. */
+function writeLook() {
+  const css = getComputedStyle(document.documentElement), look = { dark: document.documentElement.dataset.mode === 'dark', colors: {} };
+  for (const k of ['ground', 'panel', 'panel2', 'ink', 'muted', 'rule', 'accent', 'accent-ink', 'accent-soft']) look.colors[k] = hexOf(css.getPropertyValue('--' + k).trim());
+  const W = window.outerWidth, H = window.outerHeight, s = window.screen, fit = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v)));
+  if (W > 300 && H > 300) {
+    const width = fit(W * 0.86, 720, Math.min(1100, s.availWidth)), height = fit(H * 0.92, 560, Math.min(860, s.availHeight));
+    const l0 = s.availLeft || 0, t0 = s.availTop || 0;
+    look.rect = { width, height, left: fit(window.screenX + (W - width) / 2, l0, l0 + s.availWidth - width), top: fit(window.screenY + (H - height) / 2, t0, t0 + s.availHeight - height) };
+  }
+  return look;
+}
+
+/* Asks the add-on to open the window and waits for its answer. A short note says so if it takes more than a moment. */
+async function openWrite(endpoint, payload, onDone) {
+  const bb = S.st.betterbird || {};
+  if (bb.connected && !bb.compose_ready) throw new Error(addonProblem(bb));
+  if (openWrite.busy) throw new Error('Betterbird is still opening the last message. Try again in a moment.');
+  openWrite.busy = true;
+  try { return await waitWrite(await api(endpoint, { body: { ...payload, look: writeLook() } }), onDone); } finally { openWrite.busy = false; }
+}
+async function waitWrite(r, onDone) {
+  const t0 = Date.now(); let told = false;
+  for (let i = 0; Date.now() - t0 < 130000; i++) {
+    await new Promise(res => setTimeout(res, i < 20 ? 250 : 1000));
+    const st = await api('reply/status?id=' + encodeURIComponent(r.id));
+    if (st.state === 'done') { if (st.message !== OPENED) toast(st.message, true); await onDone?.(st); return st; }
+    if (st.state === 'failed' || st.state === 'gone') throw new Error(st.message);
+    if (!told && Date.now() - t0 > 2500) { told = true; toast('Opening Betterbird\'s write window…'); }
+  }
+  throw new Error('Betterbird has not answered. Is it running with the add-on?');
+}
+const sigOf = acct => { const r = S.st.settings.reply || {}, x = (r.signatures || {})[acct]; return (x != null && String(x).trim() ? x : r.signature || '').trim(); };
+
+/* Reply, Reply all and Forward: straight to Betterbird's window, with your signature. */
+function writeNow(kind, m) {
+  if (openWrite.busy) return;             // a double click opens one window
+  const sig = sigOf(m.account);
+  return openWrite('reply', { id: m.id, kind, from: m.alias || '', body: sig ? '\n\n' + sig : '' });
+}
+
+/* New message: who from and who to, then Betterbird's window opens with that filled in. o: { to: [addresses] } */
+async function writeNew(o = {}) {
+  const bb = S.st.betterbird || {}, acct = curProfile() || firstProfile() || '';
+  const mine = acct ? (await api('my-addresses?account=' + encodeURIComponent(acct)).catch(() => ({ senders: [] }))).senders : [];
+  const list = (bb.identities || []).map(x => x.email), names = Object.fromEntries((bb.identities || []).map(x => [x.email, x.name]));
+  const all = list.length ? list : mine;      // the add-on says what Betterbird can send from; until it has, the addresses of this profile
+  let last = ''; try { last = localStorage.getItem('writeFrom') || ''; } catch (e) {}
+  const start = mine.find(x => all.includes(x)) || (all.includes(last) ? last : all[0] || '');
+  const from = h('select', { 'aria-label': 'Send from' }, all.map(x => h('option', { value: x, selected: x === start }, names[x] ? `${names[x]} <${x}>` : x)), all.length ? null : h('option', { value: '' }, "Betterbird's default address"));
+  const ins = {}, rows = {};
+  for (const [k, label] of [['to', 'To'], ['cc', 'Cc'], ['bcc', 'Bcc']]) {
+    ins[k] = addrInput(() => acct, null, label);
+    rows[k] = h('div', { class: 'cmp-row', hidden: k !== 'to' }, h('label', {}, label), ins[k].el);
+  }
+  ins.to.set(o.to);
+  const links = h('div', { class: 'cmp-links' }, ['cc', 'bcc'].map(k => h('a', { onclick: e => { rows[k].hidden = false; e.target.remove(); ins[k].focus(); } }, k === 'cc' ? 'Cc' : 'Bcc')));
+  const problem = bb.connected ? (bb.compose_ready ? '' : addonProblem(bb)) : 'Betterbird is not connected. Open it with the Email Sorter add-on first.';
+  const go = async () => {
+    const lists = ['to', 'cc', 'bcc'].map(k => ins[k].list());
+    if (Object.values(ins).some(x => x.anyBad())) throw new Error('One of the addresses (in red) is not valid. Fix or remove it.');
+    if (!lists.flat().length) { ins.to.focus(); throw new Error('Type who it goes to.'); }
+    if (lists.flat().length > 20) throw new Error('At most 20 recipients per message.');
+    try { localStorage.setItem('writeFrom', from.value); } catch (e) {}
+    const sig = sigOf(acct);
+    await openWrite('compose', { account: acct, from: from.value, to: lists[0].join(', '), cc: lists[1].join(', '), bcc: lists[2].join(', '), body: sig ? '\n\n' + sig : '' });
+  };
+  const M = modal('New message', h('div', { class: 'col' },
+    h('div', { class: 'cmp-row' }, h('label', {}, 'From'), from), rows.to, rows.cc, rows.bcc, h('div', { class: 'cmp-row' }, h('span', {}), links),
+    h('div', { class: 'small muted' }, 'Next, Betterbird\'s write window opens for the subject and the message. You press Send there.'),
+    problem ? h('div', { class: 'small', style: 'color:var(--bad)' }, problem) : null),
+    [{ label: 'Cancel' }, { label: 'Write', cls: 'primary write-go', run: go }], false, { sticky: true });
+  M.box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.defaultPrevented && e.target === ins.to.inp && !ins.to.inp.value.trim() && ins.to.list().length) { e.preventDefault(); M.box.querySelector('.write-go').click(); } });
+  setTimeout(() => ins.to.focus(), 30);
+  return M;
+}
+
 /* Continue a saved draft. A reply or forward draft needs the message it answers; if that is gone it is opened as a new message. */
 async function composeDraft(d) {
   if (d.kind !== 'new' && d.ref_id) {

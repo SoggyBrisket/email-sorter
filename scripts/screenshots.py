@@ -118,14 +118,6 @@ def main():
                 page.locator(".modal .chips input").first.fill("alice@example.org, bob@example.org,")
                 page.locator(".modal .cmp-links a", has_text=re.compile("^Cc$")).click()
                 page.locator(".modal .chips input").nth(1).fill("carol@example.org,")
-                page.locator(".modal input[aria-label=Subject]").fill("Lunch on Friday?")
-                page.locator(".modal .rte").click()
-                page.keyboard.type("Hi both, are you free for lunch on Friday? I was thinking noon at the usual place.")
-                page.locator(".modal textarea.sig").fill("Alex")
-                sample = Path(work) / "menu.pdf"
-                sample.write_bytes(b"%PDF-1.4 demo file, not a real document\n")
-                page.locator(".modal input[type=file]").set_input_files(str(sample))
-                page.wait_for_timeout(500)
 
             shot("02-profiles.png", "Import and profiles")
             shot("03-profile-open.png", "Import and profiles", action=lambda: page.get_by_role("button", name="Open", exact=True).first.click(), wait=500)
@@ -133,9 +125,7 @@ def main():
             page.wait_for_timeout(800)
             shot("04-mail.png", "Inbox", action=lambda: page.locator(".msg-row", has=page.locator(".tcount")).first.click(), wait=1200)
             shot("04b-compose.png", "Inbox", action=compose_new, wait=600)
-            page.keyboard.press("Escape")                      # asks whether to keep the half-written message
-            page.wait_for_timeout(300)
-            page.locator(".back:last-child button", has_text=re.compile("^Discard$")).click()
+            page.keyboard.press("Escape")
             page.wait_for_timeout(300)
             shot("05-rules.png", "Rules", action=click("Built-in rules"))
             shot("06-risk.png", "Urgent", action=lambda: page.locator(".risk-row").first.click(), wait=1000)

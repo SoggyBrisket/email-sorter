@@ -275,21 +275,11 @@ def files_of(b):
     return out
 
 
-def recipients_of(b, need_to):
+def recipients_of(b):
     to, cc, bcc = addresses_of(b.get("to"), "To"), addresses_of(b.get("cc"), "Cc"), addresses_of(b.get("bcc"), "Bcc")
     if len(to) + len(cc) + len(bcc) > MAX_RCPTS:
         raise ApiError(f"At most {MAX_RCPTS} recipients per message.", 400)
-    if need_to and not (to or cc or bcc):
-        raise ApiError("Type at least one recipient.", 400)
     return to, cc, bcc
-
-
-def check_may_send(cfg):
-    import replies
-    if not cfg.get("allow_send"):
-        raise ApiError("Sending from the app is turned off. Turn it on in Settings > Writing mail (the Betterbird add-on has its own switch too).", 403)
-    if replies.sends_recently() + ingest.pending_sends() >= int(cfg.get("max_sends_per_10min") or 10):
-        raise ApiError("Too many messages sent in the last 10 minutes. Wait a little.", 429)
 
 
 def contacts_for(q):
@@ -1156,67 +1146,37 @@ def route(method, path, q, b, req=None):
             raise ApiError(str(e), 400)
         shutdown(0)   # the installer waits for the app to close, updates it and opens it again
         return dict(res, closing=True)
-    # ----- reply / forward through Betterbird -----
-    if method == "POST" and path == "reply":
-        import replies
+    # ----- writing: opens Betterbird's own write window (new, reply, reply all, forward). You press Send there. -----
+    if method == "POST" and path in ("reply", "compose"):
+        row, kind = None, "new"
         conn = connect(check=False)
-        row = conn.execute("SELECT msgid, account, alias, subject, from_addr, reply_to, rcpts FROM emails WHERE id=?", (int(b.get("id", 0)),)).fetchone()
-        allowed = aliases.sender_options(conn, row["account"], row["alias"]) if row else []
-        conn.close()
-        if not row:
-            raise ApiError("No such message", 404)
-        want = str(b.get("from") or "").strip().lower()
-        send = bool(b.get("send"))
-        cfg = load_settings()["reply"]
-        kind = str(b.get("kind"))
-        if kind == "new":
-            raise ApiError("A new message goes through Compose.", 400)
-        to, cc, bcc = recipients_of(dict(b, to=b.get("to") if kind == "forward" else ""), False)   # a reply goes to whoever Betterbird works out; only a forward takes typed recipients
-        files = files_of(b)
-        if send:
-            check_may_send(cfg)
-            if kind == "forward" and not to:
-                raise ApiError("Type who to forward it to.", 400)
-        # who it may go to: exactly what the app showed you before you pressed Send (see view_compose.js confirmSend)
-        if kind == "forward":
-            may = list(to)
+        if path == "reply":
+            kind = str(b.get("kind"))
+            row = conn.execute("SELECT msgid, account, alias, from_addr FROM emails WHERE id=?", (int(b.get("id", 0)),)).fetchone()
+            senders = aliases.sender_options(conn, row["account"], row["alias"]) if row else []
         else:
-            may = [row["reply_to"] or row["from_addr"] or ""]
-            if kind == "replyAll":
-                may += reply_all_of(row["rcpts"], allowed)
-        may += cc + bcc
-        try:
-            cid = ingest.request_compose(row["msgid"], kind, b.get("body"), want if want in allowed else "", send, to,
-                                         {"account": row["account"], "subject": (row["subject"] or "")[:120], "to": ", ".join(to) or (row["reply_to"] or row["from_addr"] or ""), "t_from": want},
-                                         subject=b.get("subject") or "", html=b.get("html") or "", cc=cc, bcc=bcc, files=files,
-                                         allowed=may, expect_from=row["from_addr"] or "")
-        except ConnectionError as e:
-            raise ApiError(str(e), 409)
-        except ValueError as e:
-            raise ApiError(str(e), 400)
-        return {"id": cid}
-    # ----- a new message, drafts and address suggestions -----
-    if method == "POST" and path == "compose":
-        cfg = load_settings()["reply"]
-        acct = str(b.get("account") or "")
-        conn = connect(check=False)
-        allowed = aliases.sender_options(conn, _pid(acct), None) if acct else []
+            acct = str(b.get("account") or "")
+            senders = aliases.sender_options(conn, _pid(acct), None) if acct else []
         conn.close()
-        send = bool(b.get("send"))
-        to, cc, bcc = recipients_of(b, send)
+        if path == "reply" and not row:
+            raise ApiError("No such message", 404)
+        if path == "reply" and kind == "new":
+            raise ApiError("A new message goes through Compose.", 400)
+        # a reply goes to whoever Betterbird works out; only a forward or a new message takes typed recipients
+        to, cc, bcc = recipients_of(dict(b, to=b.get("to") if kind in ("forward", "new") else ""))
         files = files_of(b)
-        if send:
-            check_may_send(cfg)
         want = str(b.get("from") or "").strip().lower()
+        have = [i["email"] for i in ingest.identities()]   # what Betterbird can really send from, once the add-on has said so
         try:
-            cid = ingest.request_compose("", "new", b.get("body"), want if want in allowed else "", send, to,
-                                         {"account": acct, "subject": str(b.get("subject") or "")[:120], "to": ", ".join(to), "t_from": want},
-                                         subject=b.get("subject") or "", html=b.get("html") or "", cc=cc, bcc=bcc, files=files, allowed=to + cc + bcc)
+            cid = ingest.request_compose(row["msgid"] if row else "", kind, b.get("body"), want if want in (have or senders) else "", to,
+                                         subject=b.get("subject") or "", html=b.get("html") or "", cc=cc, bcc=bcc, files=files,
+                                         expect_from=(row["from_addr"] or "") if row else "", look=b.get("look"))
         except ConnectionError as e:
             raise ApiError(str(e), 409)
         except ValueError as e:
             raise ApiError(str(e), 400)
         return {"id": cid}
+    # ----- drafts and address suggestions -----
     if g and path == "contacts":
         return contacts_for(q)
     if g and path == "my-addresses":
@@ -1250,22 +1210,12 @@ def route(method, path, q, b, req=None):
         return replies.test_ai()
     if g and path == "reply/user-templates":
         import replies
-        return {"templates": replies.user_templates(), "builtin": replies.builtin_templates(), "log": replies.send_log()[-20:]}
+        return {"templates": replies.user_templates(), "builtin": replies.builtin_templates()}
     if method == "POST" and path == "reply/user-templates":
         import replies
         return {"templates": replies.save_user_templates(b.get("templates") or [])}
     if g and path == "reply/status":
         return ingest.compose_status(str(q.get("id", "")))
-    if method == "POST" and path == "reply/decide":
-        action = str(b.get("action") or "")
-        if action == "send" and not load_settings()["reply"].get("allow_send"):
-            raise ApiError("Sending from the app is turned off. Turn it on in Settings > Writing mail.", 403)
-        try:
-            return ingest.compose_decide(str(b.get("id", "")), action)
-        except ValueError as e:
-            raise ApiError(str(e), 409)
-    if method == "POST" and path == "ingest/review":
-        return ingest.compose_review(b.get("id"), b.get("preview"))
     if method == "POST" and path == "ingest/composed":
         return ingest.compose_done(b.get("id"), bool(b.get("ok")), b.get("message"))
     # ----- Tools tab: bulk clean, duplicates, digest, backup, self-check -----
@@ -1383,7 +1333,7 @@ def route(method, path, q, b, req=None):
     if g and path == "ingest/ping":
         return ingest.ping()
     if method == "POST" and path == "ingest/wait":
-        return ingest.wait_ping(b.get("seconds", 20), b.get("ver"), b.get("ev"), b.get("caps"))
+        return ingest.wait_ping(b.get("seconds", 20), b.get("ver"), b.get("ev"), b.get("caps"), b.get("ids"))
     if method == "POST" and path == "ingest/attachment":
         return ingest.compose_file(b.get("id"), b.get("n"))
     if method == "POST" and path == "ingest/progress":

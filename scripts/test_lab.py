@@ -86,9 +86,9 @@ def main():
         code, body = get(PORT_TEST, cookie, "state")
         if body.get("app", {}).get("edition") != "test":
             bad.append("test edition does not report itself as test")
-        # a reply needs the app's own sending switch on (it sends nothing for real: the fake Betterbird only records it)
+        # plain settings; the fake Betterbird only records what it is told to send
         cfg = tst / "config" / "settings.json"
-        cfg.write_text(json.dumps({"reply": {"allow_send": True}}))
+        cfg.write_text(json.dumps({}))
         node = ["node", str(REPO / "scripts" / "lab_e2e.js"), f"http://127.0.0.1:{PORT_TEST}", cookie, str(tst / "web" / "testlab_worker.js"), str(tst / "betterbird_addon")]
         a = subprocess.run(node + ["a"], capture_output=True, text=True, timeout=120)
         print(a.stdout, a.stderr[-600:])

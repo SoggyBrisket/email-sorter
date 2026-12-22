@@ -264,7 +264,7 @@ async function replies(page) {
     h('div', { class: 'card col' }, h('h3', {}, 'About you'),
       h('p', { class: 'lead', style: 'margin:0' }, 'Used by the ready-made replies and the AI when you answer an email in Mail.'),
       h('div', { class: 'grid2' }, textField('Your name (for sign-offs)', r.my_name, v => saveSettings({ reply: { my_name: v } })), textField('Language to write in', r.language, v => saveSettings({ reply: { language: v } }))),
-      area('Signature (added under every message you write; the box in the window can still be changed per message)', r.signature, v => saveSettings({ reply: { signature: v } })),
+      area('Signature (added under every message you start here; leave it empty if Betterbird adds its own)', r.signature, v => saveSettings({ reply: { signature: v } })),
       profs().length ? h('div', { class: 'col' }, h('div', { class: 'small muted' }, 'A different signature for one profile. Leave it empty to use the signature above.'),
         profs().map(p => area('Signature for ' + p.name, (r.signatures || {})[p.id] || '', v => saveSettings({ reply: { signatures: { [p.id]: v } } })))) : null,
       h('label', { class: 'field' }, h('span', {}, 'Usual tone'), tone)),
@@ -273,13 +273,6 @@ async function replies(page) {
       textField('Model for replies (empty = the Ollama model from Settings > AI)', r.model, v => saveSettings({ reply: { model: v } })),
       checkField('Allow an Ollama address that is not on this computer (the email is sent there)', r.allow_remote_model, v => saveSettings({ reply: { allow_remote_model: v } })),
       h('div', { class: 'row' }, h('button', { onclick: guard(async () => { test.textContent = 'Testing…'; const t = await api('reply/ai-test'); test.textContent = t.ok ? `${t.message} Sample: ${t.sample}` : t.message; test.style.color = t.ok ? '' : 'var(--bad)'; }) }, 'Test the AI'), test)),
-    h('div', { class: 'card col' }, h('h3', {}, 'Sending from the app'),
-      h('p', { class: 'lead', style: 'margin:0' }, 'By default a reply opens in a Betterbird compose window and you press Send there. If you turn this on, the reply window in the app gets a "Send now" button that sends through the Betterbird add-on after one confirmation. The app never holds your mail password.'),
-      checkField('Show "Send now" in replies', r.allow_send, v => saveSettings({ reply: { allow_send: v } }, v ? 'Saved. Also tick the matching option in the add-on (Betterbird > Add-ons > Email Sorter sync > Options).' : 'Saved.')),
-      numField('Most messages the app may send in 10 minutes', r.max_sends_per_10min, v => saveSettings({ reply: { max_sends_per_10min: v } })),
-      h('div', { class: 'small muted' }, 'Sending needs this switch and the add-on\'s own switch. AI text is never sent by itself: you always press the button.'),
-      data.log.length ? h('table', {}, h('tr', {}, h('th', {}, 'Sent'), h('th', {}, 'To'), h('th', {}, 'Subject'), h('th', {}, 'From')),
-        data.log.slice().reverse().map(e => h('tr', {}, h('td', {}, e.at), h('td', {}, e.to), h('td', {}, e.subject), h('td', {}, e.via)))) : h('div', { class: 'muted small' }, 'Nothing sent from the app yet.')),
     templatesCard(data));
 }
 

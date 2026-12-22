@@ -4,7 +4,7 @@
 (() => {
 "use strict";
 // Wrapped so none of these names clash with the add-on's own top-level names (it is loaded into this same worker).
-const LAB = { mail: [], accounts: [], folders: [], byId: new Map(), raws: new Map(), tabs: new Map(), nextTab: 1, log: [], sent: [], listeners: {}, store: {}, pages: new Map(), pageN: 1, badge: "" };
+const LAB = { dressed: [], mail: [], accounts: [], folders: [], byId: new Map(), raws: new Map(), tabs: new Map(), nextTab: 1, log: [], sent: [], listeners: {}, store: {}, pages: new Map(), pageN: 1, badge: "" };
 const post = m => self.postMessage(m);
 const log = (text, level) => { const line = { at: Date.now(), text, level: level || "" }; LAB.log.push(line); if (LAB.log.length > 300) LAB.log.shift(); post({ type: "log", line }); };
 
@@ -71,17 +71,16 @@ self.messenger = {
   compose: {
     beginNew: async details => fakeOpenCompose(null, "", details || {}),
     beginReply: async (id, type, details) => fakeOpenCompose(id, "Re: ", details),
-    beginForward: async (id, type, details) => fakeOpenCompose(id, "Fwd: ", details),
+    beginForward: (id, type, details) => (details && details.identityId ? fakeOpenCompose(id, "Fwd: ", details) : new Promise(() => {})),   // like the real one: no sender, no window and no answer
     addAttachment: async (tab, data) => { const t = LAB.tabs.get(tab); const size = (await data.file.arrayBuffer()).byteLength; t.files.push({ name: data.name || data.file.name, size }); tabSync(t, "update"); return { id: t.files.length, name: data.name, size }; },
     getComposeDetails: async tab => { const t = LAB.tabs.get(tab); return { ...t.details, isPlainText: false, body: t.body }; },
     setComposeDetails: async (tab, d) => { const t = LAB.tabs.get(tab); if (d.body != null) t.body = d.body; Object.assign(t.details, { ...d, body: undefined }); tabSync(t, "update"); },
     listAttachments: async tab => (LAB.tabs.get(tab) || { files: [] }).files.map((f, i) => ({ id: i + 1, name: f.name, size: f.size })),
-    getComposeState: async tab => ({ canSendNow: LAB.tabs.has(tab), canSendLater: LAB.tabs.has(tab) }),
-    sendMessage: async (tab, o) => fakeSend(tab),
     onAfterSend: ev("compose.onAfterSend") },
-  // the add-on tucks a prepared message away while you decide in the app, and closes it when you cancel
-  windows: { update: async (id, info) => { log(`fake Betterbird: compose window ${info.state === "minimized" ? "minimized while you decide in the app" : "shown again"}`); post({ type: "compose", op: info.state === "minimized" ? "hide" : "show", tab: { id } }); return {}; } },
-  tabs: { remove: async id => { if (!LAB.tabs.delete(id)) throw new Error("no such tab"); log("fake Betterbird: the prepared message was closed without sending"); post({ type: "compose", op: "close", tab: { id } }); } },
+  // the add-on dresses the window it opened in the app's colours and puts it where the app is
+  theme: { update: async (id, th) => { LAB.dressed.push({ id, theme: th }); post({ type: "compose", op: "theme", tab: { id }, theme: th.colors }); } },
+  windows: { onCreated: ev("windows.onCreated"), update: async (id, info) => { if (info.width) { LAB.dressed.push({ id, rect: info }); post({ type: "compose", op: "size", tab: { id }, rect: info }); } return {}; } },
+  tabs: { insertCSS: async (id, o) => { LAB.dressed.push({ id, css: o.code }); } },
 };
 
 function fakeOpenCompose(id, prefix, details) {
@@ -91,6 +90,7 @@ function fakeOpenCompose(id, prefix, details) {
     body: m ? "<html><head></head><body><br><blockquote>quoted message</blockquote></body></html>" : "<html><head></head><body><br></body></html>" });
   log(m ? `fake Betterbird opened a compose window for: ${m.subject}` : "fake Betterbird opened a new, empty compose window");
   tabSync(LAB.tabs.get(tab), "open");
+  fire("windows.onCreated", { id: tab, type: "messageCompose" });
   return Promise.resolve({ id: tab, windowId: tab });
 }
 
@@ -137,15 +137,15 @@ function build(man) {
 function snapshot() {
   const counts = LAB.accounts.map(a => ({ id: a.id, name: a.name, email: a.identities[0].email, folders: a.folderObjs.map(f => { const l = inFolder(f); return { name: f.name, type: f.type, n: l.length, unread: l.filter(m => !m.read).length }; }) }));
   const d = typeof diag !== "undefined" ? diag : null;
-  return { running: true, total: LAB.mail.length, counts, status: LAB.store.status || null, hasToken: !!LAB.store.token, allowSend: !!LAB.store.allowSend, fullSync: !!LAB.store.fullSync, badge: LAB.badge,
-    diag: d, syncing: typeof syncing !== "undefined" ? syncing : null, sent: LAB.sent.slice(-20), version: LAB.version };
+  return { running: true, total: LAB.mail.length, counts, status: LAB.store.status || null, hasToken: !!LAB.store.token, fullSync: !!LAB.store.fullSync, badge: LAB.badge,
+    diag: d, syncing: typeof syncing !== "undefined" ? syncing : null, sent: LAB.sent.slice(-20), dressed: LAB.dressed.slice(-12), version: LAB.version };
 }
 
 async function start(cfg) {
   const m = await (await realFetch(`/api/testlab/manifest?size=${cfg.size}${cfg.reset ? "&reset=1" : ""}`)).json();
   build(m);
   LAB.version = cfg.version || "test";
-  LAB.store = { token: cfg.token, allowSend: !!cfg.allowSend, lastBase: location.origin };
+  LAB.store = { token: cfg.token, lastBase: location.origin };
   log(`fake Betterbird started with ${LAB.mail.length} messages in ${LAB.accounts.length} accounts`);
   importScripts("/addon-files/sign.js", "/addon-files/background.js");   // the real add-on, exactly as shipped
   log("the real add-on is loaded and running");
@@ -173,7 +173,6 @@ self.onmessage = async e => {
     else if (c.cmd === "arrive") arrive(c.messages);
     else if (c.cmd === "syncNow") { log("you pressed Sync now in the add-on"); const r = await messenger.runtime.sendMessage("sync-now"); log("sync finished: " + JSON.stringify(r)); }
     else if (c.cmd === "test") { const r = await messenger.runtime.sendMessage("test"); log(r && r.ok ? `pairing works (${r.base})` : "pairing failed: " + (r && r.error), r && r.ok ? "" : "bad"); }
-    else if (c.cmd === "allowSend") { LAB.store.allowSend = !!c.value; log(`add-on option "allow sending from the app": ${c.value ? "on" : "off"}`); }
     else if (c.cmd === "dump") post({ type: "log-all", lines: LAB.log });
     else if (c.cmd === "list") {   // the message list of one folder, newest first (the page shows the first part)
       const f = LAB.accounts[c.a] && LAB.accounts[c.a].folderObjs[c.f];

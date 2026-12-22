@@ -27,7 +27,7 @@ function realApp(twist = x => x) {
 }
 
 function addon() {
-  const store = { allowSend: true, token: CODE, lastBase: `http://127.0.0.1:${serve.port}` }, tabs = new Map(), sent = [];
+  const store = { token: CODE, lastBase: `http://127.0.0.1:${serve.port}` }, tabs = new Map(), sent = [];
   const messenger = {
     storage: { local: { get: async k => Object.fromEntries([].concat(k).filter(x => x in store).map(x => [x, store[x]])), set: async o => { Object.assign(store, o); } } },
     runtime: { getManifest: () => ({ version: "test" }) }, browserAction: { setBadgeText() {} }, notifications: { create: async () => {} },

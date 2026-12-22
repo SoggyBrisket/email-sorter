@@ -2,6 +2,14 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.21.10
+**Install add-on 1.14.0 in Betterbird too** (Settings > Betterbird > Save the add-on to Downloads). Writing does not work with an older one.
+- **You write and send in Betterbird's own write window.** New message asks who from and who to, then opens it. Reply, Reply all and Forward open it straight away. It gets the colours of the app's theme and opens over the app, sized to it.
+- **Fixed: Forward could do nothing**, and then hold up every later Reply, when the mail had arrived at an address Betterbird has no sender for. Found by testing with the real Betterbird, which now also happens on every change.
+- **From lists the addresses Betterbird can really send from**, as reported by the add-on.
+- **Removed: Send now.** The app and the add-on can no longer send mail at all: the "Send this?" question, both switches for it and the add-on's permission to send are gone.
+- **Reply with help...** has the ready-made replies, the AI on this computer and drafts. *Continue in Betterbird* moves the text to the write window; the draft is kept until it has arrived there.
+
 ## 2026.12.21.9
 Security release. **Install add-on 1.13.0 in Betterbird too** (Settings > Betterbird > Save the add-on to Downloads).
 - **Betterbird link (add-on 1.13.0).** The app's answers are now signed and the add-on checks every one. Before, a program that took over the app's port after it closed could be handed your mail, or have mail sent if sending was on.

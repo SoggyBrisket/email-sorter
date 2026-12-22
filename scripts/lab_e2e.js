@@ -54,7 +54,7 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     check(got2.to === "y@example.org" && got2.files.length === 1, "saving again without attachments keeps the stored ones");
     const del = await (await g.fetch("/api/drafts/" + dr.id, { method: "DELETE" })).json();
     check(del.ok && !(await J("/api/drafts")).drafts.some(d => d.id === dr.id), "a draft can be deleted");
-    const bad1 = await J("/api/compose", { account: "test-one-lab", to: "not an address", send: false });
+    const bad1 = await J("/api/compose", { account: "test-one-lab", to: "not an address" });
     check(/not a valid address/.test(bad1.error || ""), "a bad address is refused");
     const pv = await J("/api/testlab/preview?i=3");
     check(!!pv.subject && typeof pv.text === "string" && pv.text.length > 0, "the fake Betterbird window can show a message (headers and text)");
@@ -62,8 +62,6 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     const ms = (await J("/api/state")).settings.menu;
     check(ms.placement.rules === "off" && ms.placement.archive === "bar" && ms.order[0] === "tools" && ms.hidden_cats.length === 2, "the menu choices are saved");
     await J("/api/settings", { menu: { placement: { rules: "bar", archive: "more" }, order: [], hidden_cats: [] } });
-    const bad2 = await J("/api/compose", { account: "test-one-lab", to: "", send: true, subject: "x" });
-    check(/at least one recipient/i.test(bad2.error || ""), "sending with nobody to send to is refused");
     const bad3 = await J("/api/compose", { account: "test-one-lab", to: "a@b.org", attachments: [{ name: "big", b64: "!!!" }] });
     check(/could not be read/.test(bad3.error || ""), "an unreadable attachment is refused");
   } else {
@@ -72,42 +70,31 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     await sleep(7000);
     const after = (await total("test-one-lab")) + (await total("test-two-lab"));
     check(after === before + 4, `4 emails that arrived while Betterbird was closed were caught up at start (${before} -> ${after})`);
-    await send({ cmd: "allowSend", value: true });
     const rows = (await J("/api/messages?account=test-one-lab&limit=1")).rows;
-    // Send now stops at "review": the app shows Betterbird's own message, and nothing is sent until you answer.
+    // New message and Reply open a write window in Betterbird; nothing is sent until you press Send in it.
     const waitFor = async (id, want) => { let st = {}; for (let i = 0; i < 25 && !want.includes(st.state); i++) { await sleep(1000); st = await J("/api/reply/status?id=" + id); } return st; };
-    const r = await J("/api/reply", { id: rows[0].id, kind: "reply", body: "Thanks, got it.", send: true });
-    let rs = await waitFor(r.id, ["review", "done", "failed"]);
-    check(rs.state === "review" && rs.preview && !rs.preview.blocked && rs.preview.to.length === 1 && /Thanks, got it/.test(rs.preview.html + rs.preview.text), "Send now stops with Betterbird's own message for you to confirm" + (rs.preview ? "" : " " + JSON.stringify(rs)));
+    const colors = Object.fromEntries(["ground", "panel", "panel2", "ink", "muted", "rule", "accent", "accent-ink", "accent-soft"].map((k, i) => [k, "#10203" + i]));
+    const look = { dark: true, colors, rect: { left: 50, top: 40, width: 900, height: 600 } };
+    const r = await J("/api/reply", { id: rows[0].id, kind: "reply", body: "Thanks, got it.", send: true, look });
+    let rs = await waitFor(r.id, ["done", "failed"]);
+    check(rs.state === "done" && /^Opened in Betterbird/.test(rs.message), `a reply opens in Betterbird (${rs.state}: ${rs.message})`);
     await sleep(2500);
-    check(state().sent.length === 0, "nothing is sent before you confirm");
-    const twice = await J("/api/reply/decide", { id: r.id, action: "send" }), again = await J("/api/reply/decide", { id: r.id, action: "send" });
-    check(twice.ok && /already answered/i.test(again.error || ""), "your answer counts once");
-    rs = await waitFor(r.id, ["done", "failed"]);
-    check(rs.state === "done", `reply went through the add-on (${rs.state}: ${rs.message})`);
-    check(state().sent.length === 1, "the reply was recorded in the fake Sent folder");
-    check((rs.events || []).some(e => /^Recipients checked/.test(e.step)), "the add-on checked the recipients before sending");
-    // a brand new message with Cc and an attachment
-    const sentBefore = state().sent.length;
-    const nr = await J("/api/compose", { account: "test-one-lab", from: "test.one@lab.example", to: "Bob Example <bob@example.org>, carol@example.org", cc: "dan@example.org", bcc: "erin@example.org",
-      subject: "Hello from the lab", body: "Hi there", html: "<p>Hi <b>there</b></p>", send: true, attachments: [{ name: "note.txt", type: "text/plain", b64: Buffer.from("hello attachment").toString("base64") }] });
-    let ns = await waitFor(nr.id, ["review", "done", "failed"]);
-    check(ns.state === "review" && ns.preview.attachments.length === 1 && ns.preview.cc.join() === "dan@example.org", "the confirmation shows Betterbird's recipients and attachment");
-    await J("/api/reply/decide", { id: nr.id, action: "send" });
-    ns = await waitFor(nr.id, ["done", "failed"]);
-    check(ns.state === "done", `a new message went through the add-on (${ns.state}: ${ns.message})`);
+    check(state().sent.length === 0, "nothing is sent, even if a page asked for it");
+    const dr1 = state().dressed || [];
+    check(dr1.some(x => x.theme && x.theme.colors.toolbar === "#102031") && dr1.some(x => x.rect && x.rect.width === 900), "the window got the app's colours and size");
+    check(((await J("/api/state")).betterbird.identities || []).some(x => x.email === "test.one@lab.example"), "the app knows which addresses Betterbird can send from");
+    const fw = await waitFor((await J("/api/reply", { id: rows[0].id, kind: "forward", to: "bob@example.org", body: "" })).id, ["done", "failed"]);
+    check(fw.state === "done", `a forward opens too (${fw.state}: ${fw.message})`);
+    // a brand new message with Cc, Bcc and an attachment; then you press Send in Betterbird
+    const nr = await J("/api/compose", { from: "test.one@lab.example", to: "Bob Example <bob@example.org>, carol@example.org", cc: "dan@example.org", bcc: "erin@example.org",
+      subject: "Hello from the lab", body: "Hi there", html: "<p>Hi <b>there</b></p>", look, attachments: [{ name: "note.txt", type: "text/plain", b64: Buffer.from("hello attachment").toString("base64") }] });
+    const ns = await waitFor(nr.id, ["done", "failed"]);
+    check(ns.state === "done", `a new message opens in Betterbird (${ns.state}: ${ns.message})`);
+    await send({ cmd: "composeSend", tab: 3, to: "bob@example.org, carol@example.org", cc: "dan@example.org", bcc: "erin@example.org", subject: "Hello from the lab" });
+    await sleep(2500);
     const last = state().sent[state().sent.length - 1] || {};
-    check(state().sent.length === sentBefore + 1 && last.subject === "Hello from the lab" && last.from === "test.one@lab.example", "it was sent from the chosen address with the subject");
-    check(/bob@example.org/.test(last.to) && /carol@example.org/.test(last.to) && /dan@example.org/.test(last.cc) && /erin@example.org/.test(last.bcc), "To, Cc and Bcc arrived as typed");
-    check(last.files && last.files.length === 1 && last.files[0].name === "note.txt" && last.files[0].size === 16, "the attachment arrived with its name and size");
-    // Cancel: Betterbird's prepared message is closed and nothing is sent
-    const sentNow = state().sent.length;
-    const cr = await J("/api/compose", { account: "test-one-lab", to: "zed@example.org", subject: "Do not send", body: "x", send: true });
-    let cs = await waitFor(cr.id, ["review", "done", "failed"]);
-    await J("/api/reply/decide", { id: cr.id, action: "cancel" });
-    cs = await waitFor(cr.id, ["done", "failed"]);
-    await sleep(1500);
-    check(cs.state === "done" && /Cancelled/.test(cs.message) && state().sent.length === sentNow, `cancel sends nothing (${cs.state}: ${cs.message})`);
+    check(state().sent.length === 1 && last.subject === "Hello from the lab" && last.from === "test.one@lab.example", "Send in Betterbird sends it from the chosen address");
+    check(last.files && last.files.length === 1 && last.files[0].name === "note.txt" && last.files[0].size === 16 && /Hi there/.test(last.text || ""), "with your text and the attachment");
     const c = await J("/api/testlab/clear", {});
     check(c.removed.length === 2, "clean-up removed both fake profiles");
   }

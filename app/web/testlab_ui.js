@@ -1,7 +1,7 @@
 /* The fake Betterbird window (test edition only). It is a separate window so it can sit next to Email Sorter.
    It looks like a mail program and runs the REAL Betterbird add-on, unchanged, against a made-up mailbox (see testlab_worker.js).
    Nothing here talks to a mail server. "Sending" only puts a message in the fake Sent folder. */
-const BB = { worker: null, st: null, acct: 0, folder: 0, rows: [], sel: null, filter: '', log: [], size: 1000, allowSend: false, dock: true, wins: new Map(), rid: 1, rpcs: new Map(), cfg: null, z: 10, listSig: '' };
+const BB = { worker: null, st: null, acct: 0, folder: 0, rows: [], sel: null, filter: '', log: [], size: 1000, dock: true, wins: new Map(), rid: 1, rpcs: new Map(), cfg: null, z: 10, listSig: '' };
 const tm = t => new Date(t).toLocaleTimeString();
 const dt = ts => { const d = new Date(ts), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }); };
 const fromName = s => String(s || '').replace(/<[^>]*>/g, '').replace(/"/g, '').trim() || String(s || '');
@@ -27,7 +27,7 @@ async function bbStart(reset) {
   w.onerror = e => addLog({ at: Date.now(), text: 'The fake Betterbird crashed: ' + (e.message || 'unknown error'), level: 'bad' });
   BB.worker = w; BB.st = null; BB.sel = null; BB.rows = []; BB.listSig = '';
   const stt = await api('state');
-  w.postMessage({ cmd: 'start', token: BB.cfg.token, size: BB.size, reset: !!reset, allowSend: BB.allowSend, version: stt.app_version });
+  w.postMessage({ cmd: 'start', token: BB.cfg.token, size: BB.size, reset: !!reset, version: stt.app_version });
   document.getElementById('bb-closed')?.remove();
   drawAll();
 }
@@ -177,8 +177,6 @@ function drawDock() {
         btn('Sync now', async () => { live(); BB.worker.postMessage({ cmd: 'syncNow' }); }), btn('Check pairing', async () => { live(); BB.worker.postMessage({ cmd: 'test' }); }),
         btn('1 new email arrives', async () => { live(); await bbArrive(1); }), btn('10 new emails arrive', async () => { live(); await bbArrive(10); }),
         btn('Close it, 10 arrive, open it again', async () => { live(); await bbArrive(10, true); })),
-      h('label', { class: 'r' }, h('input', { type: 'checkbox', onchange: e => { BB.allowSend = e.target.checked; BB.worker && BB.worker.postMessage({ cmd: 'allowSend', value: BB.allowSend }); } }),
-        h('span', {}, 'Add-on option "allow sending from the app" (Email Sorter also needs Settings > Writing mail > allow sending). Nothing is really sent.')),
       h('div', { class: 'add small', id: 'bb-addon' }), h('div', { class: 'small', id: 'bb-sent' }),
       h('pre', { id: 'bb-log' }));
   }
@@ -196,7 +194,12 @@ function closeAllWrites() { BB.wins.forEach(w => w.el.remove()); BB.wins.clear()
 function onCompose(m) {
   const t = m.tab;
   if (m.op === 'close') { const w = BB.wins.get(t.id); if (w) { w.el.remove(); BB.wins.delete(t.id); } if (m.sent) { toast('Message sent (fake). It is in the fake Sent folder.'); BB.listSig = ''; drawList(); } return; }
-  if (m.op === 'hide' || m.op === 'show') { const w = BB.wins.get(t.id); if (w) w.el.style.display = m.op === 'hide' ? 'none' : ''; return; }   // minimized while you decide in the app
+  if (m.op === 'theme' || m.op === 'size') {   // the add-on gives the window the app's colours and size
+    const w = BB.wins.get(t.id); if (!w) return;
+    if (m.op === 'size') { w.el.style.width = Math.min(m.rect.width, innerWidth - 80) + 'px'; w.el.style.height = Math.min(m.rect.height, innerHeight - 60) + 'px'; }
+    else { w.el.style.background = m.theme.toolbar; w.el.style.color = m.theme.toolbar_text; w.el.querySelector('.tt').style.background = m.theme.frame; w.el.querySelectorAll('input').forEach(x => { x.style.background = m.theme.toolbar_field; x.style.color = m.theme.toolbar_field_text; }); }
+    return;
+  }
   let w = BB.wins.get(t.id);
   if (!w) w = openWrite(t);
   const set = (k, v) => { if (w.f[k].value !== v && document.activeElement !== w.f[k]) w.f[k].value = v; };

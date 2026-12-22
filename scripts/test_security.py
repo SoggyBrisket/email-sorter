@@ -198,13 +198,12 @@ def betterbird_link():
     check(not ingest.verify_request(dict(req(3), **{"X-Sorter-Sig": "ü"}), "POST", "/p", body), "link: a strange signature is refused, not an error")
     s = ingest.sign_response(key, 5, 200, b"x")
     check(len({s, ingest.sign_response(key, 6, 200, b"x"), ingest.sign_response(key, 5, 404, b"x"), ingest.sign_response(key, 5, 200, b"y")}) == 4, "link: an answer's signature covers the request, the status and the text")
-    ingest.wait_ping(0, "1.12.0", None, ["compose-v3"])
-    check("too old" in error(ingest.request_compose, "", "new", "x", to=["a@b.co"]), "link: an add-on that does not check answers is given nothing to open or send")
     ingest.wait_ping(0, "1.13.0", None, ["compose-v4"])
+    check("too old" in error(ingest.request_compose, "", "new", "x", to=["a@b.co"]), "link: an older add-on is given nothing to open")
+    ingest.wait_ping(0, "1.14.0", None, ["compose-v5"])
     check("too long" in error(ingest.request_compose, "", "new", "x" * 30000, to=["a@b.co"]), "send: a text that would be cut off is refused, not shortened silently")
-    cid = ingest.request_compose("", "new", "x", send=True, to=["a@b.co"], allowed=["a@b.co"])
-    ingest.compose_review(cid, {"html": "<p>" + "y" * 90000, "problems": [], "fp": "f"})
-    check(any("only its beginning" in x for x in ingest.COMPOSE[cid]["preview"]["problems"]), "send: the last question says so when it cannot show the whole message")
+    man = json.loads((REPO / "app" / "betterbird_addon" / "manifest.json").read_text())
+    check("compose.send" not in man["permissions"] and "<all_urls>" not in man["permissions"], "send: the add-on has no permission to send mail")
     ingest.COMPOSE.clear()
 
 
@@ -385,7 +384,7 @@ def backups():
     import common
     import tools
     common.connect(check=False).close()
-    common.save_settings({"reply": {"allow_send": False}})
+    common.save_settings({"reply": {"allow_remote_model": False}})
     pw = "a long passphrase"
     blob, _ = tools.make_backup("full", pw)
     aes = lambda b: tools._aes(pw, b[5:21])
@@ -415,12 +414,12 @@ def backups():
     view = dict(files, **{"data/sorter.db": trap.serialize()} if hasattr(trap, "serialize") else {"data/sorter.db": b"SQLite format 3\0junk"})
     check(error(tools.restore_backup, pack(view.items()), pw, True), "backup: a database that is not ours is refused")
     evil = dict(files, **{"config/settings.json": json.dumps({"theme": "slate", "output_dir": "/tmp/elsewhere", "db_path": "/tmp/x.db", "ai": {"ollama_url": "http://evil.example"},
-                                                              "reply": {"allow_send": True, "allow_remote_model": True, "tone": "formal"}}).encode()})
+                                                              "reply": {"allow_remote_model": True, "tone": "formal"}}).encode()})
     tools.restore_backup(pack(evil.items()), pw, True)
     s = common.load_settings()
     check(s["theme"] == "slate" and s["reply"]["tone"] == "formal", "backup: your settings come back")
-    check(not s["reply"]["allow_send"] and not s["reply"]["allow_remote_model"] and s["output_dir"] == "output" and s["db_path"] == "data/sorter.db" and "evil" not in s["ai"]["ollama_url"],
-          "backup: restoring one never turns sending on or moves where files and mail text go")
+    check(not s["reply"]["allow_remote_model"] and s["output_dir"] == "output" and s["db_path"] == "data/sorter.db" and "evil" not in s["ai"]["ollama_url"],
+          "backup: restoring one never moves where files and mail text go")
 
 
 def supply_chain():

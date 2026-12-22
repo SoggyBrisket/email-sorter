@@ -362,10 +362,10 @@ def restore_backup(blob, passphrase, confirm, replace_rules=True):
                 for k in ("betterbird", "security", "profiles", "profile"):
                     bk.pop(k, None)
                 bk["betterbird"] = keep["betterbird"]
-                # Where files are written, and whether mail may leave this computer, is decided here and never by a file you restore.
+                # Where files are written, and where mail text may go, is decided here and never by a file you restore.
                 for k in ("db_path", "output_dir"):
                     bk.pop(k, None)
-                for k in ("allow_send", "allow_remote_model", "max_sends_per_10min"):
+                for k in ("allow_remote_model",):
                     (bk.get("reply") if isinstance(bk.get("reply"), dict) else {}).pop(k, None)
                 (bk.get("ai") if isinstance(bk.get("ai"), dict) else {}).pop("ollama_url", None)
                 common.save_settings(bk)
@@ -469,15 +469,11 @@ def self_check():
     if ago is not None and ago < 90:
         add("bb", "Betterbird add-on", "ok", f"Connected (seen {int(ago)} s ago)" + (f", add-on {ingest.STATE.get('addon')}" if ingest.STATE.get("addon") else "") + ".")
         if ingest.STATE.get("addon") and ingest.STATE.get("wait_at") and time.time() - ingest.STATE["wait_at"] < 40:
-            add("lp", "Instant pickup (long poll)", "ok", "The add-on is waiting for replies, so Reply and Send are picked up at once.")
+            add("lp", "Instant pickup (long poll)", "ok", "The add-on is waiting for replies, so New message and Reply are picked up at once.")
         else:
             add("lp", "Instant pickup (long poll)", "warn", "The add-on is checking every 2 seconds (older add-on).", "Reinstall the add-on from Settings > Betterbird (version 1.4 or newer).")
     else:
         add("bb", "Betterbird add-on", "warn", "Not connected right now.", "Open Betterbird with the Email Sorter add-on installed, and check the pairing code in its options.")
-    rp = s["reply"]
-    add("send", "Send now", "ok" if rp.get("allow_send") else "warn",
-        "On in the app. The add-on's own option must be on too." if rp.get("allow_send") else "Off in the app (replies open in Betterbird for you to send).",
-        "" if rp.get("allow_send") else "Settings > Writing mail, or press Send now in the reply window.")
     try:
         import replies
         r = replies.test_ai()

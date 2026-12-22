@@ -65,7 +65,10 @@ function modal(title, body, buttons, wide, opts = {}) {
   const userClose = () => { if (opts.guardClose && opts.guardClose() === false) return; close(); };
   const onKey = e => { if (e.key === 'Escape' && layer && layer === root.lastElementChild) userClose(); };
   document.addEventListener('keydown', onKey);
-  const foot = h('footer', {}, (buttons || []).map(b => h('button', { class: b.cls || '', onclick: guard(async () => { if (await b.run?.(close) !== false && !b.keep) close(); }) }, b.label)));
+  const foot = h('footer', {}, (buttons || []).map(b => h('button', { class: b.cls || '', onclick: guard(async e => {
+    const btn = e.currentTarget; btn.disabled = true;      // a second press while it is working must not do it twice
+    try { if (await b.run?.(close) !== false && !b.keep) close(); } finally { btn.disabled = false; }
+  }) }, b.label)));
   const box = h('div', { class: 'modal' + (wide ? ' wide' : ''), role: 'dialog', 'aria-label': title },
     h('header', {}, h('h2', {}, title), h('button', { class: 'ghost', onclick: userClose, 'aria-label': 'Close' }, '✕')), h('div', { class: 'body' }, body), foot);
   layer = h('div', { class: 'back', onmousedown: e => { if (e.target === layer && !opts.sticky) userClose(); } }, box);
@@ -275,7 +278,7 @@ function drawNav(force) {
   wrap.append(moreBtn);
   const settingsBtn = h('button', { class: 'nav-btn nav-settings' + (S.tab === 'settings' ? ' on' : ''), type: 'button', onclick: () => { closePop(); go('settings'); } }, '⚙', h('span', { class: 'txt' }, 'Settings'));
   box.innerHTML = '';
-  box.append(picker, h('button', { class: 'primary nav-compose', type: 'button', onclick: () => { closePop(); composeNew(); } }, '✎', h('span', { class: 'txt' }, 'New message')), wrap, settingsBtn);
+  box.append(picker, h('button', { class: 'primary nav-compose', type: 'button', onclick: () => { closePop(); guard(writeNew)(); } }, '✎', h('span', { class: 'txt' }, 'New message')), wrap, settingsBtn);
 
   // not enough room: the last items of the bar move under More by themselves
   const spill = [];
@@ -335,16 +338,16 @@ async function refresh(redraw = true) {
 const verNum = v => String(v || '').split('.').map(x => parseInt(x, 10) || 0);
 const verLess = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 function addonProblem(bb) {
-  const have = bb.addon || '', need = bb.addon_needed || '1.13.0', mine = bb.addon_bundled || need;
+  const have = bb.addon || '', need = bb.addon_needed || '1.14.0', mine = bb.addon_bundled || need;
   if (have && !verLess(have, need)) return `Betterbird is running add-on ${have}, which this app (version ${S.st.app_version}) does not recognise. Update the app (Settings > Update), or install the add-on that comes with this app (${mine}).`;
-  return `Betterbird is running add-on ${have || 'an older version'}; writing and sending from this app needs ${need} or newer, which also closes a security hole in the link between the two. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
+  return `Betterbird is running add-on ${have || 'an older version'}; New message and Reply need ${need} or newer. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
 }
 /* Banner: shown while Betterbird is not running (new mail cannot arrive then). The button opens it, hidden or as set in Settings > App. */
 function drawBanner() {
   const b = $('#banner'), a = S.st.app?.betterbird;
   const name = a ? a.name.charAt(0).toUpperCase() + a.name.slice(1) : 'Betterbird';
   const bb = S.st.betterbird || {};
-  if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an add-on older than 1.13 is never handed mail to open or send (it could reach the wrong person)
+  if (bb.connected && !bb.compose_ready && !S.ui.oldAddonOk) {   // an older add-on is never handed anything to open
     b.hidden = false; b.innerHTML = '';
     b.append(h('span', {}, addonProblem(bb) + ' Syncing still works.'), h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onclick: guard(saveAddon) }, 'Save the add-on to Downloads'),

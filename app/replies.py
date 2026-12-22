@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 
 import common
-from common import CONFIG_DIR, kv_get, kv_set, load_settings, read_json, write_json
+from common import CONFIG_DIR, load_settings, read_json, write_json
 
 USER_FILE = CONFIG_DIR / "replies_user.json"
 _gen_lock = threading.Lock()
@@ -178,20 +178,3 @@ def test_ai():
         return {"ok": True, "message": f"Connected to {model}.", "sample": tidy(text)[:200]}
     except Exception as e:
         return {"ok": False, "message": str(e)[:300]}
-
-
-# ---------- sending log and limit (sending is done by the Betterbird add-on; see ingest.py) ----------
-
-def send_log():
-    return kv_get("sendlog", [])
-
-
-def log_send(entry):
-    log = send_log()
-    log.append(dict(entry, at=time.strftime("%Y-%m-%d %H:%M:%S"), t=time.time()))
-    kv_set("sendlog", log[-200:])
-
-
-def sends_recently(minutes=10):
-    cutoff = time.time() - minutes * 60
-    return sum(1 for e in send_log() if e.get("t", 0) > cutoff)

@@ -39,3 +39,23 @@ jobs:
       - name: The same with full page heap (stops at the first access outside a heap block)
         shell: pwsh
         run: python scripts/win_app_check.py "$env:LOCALAPPDATA/EmailSorter" --rounds 4 --pageheap
+  betterbird:
+    # The write window in the real Betterbird: the real add-on, the real app, a throw-away profile without a mail server.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.14"
+      - name: Write window in Betterbird
+        shell: pwsh
+        run: |
+          try { Invoke-WebRequest "https://www.betterbird.eu/downloads/get.php?os=win&lang=en-US&version=release" -OutFile betterbird-setup.exe -ErrorAction Stop }
+          catch { "::warning::Betterbird could not be downloaded, so the write window was not checked: $_"; exit 0 }
+          $s = Get-AuthenticodeSignature betterbird-setup.exe
+          if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notmatch "Jorg Knobloch") { throw "The Betterbird installer is not signed by its maker: $($s.Status) $($s.SignerCertificate.Subject)" }
+          Start-Process ./betterbird-setup.exe -ArgumentList "/S" -Wait
+          python scripts/win_betterbird_check.py "C:\Program Files\Betterbird\betterbird.exe" shots

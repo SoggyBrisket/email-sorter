@@ -62,7 +62,7 @@ DEFAULT_SETTINGS = {
     # order = item ids in the order they should appear (empty = built-in order), hidden_cats = categories (or "Category > Sub") left out of the side bar
     "menu": {"placement": {}, "order": [], "hidden_cats": []},
     "reply": {"my_name": "", "signature": "", "signatures": {}, "tone": "friendly", "language": "English", "model": "",
-              "allow_remote_model": False, "allow_send": False, "max_sends_per_10min": 10},
+              "allow_remote_model": False},
 }
 
 

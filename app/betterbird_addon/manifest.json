@@ -1,12 +1,12 @@
 {
   "manifest_version": 2,
   "name": "Email Sorter sync",
-  "version": "1.13.0",
-  "description": "Sends your mail to the Email Sorter app running on this computer (127.0.0.1) so it can sort it, and opens reply windows the app asks for. It sends a reply only when you press Send in the app and have switched sending on in both places. Nothing leaves your computer.",
+  "version": "1.14.0",
+  "description": "Sends your mail to the Email Sorter app running on this computer (127.0.0.1) so it can sort it, and opens the write window when you press New message or Reply in the app. It cannot send mail: you press Send in Betterbird. Nothing leaves your computer.",
   "browser_specific_settings": {
     "gecko": { "id": "email-sorter-sync@localhost", "strict_min_version": "115.0" }
   },
-  "permissions": ["accountsRead", "messagesRead", "compose", "compose.send", "storage", "alarms", "notifications", "http://127.0.0.1/*"],
+  "permissions": ["accountsRead", "messagesRead", "compose", "theme", "storage", "alarms", "notifications", "http://127.0.0.1/*"],
   "background": { "scripts": ["sign.js", "background.js"] },
   "browser_action": {
     "default_title": "Sync with Email Sorter",

@@ -147,6 +147,6 @@ async function toolCheck(page) {
     d.checks.forEach(c => box.append(h('div', { class: 'card col', style: 'gap:2px' }, h('div', { class: 'row' }, h('span', { class: 'pill' + (c.status === 'fail' ? ' error' : '') }, icon[c.status] + ' ' + c.status), h('b', {}, c.title)),
       h('div', {}, c.detail), c.fix ? h('div', { class: 'small muted' }, 'Fix: ' + c.fix) : null)));
   });
-  page.append(h('div', { class: 'card col' }, h('p', { class: 'lead', style: 'margin:0' }, 'Checks this computer\'s setup: database, folders, the Betterbird add-on, Send now, and the local reply AI. It only reads state and sends nothing.'), h('div', {}, h('button', { class: 'primary', onclick: run }, 'Run the checks'))), box);
+  page.append(h('div', { class: 'card col' }, h('p', { class: 'lead', style: 'margin:0' }, 'Checks this computer\'s setup: database, folders, the Betterbird add-on and the local reply AI. It only reads state and sends nothing.'), h('div', {}, h('button', { class: 'primary', onclick: run }, 'Run the checks'))), box);
   run();
 }

@@ -92,59 +92,6 @@ function ruleModal({ account, rule, email, prefill, prefillCat, title, onSaved }
   build(); refreshPreview();
 }
 
-/* ---------- reply / forward: Betterbird opens or sends it; this app never has your mail password ---------- */
-async function postReply(payload, opts = {}) {
-  const r = await api(opts.endpoint || 'reply', { body: payload });
-  toast(payload.send ? 'Sending through Betterbird…' : 'Sent to Betterbird…');
-  const line = h('div', { class: 'small muted' }), box = h('div', { class: 'timeline', style: 'position:fixed;right:14px;bottom:14px;z-index:90;max-width:340px;background:var(--panel,#fff);color:var(--ink,#111);border:1px solid var(--rule,#ccc);border-radius:8px;padding:10px 12px;box-shadow:0 4px 18px #0003' },
-    h('div', { class: 'row' }, h('b', {}, payload.send ? 'Sending' : 'Opening in Betterbird'), h('span', { class: 'spacer' }), h('button', { class: 'small ghost', onclick: () => box.remove() }, '✕')), line);
-  document.body.append(box);
-  const draw = st => { line.innerHTML = ''; (st.events || []).forEach(e => line.append(h('div', {}, `+${e.at}s  ${e.step}`))); if (st.state === 'queued') line.append(h('div', {}, `+${st.elapsed}s  waiting for the add-on…`)); };
-  (async () => {
-  // Send now: the add-on prepares the message in Betterbird and stops; opts.onReview shows Betterbird's own message and asks you.
-  let until = Date.now() + 150000, i = 0, asked = false;
-  while (Date.now() < until) {
-    await new Promise(res => setTimeout(res, i++ < 10 ? 500 : 1500));
-    const st = await api('reply/status?id=' + encodeURIComponent(r.id)).catch(() => null); if (!st) return;
-    if (box.isConnected) draw(st);
-    if (st.state === 'review' && !st.decision && !asked) { asked = true; try { await opts.onReview?.(r.id, st); } catch (e) { toast(e.message, true); } until = Date.now() + 120000; continue; }
-    if (st.state === 'review') { until = Math.max(until, Date.now() + 60000); continue; }
-    if (st.state === 'done') { toast(st.message || 'Done', !/^(Sent|Opened|Cancelled)/.test(st.message || '')); setTimeout(() => box.remove(), 15000); try { await opts.onDone?.(st); } catch (e) {} return; }
-    if (st.state === 'failed' || st.state === 'gone') { toast(st.message, true); try { opts.onFail?.(st); } catch (e) {} return; }
-  }
-  toast('Betterbird has not answered. Is it running with the add-on?', true);
-  })();
-  return r;
-}
-
-/* The last question before anything is sent: Betterbird's own message, read back from its compose window, exactly as it would go out.
-   Resolves once you have answered (send, cancel, or check it in Betterbird). Closing this window counts as cancel. */
-function reviewSend(id, st) {
-  const p = st.preview || {}, list = a => (a || []).join(', ');
-  const row = (k, v, bad) => v ? h('div', {}, h('b', {}, k + ': '), bad ? h('span', { style: 'color:var(--bad)' }, v) : v) : null;
-  const frame = h('iframe', { sandbox: '', referrerpolicy: 'no-referrer', title: 'The message as Betterbird has it', style: 'width:100%;height:300px;border:1px solid var(--rule);border-radius:6px;background:#fff' });
-  frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
-    '<style>body{font:14px/1.5 system-ui,sans-serif;margin:12px;color:#111}blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:10px;color:#555}</style>' +
-    (p.html || '<pre style="white-space:pre-wrap;font:inherit">' + esc(p.text || '') + '</pre>');
-  return new Promise(resolve => {
-    let answered = false;
-    const answer = action => async () => { answered = true; await api('reply/decide', { body: { id, action } }); resolve(action); };
-    const body = h('div', { class: 'col' },
-      p.blocked ? h('div', { class: 'alert lv3', style: 'border-radius:6px' }, h('b', {}, 'Not sent. '), 'The message in Betterbird did not pass the checks:')
-        : h('div', { class: 'small muted' }, 'This is the message Betterbird has ready, read back from its compose window. It is sent exactly like this when you press Send. It cannot be recalled.'),
-      (p.problems || []).length ? h('ul', { style: 'margin:0;color:' + (p.blocked ? 'var(--bad)' : 'var(--warn)') }, p.problems.map(x => h('li', {}, x))) : null,
-      row('From', p.from || "Betterbird's default address"), row('To', list(p.to)), row('Cc', list(p.cc)), row('Bcc', list(p.bcc)),
-      row('Subject', p.subject || '(no subject)', !p.subject),
-      (p.attachments || []).length ? row('Attachments', p.attachments.map(a => a.name + (a.size ? ` (${fileSize(a.size)})` : '')).join(', ')) : null,
-      frame);
-    const buttons = p.blocked
-      ? [{ label: 'Discard it in Betterbird', run: answer('cancel') }, { label: 'Show it in Betterbird', cls: 'primary', run: answer('keep') }]
-      : [{ label: 'Cancel', run: answer('cancel') }, { label: 'Check it in Betterbird', run: answer('keep') }, { label: 'Send', cls: 'primary', run: answer('send') }];
-    modal(p.blocked ? 'Not sent' : 'Send this?', body, buttons, true, { stack: true, sticky: true,
-      onclose: () => { if (!answered) { answered = true; api('reply/decide', { body: { id, action: 'cancel' } }).catch(() => {}).finally(() => resolve('cancel')); } } });
-  });
-}
-
 /* Small rich-text box for replies: bold, italic, underline, lists, quote, link. Only plain formatting is kept (the app cleans it again
    before it goes to Betterbird). `.value` reads and writes plain text, so templates and the local AI work with it unchanged. */
 function richEditor(placeholder) {
@@ -276,9 +223,10 @@ VIEWS.mail = async function () {
           h('span', { class: 'small muted' }, m.source ? ({ rule: 'built-in rule ' + (m.rule_id || ''), user: 'your rule ' + (m.rule_id || ''), ai: 'AI', manual: 'moved by you' }[m.source] || m.source) : ''),
           m.labels.filter(l => !/^(inbox|spam|trash|sent|drafts|archive)$/i.test(l)).slice(0, 5).map(l => h('span', { class: 'pill' }, l))),
         h('div', { class: 'row', style: 'margin-top:10px' },
-          h('button', { class: 'small primary', onclick: () => composer({ kind: 'reply', m }) }, 'Reply'),
-          m.can_reply_all ? h('button', { class: 'small', onclick: () => composer({ kind: 'replyAll', m }) }, 'Reply all') : null,
-          h('button', { class: 'small', onclick: () => composer({ kind: 'forward', m }) }, 'Forward'), moveBtn,
+          h('button', { class: 'small primary', onclick: guard(() => writeNow('reply', m)) }, 'Reply'),
+          m.can_reply_all ? h('button', { class: 'small', onclick: guard(() => writeNow('replyAll', m)) }, 'Reply all') : null,
+          h('button', { class: 'small', onclick: guard(() => writeNow('forward', m)) }, 'Forward'),
+          h('button', { class: 'small', title: 'Ready-made replies and the AI on this computer', onclick: () => composer({ kind: 'reply', m }) }, 'Reply with help…'), moveBtn,
           h('button', { class: 'small', onclick: () => ruleModal({ account: m.account, email: m, title: 'Make a rule from this email', onSaved: again }) }, 'Make rule…'),
           m.blocked_images ? h('button', { class: 'small', onclick: () => open(m.id, true) }, `Show ${m.blocked_images} blocked image(s)`) : null,
           h('button', { class: 'small ghost', onclick: () => { hdrs.style.display = hdrs.style.display === 'none' ? 'block' : 'none'; } }, 'Headers'),

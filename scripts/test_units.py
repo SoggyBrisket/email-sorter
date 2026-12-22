@@ -62,9 +62,8 @@ def main():
     check(raises(lambda: ao("a@b", "Cc"), "Cc"), "addresses: no dot after the @ is refused, and the field is named")
     check(raises(lambda: ao("a@x.com, bad address", "Bcc")), "addresses: one bad entry refuses the whole field")
     many = ", ".join(f"u{i}@x.com" for i in range(21))
-    check(raises(lambda: server.recipients_of({"to": many}, True), "At most"), "recipients: more than 20 is refused")
-    check(raises(lambda: server.recipients_of({"to": ""}, True), "at least one"), "recipients: sending needs one")
-    check(server.recipients_of({"to": ""}, False) == ([], [], []), "recipients: opening a window does not")
+    check(raises(lambda: server.recipients_of({"to": many}), "At most"), "recipients: more than 20 is refused")
+    check(server.recipients_of({"to": ""}) == ([], [], []), "recipients: none is fine, you can type them in Betterbird")
 
     # ----- attachments -----
     def f(name="a.txt", data=b"hello", typ="text/plain"):
@@ -80,42 +79,29 @@ def main():
     mid = base64.b64encode(b"\0" * 9_000_000).decode()
     check(raises(lambda: server.files_of({"attachments": [{"name": f"m{i}", "type": "a/b", "b64": mid} for i in range(3)]}), "together"), "attachments: more than 20 MB together is refused")
 
-    # ----- the send gate -----
-    check(raises(lambda: server.check_may_send({"allow_send": False}), "turned off"), "send gate: refused while sending is off in the app")
-    check(not raises(lambda: server.check_may_send({"allow_send": True, "max_sends_per_10min": 10})), "send gate: open when sending is on")
-
-    # ----- only an add-on that checks recipients is handed anything to open or send (add-on 1.9 sent a new message to the wrong person) -----
+    # ----- only a current add-on is handed anything to open (add-on 1.9 sent a new message to the wrong person) -----
     import ingest
     import time as _t
     ingest.STATE["last_seen"] = _t.time()
     ingest.STATE["caps_at"] = 0
-    ingest.wait_ping(0, "1.9.1", None, None)   # an old add-on: no capabilities
-    check(raises(lambda: ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=["me@x.test"]), "too old"),
-          "compose: refused while only an old add-on is connected")
-    ingest.wait_ping(0, "1.11.0", None, ["compose-v4"])
-    check(raises(lambda: ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=[]), "no recipient"),
-          "compose: a send without the confirmed recipients is refused")
-    check(raises(lambda: ingest.request_compose("", "reply", "hi", "", False, [], {}, allowed=["a@x.test"]), "message-id"),
-          "compose: a reply without a message id is refused")
-    cid = ingest.request_compose("", "new", "hi", "", True, ["Me@X.test"], {}, allowed=["Me@X.test"])
+    ingest.wait_ping(0, "1.13.0", None, ["compose-v4"])   # an older add-on, which could still send
+    check(raises(lambda: ingest.request_compose("", "new", "hi", to=["me@x.test"]), "too old"), "compose: refused while only an old add-on is connected")
+    V5 = ["compose-v5"]
+    ingest.wait_ping(0, "1.14.0", None, V5, [{"email": "Me@X.test", "name": " Me  Too "}, {"email": "me@x.test"}, {"email": "no address"}, "junk", {"email": 'a"<b@x.test'}])
+    check(ingest.identities() == [{"email": "me@x.test", "name": "Me Too"}], "compose: the addresses Betterbird can send from are kept, cleaned")
+    check(raises(lambda: ingest.request_compose("", "reply", "hi"), "message-id"), "compose: a reply without a message id is refused")
+    look = {"dark": 1, "colors": {k: "#A1b2c3" for k in ingest.LOOK_COLORS}, "rect": {"left": -5, "top": 0, "width": 900, "height": 600}}
+    cid = ingest.request_compose("", "new", "hi", to=["Me@X.test"], look=look)
     check(ingest.ping(False)["compose"] == [], "compose: an add-on without the capability is never handed the request")
-    got = ingest.wait_ping(0, "1.11.0", None, ["compose-v4"])["compose"]
-    check(len(got) == 1 and got[0]["id"] == cid and got[0]["allowed"] == ["me@x.test"] and got[0]["kind"] == "new", "compose: the new add-on gets it with the confirmed recipients")
+    got = ingest.wait_ping(0, "1.14.0", None, V5)["compose"]
+    check(len(got) == 1 and got[0]["id"] == cid and got[0]["to"] == ["Me@X.test"] and got[0]["kind"] == "new" and "send" not in got[0], "compose: the current add-on gets it, and it holds no order to send")
+    check(got[0]["look"] == {"colors": {k: "#a1b2c3" for k in ingest.LOOK_COLORS}, "dark": True, "rect": look["rect"]}, "look: colours and place reach the add-on")
+    cl = ingest.clean_look
+    check(cl({"colors": dict(look["colors"], ink="red;}")}) == {} and cl({"rect": {"left": 0, "top": 0, "width": 9e9, "height": 1}}) == {} and cl("x") == {} and cl({"rect": {"left": "a"}}) == {}, "look: anything that is not a colour or a sensible size is dropped")
+    ingest.compose_done(cid, True, "Opened in Betterbird. Press Send there.")
+    check(ingest.compose_status(cid)["state"] == "done", "compose: the add-on's answer ends the request")
     check(server.reply_all_of("a@x.test *me@x.test b@y.test me2@x.test", ["me2@x.test"]) == ["a@x.test", "b@y.test"], "reply all: your own addresses are left out")
-    # Send now waits for you: the add-on reports Betterbird's message, you answer once, and the add-on gets your answer
-    check(raises(lambda: ingest.compose_decide(cid, "send"), "no longer waiting"), "review: no answer before Betterbird's message is shown")
-    ingest.compose_review(cid, {"from": "me@x.test", "to": ["Me <me@x.test>"], "subject": "hi", "html": "<p>hi <script>x()</script><img src=http://t.test/p.gif></p>", "fp": "abc", "problems": [], "blocked": False})
-    st = ingest.compose_status(cid)
-    check(st["state"] == "review" and "script" not in st["preview"]["html"] and "img" not in st["preview"]["html"], "review: Betterbird's message is shown, cleaned (no scripts, no remote images)")
-    check(ingest.wait_ping(0, "1.12.0", None, ["compose-v4"])["decisions"] == [], "review: nothing goes to the add-on before you answer")
-    ingest.compose_decide(cid, "send")
-    check(raises(lambda: ingest.compose_decide(cid, "send"), "already"), "review: you answer once")
-    dec = ingest.wait_ping(0, "1.12.0", None, ["compose-v4"])["decisions"]
-    check(dec == [{"id": cid, "decision": "send", "fp": "abc"}], "review: the add-on gets your answer with what you saw")
-    cid2 = ingest.request_compose("", "new", "hi", "", True, ["me@x.test"], {}, allowed=["me@x.test"])
-    ingest.wait_ping(0, "1.12.0", None, ["compose-v4"])
-    ingest.compose_review(cid2, {"to": ["x@evil.test"], "problems": ["It would also go to x@evil.test"], "blocked": True, "fp": "z"})
-    check(raises(lambda: ingest.compose_decide(cid2, "send"), "did not pass"), "review: a message that failed the checks cannot be sent")
+    check(not hasattr(server, "check_may_send") and "allow_send" not in common.DEFAULT_SETTINGS["reply"], "sending: the app has no way to send")
     ingest.COMPOSE.clear()
 
     # ----- one-time links for extra windows (the fake Betterbird) -----
@@ -158,15 +144,15 @@ def main():
     import updater
     rel = lambda tag, names, pre=False: {"tag_name": tag, "prerelease": pre, "html_url": "u", "body": "", "assets": [{"name": n, "browser_download_url": "https://x/" + n, "size": 5} for n in names]}
     rs = [rel("test-v2026.12.22.1", ["EmailSorter-Setup-2026.12.22.1-Test.exe", "SHA256SUMS.txt"], True),
-          rel("v2026.12.21.9", ["EmailSorter-Setup-2026.12.21.9.exe", "SHA256SUMS.txt"]),
-          rel("v2026.12.21.10", ["EmailSorter-Setup-2026.12.21.10.exe", "SHA256SUMS.txt"]),
+          rel("v2099.1.1.9", ["EmailSorter-Setup-2099.1.1.9.exe", "SHA256SUMS.txt"]),
+          rel("v2099.1.1.10", ["EmailSorter-Setup-2099.1.1.10.exe", "SHA256SUMS.txt"]),
           rel("v2026.12.21.01", []), rel("v2026.12.20.5", ["EmailSorter-Setup-2026.12.20.5.exe", "SHA256SUMS.txt"])]
     p = updater.pick(rs, False, "2026.12.21.7")
-    check(p and p["version"] == "2026.12.21.10" and p["setup"]["name"] == "EmailSorter-Setup-2026.12.21.10.exe", "update: the newest normal release is offered (10 is newer than 9)")
+    check(p and p["version"] == "2099.1.1.10" and p["setup"]["name"] == "EmailSorter-Setup-2099.1.1.10.exe", "update: the newest normal release is offered (10 is newer than 9)")
     check(updater.pick(rs, True, "2026.12.21.7")["setup"]["name"].endswith("-Test.exe"), "update: the test edition only follows test releases")
-    check(updater.pick(rs, False, "2026.12.21.10") is None, "update: nothing is offered when you have the newest")
+    check(updater.pick(rs, False, "2099.1.1.10") is None, "update: nothing is offered when you have the newest")
     good = b"installer bytes"
-    sums = (hashlib.sha256(good).hexdigest() + "  EmailSorter-Setup-2026.12.21.10.exe\n").encode()
+    sums = (hashlib.sha256(good).hexdigest() + "  EmailSorter-Setup-2099.1.1.10.exe\n").encode()
     calls = {"setup": good}
     updater._releases = lambda: rs
     updater.installed_with_setup = lambda root=None: True
@@ -181,11 +167,11 @@ def main():
     updater.subprocess.Popen = lambda *a, **k: started.append(a[0]) or Setup()
     updater.time.sleep = lambda s: None
     calls["setup"] = b"tampered"
-    check(raises(lambda: updater.download_and_run("2026.12.21.10"), "does not match") and not started, "update: an installer that does not match the checksum is never started")
+    check(raises(lambda: updater.download_and_run("2099.1.1.10"), "does not match") and not started, "update: an installer that does not match the checksum is never started")
     calls["setup"] = good
-    check(raises(lambda: updater.download_and_run("2026.12.21.9"), "no longer offered") and not started, "update: only the version you were shown is installed")
-    r = updater.download_and_run("2026.12.21.10")
-    check(started and "/UPDATE=1" in started[0] and r["version"] == "2026.12.21.10", "update: a matching installer is started in update mode")
+    check(raises(lambda: updater.download_and_run("2099.1.1.9"), "no longer offered") and not started, "update: only the version you were shown is installed")
+    r = updater.download_and_run("2099.1.1.10")
+    check(started and "/UPDATE=1" in started[0] and r["version"] == "2099.1.1.10", "update: a matching installer is started in update mode")
 
     # ----- installing a newer zip over an installed copy keeps your data and own rules -----
     import install
