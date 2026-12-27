@@ -48,6 +48,16 @@ function Make($r) {
 }
 
 $failed = 0; $why = ''
+function Setting { try { return [string]$notifier.get_Setting() } catch { return '' } }
+$setting = Setting
+if (-not $setting) {
+  # Windows drops scheduled notifications of an app that has never shown one, without an error. So the first one is shown unseen and taken away again.
+  $first = New-Object Windows.UI.Notifications.ToastNotification (Make @{ title = 'Email Sorter' })
+  $first.SuppressPopup = $true; $first.Tag = 'first'; $first.Group = $job.group
+  $notifier.Show($first)
+  for ($i = 0; $i -lt 20 -and -not $setting; $i++) { Start-Sleep -Milliseconds 250; $setting = Setting }
+  [Windows.UI.Notifications.ToastNotificationManager]::History.Remove('first', $job.group, $job.app)
+}
 if ($job.show) { $notifier.Show((New-Object Windows.UI.Notifications.ToastNotification (Make $job.show))) }
 elseif (-not $job.look) {
   $want = @{}; foreach ($r in @($job.add)) { if ($r) { $want[$r.tag] = $r } }
@@ -65,7 +75,6 @@ elseif (-not $job.look) {
     } catch { if ($r.at -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { $failed++; $why = $_.Exception.Message } }
   }
 }
-$setting = ''; try { $setting = [string]$notifier.get_Setting() } catch { $setting = '' }
 $seen = @(); if ($job.seen) { $seen = @([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($job.app) | Where-Object { $_.Group -eq $job.group } | ForEach-Object { $_.Tag }) }
 $tags = @(@($notifier.GetScheduledToastNotifications()) | Where-Object { $_.Group -eq $job.group } | ForEach-Object { $_.Tag })
 [Console]::Out.Write((ConvertTo-Json -Compress @{ setting = $setting; tags = $tags; seen = $seen; failed = $failed; why = $why }))
