@@ -95,6 +95,14 @@ Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\python\pythonw.exe"; Paramet
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app.pyw"""; WorkingDir: "{app}"; Description: "Open {#AppTitle}"; Flags: nowait postinstall skipifsilent
 Filename: "{win}\explorer.exe"; Parameters: "/select,""{app}\betterbird_addon\email-sorter-betterbird.xpi"""; Flags: nowait skipifsilent; Tasks: showaddon
 
+[UninstallRun]
+; Calendar reminders are handed to Windows ahead of time: take them back, or they would still appear after the app is gone.
+Filename: "{app}\python\python.exe"; Parameters: """{app}\toasts.py"" --clear"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "ClearReminders"
+
+[Registry]
+; Written by the app itself (toasts.py): the name and icon Windows shows on the reminders.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserId}"; Flags: dontcreatekey uninsdeletekey
+
 [Code]
 var
   BackedUp: Boolean;

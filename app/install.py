@@ -67,6 +67,12 @@ def main():
     dst = target_dir()
     if "--uninstall" in sys.argv:
         sys.path.insert(0, str(dst if dst.exists() else HERE))
+        try:   # reminders already handed to Windows would still appear after the app is gone
+            import toasts
+            if toasts.available():
+                toasts.sync([])
+        except Exception as e:
+            print("Reminders could not be taken out of Windows:", e)
         import shortcut
         for p in shortcut.remove():
             print("Removed", p)

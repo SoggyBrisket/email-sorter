@@ -104,7 +104,7 @@ def main():
         # every list and page the app reads answers (a slip in one of them once broke it without any other test noticing)
         acct = urllib.parse.quote(get(PORT_TEST, cookie, "state")[1]["settings"]["profiles"][0]["id"])
         for path in ("state", "messages", "risk", "risk/breaches", "labels", "senders", "fs", "themes", "reports", "rules", "coverage", "config/files", "contacts?q=te&", "write/start?kind=new&", "send/status", "drafts",
-                     "reply/user-templates", "tools/senders", "tools/removed", "tools/duplicates", "tools/attachments", "tools/digest", "tools/selfcheck", "aliases", "services", "links"):
+                     "reply/user-templates", "tools/senders", "tools/removed", "tools/duplicates", "tools/attachments", "tools/digest", "tools/selfcheck", "aliases", "services", "links", "calendar?from=2026-01-01&to=2026-01-31&"):
             code, body = get(PORT_TEST, cookie, path + ("" if "?" in path else "?") + "account=" + acct)
             if code != 200:
                 bad.append(f"GET {path} answers {code}: {body.get('error')}")
