@@ -2,6 +2,11 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## Unreleased
+- **An Advanced tab, and a shorter bar.** The bar now has the everyday things: Inbox, Sent, Drafts, Calendar, and the other folders under More. Import and profiles, Rules, Reports, Links, Tools, Not sorted, Linked to another profile and Addresses are together under **Advanced**, each with a line on what it is for.
+- Import and profiles stays in the bar until the first mail is imported.
+- **A menu you arranged yourself stays as it was.** Settings > Menu can put any item under Advanced, and has a button that moves all of the deeper features there in one go.
+
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).
 - **Fixed: the freeze when you click through emails quickly.** The app opens the last one you clicked and skips the ones in between. An older email can no longer replace the one you selected. This covers Mail, Urgent and Data breach notices.

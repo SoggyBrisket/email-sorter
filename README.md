@@ -13,7 +13,7 @@ All screenshots use the built-in **fake demo mailbox**. No real mail is shown an
 - **Sorts** mail into categories (Finance / Banking, Shopping, Accounts, Marketing, ...) with counts, using a big rule set you can edit. Your own rules always win, and mail you move by hand stays where you put it.
 - **Urgent:** urgent mail from every category: account closures, sign-in alerts, bills due, fraud, expiring things, legal notices, and a grouped list of data-breach notices.
 - **Filters:** writes Proton Sieve blocks and a Gmail `filters.xml`. **Nothing is applied for you**; you paste or import them yourself.
-- **A small email client:** opens on your inbox with a top bar (folders, Rules, Reports, Tools) and a side bar for Urgent and your sorting categories (you choose what is in the bar, under **More**, or hidden in Settings > Menu), conversations, search, "Make rule..." and remote images blocked. A full write window for new messages, replies and forwards (formatting, pictures, tables, attachments, signatures, contacts, drafts, ready-made replies and a local reply AI). Emails go out through your Betterbird accounts without opening a Betterbird window, each one only after you confirmed it (add-on 1.15 or newer). The app never changes or deletes anything in your mailbox.
+- **A small email client:** opens on your inbox with a top bar for everyday mail (folders, Calendar), an **Advanced** tab for the deeper features (import, rules, reports, tools) and a side bar for Urgent and your sorting categories (you choose what is in the bar, under **More**, under **Advanced**, or hidden in Settings > Menu), conversations, search, "Make rule..." and remote images blocked. A full write window for new messages, replies and forwards (formatting, pictures, tables, attachments, signatures, contacts, drafts, ready-made replies and a local reply AI). Emails go out through your Betterbird accounts without opening a Betterbird window, each one only after you confirmed it (add-on 1.15 or newer). The app never changes or deletes anything in your mailbox.
 - **Calendar:** events and reminders kept on your computer, with Windows notifications that also come when the app is closed.
 - **Many mailboxes:** several Gmail accounts, Proton with aliases nested under the main address, Outlook/other via Betterbird. Shows which online accounts are tied to an address, and which mail was moved from one address to another.
 - **Betterbird add-on:** new mail is pushed to the app as it arrives (signed, paired by a code).
@@ -31,10 +31,11 @@ All screenshots use the built-in **fake demo mailbox**. No real mail is shown an
 </tr>
 <tr>
 <td><img src="docs/screenshots/04c-categories.png" alt="Side bar with Urgent and the categories"><br><sub>Side bar: Urgent and the categories; the arrow opens the sub-categories</sub></td>
-<td><img src="docs/screenshots/10b-settings-menu.png" alt="Settings, Menu"><br><sub>Settings > Menu: in the bar, under More or hidden, and the order</sub></td>
+<td><img src="docs/screenshots/10b-settings-menu.png" alt="Settings, Menu"><br><sub>Settings > Menu: in the bar, under More, under Advanced or hidden, and the order</sub></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/screenshots/11-fake-betterbird.png" alt="The fake Betterbird window"><br><sub>Test edition: the fake Betterbird in its own window, running the real add-on</sub></td>
+<td><img src="docs/screenshots/02b-advanced.png" alt="The Advanced tab"><br><sub>Advanced: the deeper features in one place</sub></td>
+<td><img src="docs/screenshots/11-fake-betterbird.png" alt="The fake Betterbird window"><br><sub>Test edition: the fake Betterbird in its own window, running the real add-on</sub></td>
 </tr>
 </table>
 
@@ -55,10 +56,10 @@ Windows may show a blue "Windows protected your PC" (SmartScreen) page, because 
 ## First run in five steps
 
 1. Open **Email Sorter** from the desktop shortcut. Choose *Not now* or set a PIN when it offers one.
-2. **More > Import and profiles > Add profile...** (it is under **More** in the top bar; Settings > Menu can move it into the bar.) Pick the kind (Proton, Gmail, ...) and the export folder. Press **Choose...** The folder is only read.
+2. **Import and profiles > Add profile...** (The app opens there the first time. Once mail is imported it is under **Advanced**; Settings > Menu can move it into the bar.) Pick the kind (Proton, Gmail, ...) and the export folder. Press **Choose...** The folder is only read.
 3. Press **Quick run**. It imports, sorts with rules and writes the reports (no AI, no network).
 4. Look at the categories, open **Mail**, press **Make rule...** on any message to teach it.
-5. Open **Urgent** for urgent mail and **Reports** for your filter files.
+5. Open **Urgent** for urgent mail and **Advanced > Reports** for your filter files.
 
 Want to look around first? Use the **test edition** (see the table above): its **Tools > Test lab** makes fake mail and opens a **fake Betterbird in its own window**, next to the app: folders, a message list, a reading pane, Write / Reply / Forward windows and the real add-on, so you can try everything on a virtual machine with no real email.
 

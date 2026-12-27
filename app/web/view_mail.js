@@ -154,7 +154,7 @@ VIEWS.mail = async function () {
           h('button', { class: 'small ghost rowx', title: 'Delete this draft', onclick: e => { e.stopPropagation(); modal('Delete this draft?', h('div', {}, 'The draft "' + (d.subject || '(no subject)') + '" is deleted from this app. Nothing was sent.'),
             [{ label: 'Keep it' }, { label: 'Delete draft', cls: 'primary', run: async () => { await api('drafts/' + d.id, { method: 'DELETE' }); toast('Draft deleted'); await load(true); refreshDrafts(); } }], false, { stack: true }); } }, 'Delete')))));
     }
-    if (!rows.length && !drafts.length) appendAll(sc, h('div', { class: 'empty' }, (a() ? S.st.accounts[a()].total : sumAcc('total')) ? (isDrafts() ? 'No drafts. Press New message to write one.' : 'Nothing here.') : 'No mail imported yet. Use Import and profiles (in the top menu).'));
+    if (!rows.length && !drafts.length) appendAll(sc, h('div', { class: 'empty' }, (a() ? S.st.accounts[a()].total : sumAcc('total')) ? (isDrafts() ? 'No drafts. Press New message to write one.' : 'Nothing here.') : ['No mail imported yet.', h('div', { style: 'margin-top:10px' }, h('button', { class: 'primary', onclick: () => go('profiles') }, 'Import and profiles'))]));
     const prim = a() ? S.st.accounts[a()].alias_primary : '';
     rows.slice(from).forEach(m => appendAll(sc, h('div', { class: 'msg-row' + (M.sel === m.id ? ' on' : '') + (m.unread ? ' unread' : ''), 'data-id': m.id, onclick: () => open(m.id) },
       h('div', { class: 'l1' }, h('span', { class: 'from' }, sentLike() ? rowTo(m) : (m.from_name || m.from_addr || '(unknown)')), h('span', { class: 'when' }, when(m.ts))),
