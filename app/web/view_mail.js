@@ -154,7 +154,7 @@ VIEWS.mail = async function () {
           h('button', { class: 'small ghost rowx', title: 'Delete this draft', onclick: e => { e.stopPropagation(); modal('Delete this draft?', h('div', {}, 'The draft "' + (d.subject || '(no subject)') + '" is deleted from this app. Nothing was sent.'),
             [{ label: 'Keep it' }, { label: 'Delete draft', cls: 'primary', run: async () => { await api('drafts/' + d.id, { method: 'DELETE' }); toast('Draft deleted'); await load(true); refreshDrafts(); } }], false, { stack: true }); } }, 'Delete')))));
     }
-    if (!rows.length && !drafts.length) appendAll(sc, h('div', { class: 'empty' }, (a() ? S.st.accounts[a()].total : sumAcc('total')) ? (isDrafts() ? 'No drafts. Press New message to write one.' : 'Nothing here.') : 'No mail imported yet. Use Import and profiles (in the top menu).'));
+    if (!rows.length && !drafts.length) appendAll(sc, h('div', { class: 'empty' }, (a() ? S.st.accounts[a()].total : sumAcc('total')) ? (isDrafts() ? 'No drafts. Press New message to write one.' : 'Nothing here.') : ['No mail imported yet.', h('div', { style: 'margin-top:10px' }, h('button', { class: 'primary', onclick: () => go('profiles') }, 'Import and profiles'))]));
     const prim = a() ? S.st.accounts[a()].alias_primary : '';
     rows.slice(from).forEach(m => appendAll(sc, h('div', { class: 'msg-row' + (M.sel === m.id ? ' on' : '') + (m.unread ? ' unread' : ''), 'data-id': m.id, onclick: () => open(m.id) },
       h('div', { class: 'l1' }, h('span', { class: 'from' }, sentLike() ? rowTo(m) : (m.from_name || m.from_addr || '(unknown)')), h('span', { class: 'when' }, when(m.ts))),
@@ -180,7 +180,7 @@ VIEWS.mail = async function () {
     reader.innerHTML = ''; shell.classList.add('reading');
     const iframe = h('iframe', { sandbox: 'allow-popups allow-popups-to-escape-sandbox', referrerpolicy: 'no-referrer', title: 'Message body' }); iframe.srcdoc = m.frame;
     const hdrs = h('div', { class: 'hdrs', style: 'display:none' }, m.headers.map(([k, x]) => `${k}: ${x}`).join('\n') + (m.proton_meta ? '\n\n[Proton metadata]\n' + JSON.stringify(m.proton_meta, null, 1) : ''));
-    const thr = h('div', { class: 'thr' });
+    const thr = h('div', { class: 'thr' }), inv = m.has_cal ? h('div', { class: 'invites' }) : null;
     const again = () => { drawSide(); load(true); open(m.id, remote); };
     // after a change in the mailbox: the list is read again; an email that left this list makes room for the next one
     const changed = async (c, undone) => {
@@ -217,8 +217,8 @@ VIEWS.mail = async function () {
           h('button', { class: 'small ghost', onclick: () => { hdrs.style.display = hdrs.style.display === 'none' ? 'block' : 'none'; } }, 'Headers'),
           m.attachments.map(x => h('a', { class: 'small', href: `/api/attachment?id=${m.id}&index=${x.index}`, download: x.name }, `📎 ${x.name}`))),
         mailboxButtons(m, changed)),
-      thr, hdrs, iframe);
-    drawThread(m, thr);
+      thr, inv, hdrs, iframe);
+    drawThread(m, thr); if (inv) drawInvite(m, inv, open);
   }
   async function openDraft(id) {
     const d = await api('draft?id=' + id);

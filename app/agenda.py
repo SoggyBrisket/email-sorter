@@ -1,7 +1,8 @@
 """The calendar: events and reminders, kept in the app's own database (so a PIN and backups cover them too).
 
 Times are what the clock on the wall shows ("2026-12-31T09:00"), so 9:00 stays 9:00 when the clocks change.
-A repeating item is stored once; its dates are worked out when they are needed. What you did with one date (done, dismissed, snoozed,
+A repeating item is stored once; its dates are worked out when they are needed. A repeating meeting from an invitation (invites.py) has its
+dates written out instead ("dates"), because its rule and time zone can be anything. What you did with one date (done, dismissed, snoozed,
 removed) is a row in calendar_marks. (The file is not called calendar.py because Python has a module with that name.)
 """
 import calendar as months
@@ -18,11 +19,12 @@ import vault
 
 REPEATS = ("", "daily", "weekdays", "weekly", "monthly", "yearly")
 FMT = "%Y-%m-%dT%H:%M"
-COLS = "uid, kind, title, notes, start, ends, all_day, repeat, until, remind, since"
+COLS = "uid, kind, title, notes, start, ends, all_day, repeat, until, remind, since, dates"
 MAX_ITEMS = 5000
 MORNING = 9              # an all-day item reminds at 9:00
 PER_ITEM, IN_TOTAL, AHEAD = 60, 500, 400 * 86400   # what is handed to Windows in advance
 MAX_REMIND = 28 * 1440
+MAX_DATES = 1200         # of one repeating meeting from an invitation
 
 
 # ---------- dates ----------
@@ -52,6 +54,10 @@ def _nth(first, repeat, n):
 def starts(item, lo, hi):
     """Every start of this item with lo <= start < hi, in order."""
     first, rep = _dt(item["start"]), item["repeat"]
+    if item.get("dates"):
+        lo, hi = lo.strftime(FMT + ":%S"), hi.strftime(FMT + ":%S")   # in this form, text sorts like time
+        yield from (_dt(d) for d in item["dates"].split(",") if lo <= d + ":00" < hi)
+        return
     if not rep:
         if lo <= first < hi:
             yield first
@@ -108,6 +114,9 @@ def clean(b):
         raise ValueError("It stops repeating before it starts.")
     if repeat == "weekdays" and start.weekday() > 4:
         raise ValueError("It repeats on weekdays, so start it on a weekday.")
+    dates = sorted({_dt(d).strftime(FMT) for d in str(b.get("dates") or "").split(",")[:MAX_DATES]}) if b.get("dates") else []
+    if dates and (repeat or kind != "event" or dates[0] != start.strftime(FMT)):
+        raise ValueError("The dates do not fit together.")
     remind = b.get("remind")
     remind = None if remind is None or remind == "" else int(remind)
     if remind is None and kind == "reminder":
@@ -115,7 +124,7 @@ def clean(b):
     if remind is not None and not 0 <= remind <= MAX_REMIND:
         raise ValueError("A reminder can come at most 4 weeks ahead.")
     return {"kind": kind, "title": title, "notes": text(b.get("notes"), 4000), "start": start.strftime(FMT), "ends": end.strftime(FMT),
-            "all_day": all_day, "repeat": repeat, "until": until, "remind": remind}
+            "all_day": all_day, "repeat": repeat, "until": until, "remind": remind, "dates": ",".join(dates) if len(dates) > 1 else ""}
 
 
 def _load(conn):
@@ -139,24 +148,31 @@ def _row(conn, iid):
     return dict(r)
 
 
+def put(conn, row, iid=None):
+    """Writes a cleaned row, as a new entry or over an existing one -> (id, uid). The caller commits and calls kick()."""
+    row, now = dict(row), int(time.time())
+    if iid:
+        old = _row(conn, iid)
+        if any(old[k] != row[k] for k in ("start", "all_day", "repeat", "remind", "dates")):
+            row["since"] = now   # a new time is a new reminder; one that already went off for the old time says nothing about it
+            conn.execute("UPDATE calendar_marks SET ack=0, snooze=0 WHERE uid=?", (old["uid"],))
+        conn.execute(f"UPDATE calendar SET {', '.join(k + '=?' for k in row)} WHERE id=?", (*row.values(), iid))
+        return iid, old["uid"]
+    if conn.execute("SELECT COUNT(*) FROM calendar").fetchone()[0] >= MAX_ITEMS:
+        raise ValueError(f"The calendar holds {MAX_ITEMS} entries at most. Delete some first.")
+    row.update(uid=secrets.token_hex(8), since=now)
+    return conn.execute(f"INSERT INTO calendar({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values())).lastrowid, row["uid"]
+
+
 def save(b):
-    row = clean(b)
-    now = int(time.time())
+    row = clean(dict(b, dates=""))
     conn = common.connect(check=False)
     try:
         iid = int(b.get("id") or 0)
-        if iid:
-            old = _row(conn, iid)
-            moved = any(old[k] != row[k] for k in ("start", "all_day", "repeat", "remind"))
-            if moved:
-                row["since"] = now   # a new time is a new reminder; one that already went off for the old time says nothing about it
-                conn.execute("UPDATE calendar_marks SET ack=0, snooze=0 WHERE uid=?", (old["uid"],))
-            conn.execute(f"UPDATE calendar SET {', '.join(k + '=?' for k in row)} WHERE id=?", (*row.values(), iid))
-        else:
-            if conn.execute("SELECT COUNT(*) FROM calendar").fetchone()[0] >= MAX_ITEMS:
-                raise ValueError(f"The calendar holds {MAX_ITEMS} entries at most. Delete some first.")
-            row.update(uid=secrets.token_hex(8), since=now)
-            iid = conn.execute(f"INSERT INTO calendar({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values())).lastrowid
+        old = _row(conn, iid) if iid else {}
+        if old.get("dates"):   # a repeating meeting from an invitation: its dates are the organizer's, the rest is yours
+            row.update({k: old[k] for k in ("kind", "start", "ends", "all_day", "repeat", "until", "dates")})
+        iid, _ = put(conn, row, iid)
         conn.commit()
     finally:
         conn.close()
@@ -164,12 +180,16 @@ def save(b):
     return {"id": iid}
 
 
+def drop(conn, iid):
+    r = _row(conn, iid)
+    conn.execute("DELETE FROM calendar WHERE id=?", (r["id"],))
+    conn.execute("DELETE FROM calendar_marks WHERE uid=?", (r["uid"],))
+
+
 def delete(iid):
     conn = common.connect(check=False)
     try:
-        r = _row(conn, iid)
-        conn.execute("DELETE FROM calendar WHERE id=?", (r["id"],))
-        conn.execute("DELETE FROM calendar_marks WHERE uid=?", (r["uid"],))
+        drop(conn, iid)
         conn.commit()
     finally:
         conn.close()
@@ -201,7 +221,7 @@ def mark(iid, occ, action, minutes=10):
 def _out(item, d, m):
     ends = d + (_dt(item["ends"]) - _dt(item["start"]))
     return dict({k: item[k] for k in ("id", "kind", "title", "notes", "all_day", "repeat", "until", "remind")}, occ=d.strftime(FMT), ends=ends.strftime(FMT),
-                first=item["start"], first_end=item["ends"], done=bool(m.get("done")))
+                first=item["start"], first_end=item["ends"], dates=item["dates"].count(",") + 1 if item.get("dates") else 0, done=bool(m.get("done")))
 
 
 def listing(first_day, last_day):
@@ -395,7 +415,8 @@ def restore(src, conn):
     have = {r[0] for r in conn.execute("SELECT uid FROM calendar")}
     n = len(have)
     new = set()
-    for r in src.execute(f"SELECT {COLS} FROM calendar LIMIT {MAX_ITEMS}"):
+    cols = COLS if "dates" in {r[1] for r in src.execute("PRAGMA table_info(calendar)")} else COLS.replace(", dates", "")   # made by an older version
+    for r in src.execute(f"SELECT {cols} FROM calendar LIMIT {MAX_ITEMS}"):
         uid = str(r["uid"] or "")
         if uid in have or uid in new or not (len(uid) == 16 and all(c in "0123456789abcdef" for c in uid)) or n + len(new) >= MAX_ITEMS:
             continue
@@ -412,4 +433,6 @@ def restore(src, conn):
                              (r["uid"], _dt(r["occ"]).strftime(FMT), *(int(r[k] or 0) for k in ("done", "skip", "ack", "snooze"))))
             except (ValueError, TypeError):
                 continue
+    import invites
+    invites.restore(src, conn, new)
     return len(new)

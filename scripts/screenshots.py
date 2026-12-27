@@ -81,7 +81,7 @@ def main():
             page.wait_for_timeout(1200)
 
             def nav(label):
-                """Click a menu item in the top bar; items that live under More are found there."""
+                """Click a menu item in the top bar; items that live under More or Advanced are found there."""
                 if label == "Settings":
                     page.locator("#nav .nav-settings").click(timeout=8000)
                     return
@@ -93,9 +93,14 @@ def main():
                 if btn.count():
                     btn.first.click(timeout=8000)
                     return
-                page.locator("#nav .nav-more").click(timeout=8000)
+                page.locator("#nav .nav-adv").click(timeout=8000)
                 page.wait_for_timeout(200)
-                page.locator(".pop .pop-item", has_text=pat).first.click(timeout=8000)
+                item = page.locator(".adv-item", has_text=pat)
+                if not item.count():
+                    page.locator("#nav .nav-more").click(timeout=8000)
+                    page.wait_for_timeout(200)
+                    item = page.locator(".pop .pop-item", has_text=pat)
+                item.first.click(timeout=8000)
 
             def shot(name, tab, action=None, wait=700):
                 try:
@@ -136,6 +141,7 @@ def main():
                 page.wait_for_timeout(500)
 
             shot("02-profiles.png", "Import and profiles")
+            shot("02b-advanced.png", "Advanced")
             shot("03-profile-open.png", "Import and profiles", action=lambda: page.get_by_role("button", name="Open", exact=True).first.click(), wait=500)
             page.select_option("#nav select", index=1)      # the first profile (Proton): its demo mail has real conversations
             page.wait_for_timeout(800)
