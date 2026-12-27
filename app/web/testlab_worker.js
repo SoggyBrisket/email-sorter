@@ -10,11 +10,13 @@ const log = (text, level) => { const line = { at: Date.now(), text, level: level
 
 /* ---- the add-on talks to the app with fetch: note each call so it shows in the log ---- */
 const realFetch = self.fetch.bind(self);
+// The add-on uses HTTPS. A page in a browser cannot accept the app's own certificate, so here (test edition only) its calls take this window's signed-in
+// connection instead (server.py, _link_binding).
 self.fetch = async (url, opt) => {
-  const u = String(url), t0 = Date.now();
+  const u = String(url).replace(/^https:\/\/127\.0\.0\.1(?=:)/, "http://127.0.0.1"), t0 = Date.now();
   const path = u.replace(location.origin, "");
   try {
-    const r = await realFetch(url, opt);
+    const r = await realFetch(u, opt);
     if (path.startsWith("/api/ingest/") && !/\/(hello|wait|ping)$/.test(path)) log(`add-on -> app ${path.replace("/api/ingest/", "")}  ${r.status}  ${Date.now() - t0} ms`, r.ok ? "" : "bad");
     return r;
   } catch (e) { if (!/hello/.test(path)) log(`add-on -> app ${path} failed: ${e.message}`, "bad"); throw e; }
@@ -73,6 +75,7 @@ self.messenger = {
     archive: async ids => { for (const id of ids) { const m = LAB.byId.get(id); await shift([id], LAB.accounts[m.a].folderObjs.find(f => f.type === "archives")); } },
     onNewMailReceived: ev("messages.onNewMailReceived"), onMoved: ev("messages.onMoved"), onCopied: ev("messages.onCopied") },
   // the add-on's own part (send_api.js in the real thing): takes a finished email and "sends" it. Nothing leaves this computer.
+  sorterLink: { look: async port => port === Number(location.port) ? { fp: "test-lab" } : null, accept: async () => true, forget: async () => {} },
   sorterSend: { sendFinished: async (mail, bytes) => {
     const raw = new TextDecoder("latin1").decode(bytes), top = raw.slice(0, raw.indexOf("\r\n\r\n")).replace(/\r\n /g, " ");
     const head = k => { const m = top.match(new RegExp("^" + k + ": (.*)$", "im")); return m ? m[1].replace(/=\?utf-8\?([bq])\?([^?]*)\?=\s?/gi, (x, k, v) => new TextDecoder().decode(Uint8Array.from(k.toLowerCase() === "b" ? atob(v) : v.replace(/_/g, " ").replace(/=([0-9A-F]{2})/g, (y, h) => String.fromCharCode(parseInt(h, 16))), c => c.charCodeAt(0)))) : ""; };
@@ -156,7 +159,7 @@ async function start(cfg) {
   const m = await (await realFetch(`/api/testlab/manifest?size=${cfg.size}${cfg.reset ? "&reset=1" : ""}`)).json();
   build(m);
   LAB.version = cfg.version || "test";
-  LAB.store = { token: cfg.token, lastBase: location.origin };
+  LAB.store = { token: cfg.token, lastBase: `https://127.0.0.1:${location.port}` };
   log(`fake Betterbird started with ${LAB.mail.length} messages in ${LAB.accounts.length} accounts`);
   importScripts("/addon-files/sign.js", "/addon-files/changes.js", "/addon-files/background.js");   // the real add-on, exactly as shipped
   log("the real add-on is loaded and running");
