@@ -35,6 +35,7 @@ def user32():
         "IsZoomed": ([H], B),
         "ShowWindow": ([H, I], B),
         "SetForegroundWindow": ([H], B),
+        "GetForegroundWindow": ([], H),
         "ShowWindowAsync": ([H, I], B),
         "AllowSetForegroundWindow": ([wintypes.DWORD], B),
         "GetWindowRect": ([H, ctypes.POINTER(wintypes.RECT)], B),
@@ -164,8 +165,14 @@ def no_taskbar_button(hwnd):
 
 
 def show_quietly(hwnd):
-    """Show a window without making it the active one: the keyboard stays with the program you are typing in."""
-    user32().ShowWindow(hwnd, 4)   # SW_SHOWNOACTIVATE
+    """Show a window without making it the active one: the keyboard stays with the program you are typing in. Where Windows lets it through
+    all the same (it goes by its own rules for a program that has just started), the keyboard is given back at once."""
+    u = user32()
+    before = u.GetForegroundWindow()
+    u.ShowWindow(hwnd, 4)   # SW_SHOWNOACTIVATE
+    print("DBG after show", u.GetForegroundWindow() == hwnd, flush=True)
+    if before and before != hwnd and u.GetForegroundWindow() == hwnd:
+        u.SetForegroundWindow(before)
 
 
 def allow_foreground():
