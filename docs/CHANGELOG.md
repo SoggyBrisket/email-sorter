@@ -2,7 +2,7 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
-## 2026.12.27.3
+## 2026.12.27.4
 This version makes the app safer and sturdier. Everybody should install it. **Install add-on 1.18.0 in Betterbird too** and restart Betterbird (Settings > Betterbird > Save the add-on to Downloads). Add-on 1.17.0 keeps working, but only the new one notices different emails that share an ID. The pairing code stays the same.
 - **Saving is safer.** The last good copy of the database and the settings stays until the new one is completely on the disk. If the last save before locking fails, for example because the disk is full, the app still locks, and the PIN screen says that the latest changes were lost.
 - **Setting, changing and removing the PIN can be interrupted** (a crash, a power cut, a full disk) without losing mail or settings. The next start or unlock finishes the change or undoes it.
