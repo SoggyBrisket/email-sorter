@@ -55,8 +55,8 @@ def main():
         n[0] += 1
         ingest.push("p", [{"id": f"w{n[0]}@example.com", "raw": base64.b64encode(raw).decode(), "folder_type": "inbox", "read": False}])
 
-    def find():
-        w = winapi.windows_of(lambda h, p: u.IsWindowVisible(h) and winapi.title(h) == "Sign-in code" and winapi.class_name(h) != "ConsoleWindowClass")
+    def find():   # on the screen: it waits outside it until its page is drawn
+        w = winapi.windows_of(lambda h, p: u.IsWindowVisible(h) and winapi.title(h) == "Sign-in code" and rect(h)[0] > -5000)
         return w[0] if w else None
 
     def wait(want, seconds):
@@ -71,6 +71,8 @@ def main():
         ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;"
               "$g=[Drawing.Graphics]::FromImage($i);$g.CopyFromScreen(0,0,0,0,$i.Size);$i.Save('%s')" % (shots / name))
         subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
+        if "--print" in sys.argv:   # to look at one from the log of a run on GitHub
+            print(f"PICTURE {name} " + base64.b64encode((shots / name).read_bytes()).decode(), flush=True)
 
     def rect(h):
         r = wintypes.RECT()
