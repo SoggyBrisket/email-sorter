@@ -3,7 +3,9 @@
 Everything the web UI shows comes from the database, so progress survives
 restarts. The export folders you point the app at are only ever read.
 """
+import contextlib
 import copy
+import gc
 import json
 import threading
 import os
@@ -12,6 +14,7 @@ import secrets
 import sqlite3
 import time
 import urllib.request
+import weakref
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -113,6 +116,65 @@ def fmt_json(obj, indent=2, width=100):
     return enc(obj, 0) + "\n"
 
 
+# ---------- one change of the PIN, or many writers ----------
+# While the PIN is set or removed, every file moves to another place. Whatever is being written at that moment is finished first, and anything
+# new waits and then goes to the new place. A mail pushed meanwhile is therefore never lost.
+_gate = threading.Condition()
+_gate_by = {"thread": None, "writers": {}}   # who is changing the PIN; thread -> how many writes it is in the middle of
+_open = weakref.WeakSet()                    # open database connections (one that nobody closed falls out by itself)
+
+
+class Connection(sqlite3.Connection):
+    owner = None
+
+    def close(self):
+        super().close()
+        with _gate:
+            _open.discard(self)
+            _gate.notify_all()
+
+
+@contextlib.contextmanager
+def writing():
+    """Around every write to a file or start of a database connection. Waits while the PIN is being changed, unless this thread already is
+    in the middle of something that the change is waiting for."""
+    me, writers = threading.get_ident(), _gate_by["writers"]
+    with _gate:
+        if _gate_by["thread"] == me:
+            raise vault.Locked("The PIN is being changed")   # the change itself uses none of this
+        while _gate_by["thread"] and me not in writers and not any(c.owner == me for c in _open):
+            _gate.wait()
+        writers[me] = writers.get(me, 0) + 1
+    try:
+        yield
+    finally:
+        with _gate:
+            writers[me] -= 1
+            if not writers[me]:
+                del writers[me]
+            _gate.notify_all()
+
+
+@contextlib.contextmanager
+def exclusive(seconds=30):
+    """Nobody else writes meanwhile. RuntimeError (and nothing happened) if something does not finish in time. Held by one thread at a time
+    (security.CP_LOCK)."""
+    me, end = threading.get_ident(), time.monotonic() + seconds
+    try:
+        with _gate:
+            _gate_by["thread"] = me
+            while _gate_by["writers"] or any(c.owner != me for c in _open):
+                if time.monotonic() > end:
+                    raise RuntimeError("The app is still busy with your mail. Try again in a moment.")
+                _gate.wait(0.2)
+                gc.collect()   # connections left open by something that failed
+        yield
+    finally:
+        with _gate:
+            _gate_by["thread"] = None
+            _gate.notify_all()
+
+
 PRIVATE = {"settings.json", "rules_user.json", "replies_user.json"}   # config files that hold your data; encrypted when a PIN is set
 
 
@@ -146,7 +208,11 @@ def read_text(path):
 
 def write_text(path, text):
     """Write a config file, keeping the previous version as .bak (encrypted too for private files)."""
-    path = Path(path)
+    with writing():
+        _write_text(Path(path), text)
+
+
+def _write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.name in PRIVATE and vault.enabled():
         vault.key()  # raises Locked
@@ -495,16 +561,27 @@ _schema_lock = __import__("threading").Lock()
 
 
 def connect(check=True):
+    with writing():
+        return _connect(check)
+
+
+def _connect(check):
     if check:
         check_safe_paths()
     path = db_path()
     fresh = not path.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30)
+    conn = sqlite3.connect(path, timeout=30, factory=Connection)
+    conn.owner = threading.get_ident()
+    with _gate:
+        _open.add(conn)
     conn.row_factory = sqlite3.Row
     key = str(path)
     if fresh or key not in _schema_done:
         with _schema_lock:
+            if vault.OFF.exists():
+                import security
+                security.finish_off()   # removing the PIN was interrupted after the last plain file was written
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
             _migrate_db(conn)
@@ -576,6 +653,11 @@ def should_stop(key):
 # ---------- report files (encrypted when a PIN is set) ----------
 
 def write_output(name, text):
+    with writing():
+        _write_output(name, text)
+
+
+def _write_output(name, text):
     d = output_dir()
     d.mkdir(parents=True, exist_ok=True)
     if vault.enabled():

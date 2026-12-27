@@ -24,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 VAULT_FILE = ROOT / "config" / "vault.json"
+OFF = VAULT_FILE.with_name("vault.off.bak")   # the PIN was removed, but its encrypted files are not all deleted yet (see security.finish_off). *.bak never gets into git or a release
 MAGIC = b"ESV2"
 CHUNK = 1 << 20
 KDF = {"n": 2 ** 17, "r": 8, "p": 1}
@@ -176,6 +177,13 @@ def remove_vault_file():
         VAULT_FILE.unlink()
     except FileNotFoundError:
         pass
+
+
+def retire():
+    """The PIN is off from here on. The wrapped key is only put aside: it is deleted after the last encrypted file (security.finish_off)."""
+    os.replace(VAULT_FILE, OFF)
+    sync_dir(VAULT_FILE.parent)
+    lock()
 
 
 # ---------- writing files so that a full disk, a crash or a power cut never leaves half of one ----------

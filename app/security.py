@@ -27,9 +27,11 @@ BLOB = common.ROOT / "data" / "sorter.db.enc"
 PREV = BLOB.with_name(BLOB.name + ".prev")
 SAVED = BLOB.with_name(BLOB.name + ".saved")   # there is an encrypted database: if it is gone, that is a loss and not a fresh start
 MARKER = common.ROOT / "data" / "run.json"
+INGEST = common.ROOT / "data" / "ingest"
+UNFINISHED = common.ROOT / "data" / "pin-unfinished"   # "enable" or "disable": plain files may lie next to the encrypted ones. The next unlock clears that up
 LOST = common.ROOT / "data" / "save-failed.txt"
 STATE = {"dir": None, "sig": None, "timer": None, "stop": None, "last_checkpoint": 0, "main_ok": False, "lost": ""}
-CP_LOCK = threading.RLock()
+CP_LOCK = threading.RLock()   # taken before common.exclusive(), never while a database connection is open
 INTERVAL = 120
 
 
@@ -173,7 +175,7 @@ def _fill(d):
             if not vault.damaged(exc):
                 raise
             error = error or (None if isinstance(exc, FileNotFoundError) else exc)
-    if error or SAVED.exists() or _all_ingest_files(".eml.enc"):
+    if error or SAVED.exists() or next(_ingest_files(".eml.enc"), None):
         raise RuntimeError(f"The encrypted database ({BLOB}) is missing or damaged, and so is the copy saved before it. Nothing was changed. "
                            "Put one of them back from your own backup of the data folder. To start over instead, delete the data folder and config/vault.json, then import again.")
     return False   # a new vault without a database yet
@@ -264,6 +266,11 @@ def unlock(pin):
         except Exception:
             vault.lock()
             raise
+        try:
+            with common.exclusive(5):
+                _finish_on()
+        except Exception as exc:   # the mail is there; the rest is tried again at the next unlock
+            print("Encrypting leftover files:", exc, flush=True)
         STATE["lost"] = ""
         _delete(LOST)
 
@@ -323,18 +330,19 @@ def lost():
 def store_eml(folder, name, raw):
     """Save a raw message under folder; encrypted when a PIN is set. Returns the path."""
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    if vault.enabled():
-        p = folder / (name + ".enc")
+    with common.writing():
+        folder.mkdir(parents=True, exist_ok=True)
+        if vault.enabled():
+            p = folder / (name + ".enc")
+            if not vault.opens(p, "eml"):   # not there, or made with the key of a PIN that is gone
+                tmp = folder / (name + ".enc.tmp")
+                tmp.write_bytes(vault.encrypt_bytes(raw, "eml"))
+                os.replace(tmp, p)
+            return p
+        p = folder / name
         if not p.exists():
-            tmp = folder / (name + ".enc.tmp")
-            tmp.write_bytes(vault.encrypt_bytes(raw, "eml"))
-            os.replace(tmp, p)
+            p.write_bytes(raw)
         return p
-    p = folder / name
-    if not p.exists():
-        p.write_bytes(raw)
-    return p
 
 
 def load_file(path):
@@ -349,9 +357,59 @@ def _plain_db():
     return common.resolve_path(common.load_settings()["db_path"])
 
 
-def _all_ingest_files(suffix):
-    base = common.ROOT / "data" / "ingest"
-    return [p for p in base.rglob("*") if p.is_file() and p.name.endswith(suffix)] if base.exists() else []
+def _ingest_files(suffix):
+    for root, _dirs, files in os.walk(INGEST):
+        for f in files:
+            if f.endswith(suffix):
+                yield Path(root) / f
+
+
+def _enc(p):
+    return p.with_name(p.name + ".enc")
+
+
+def _shred_db(path):
+    for extra in ("", "-wal", "-shm", "-journal"):
+        vault.shred(str(path) + extra)
+
+
+def _own_file(src, folders):
+    """The unencrypted path under data/ingest that a stored path means, or None. An older row can hold it in other words: other slashes or
+    letter case (Windows), through a link, or from before the app's folder was moved. folders: a cache for the caller to keep."""
+    folder, _, name = src.replace("\\", "/").rpartition("/")
+    if folder not in folders:
+        real, base = os.path.realpath(folder), os.path.realpath(INGEST)
+        at = folder.lower().rfind("/data/ingest/")
+        if os.path.normcase(real).startswith(os.path.normcase(base) + os.sep):
+            folders[folder] = INGEST / real[len(base) + 1:]
+        else:
+            folders[folder] = INGEST / folder[at + 13:] if at >= 0 and ".." not in folder.split("/") else None
+    if folders[folder] is None:
+        return None
+    return folders[folder] / (name[:-4] if name.endswith(".enc") else name)
+
+
+def _own_rows(conn, suffix):
+    """{normcase(path of the unencrypted file): [ids]} for the mails in data/ingest whose stored path ends with suffix."""
+    out, folders = {}, {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='emails'").fetchone():
+        for i, src in conn.execute("SELECT id, src FROM emails WHERE src LIKE ?", ("%" + suffix,)):
+            p = _own_file(src, folders)
+            if p:
+                out.setdefault(os.path.normcase(p), []).append(i)
+    return out
+
+
+def _batches(files, count=1000, size=200_000_000):
+    out, total = [], 0
+    for p in files:
+        out.append(p)
+        total += p.stat().st_size
+        if len(out) >= count or total >= size:
+            yield out
+            out, total = [], 0
+    if out:
+        yield out
 
 
 def enable(pin, log=lambda m: None):
@@ -402,7 +460,7 @@ def enable(pin, log=lambda m: None):
                     common.write_output(p.name, p.read_text(encoding="utf-8"))
         log("Encrypting mail pushed from Betterbird")
         conn = common.connect(check=False)
-        for p in _all_ingest_files(".eml"):
+        for p in list(_ingest_files(".eml")):
             new = p.with_name(p.name + ".enc")
             vault.encrypt_file(p, new, "eml")
             conn.execute("UPDATE emails SET src=? WHERE src=?", (str(new), str(p)))
@@ -419,48 +477,191 @@ def enable(pin, log=lambda m: None):
         raise
 
 
-def disable(pin, log=lambda m: None):
-    """Remove the PIN and write everything back as plain files."""
-    vault.verify_pin(pin)
-    checkpoint(force=True)
+def _finish_on(log=lambda m: None):
+    """With the PIN on: encrypt what is still unencrypted, and destroy unencrypted copies. This is the main part of enable(), it tidies up after a
+    disable() that failed, and it runs at every unlock in case that was interrupted (or an older version left mail behind).
+    Call it with the vault open and inside common.exclusive()."""
     settings = common.load_settings()
-    target = common.resolve_path(settings["db_path"])
-    out_dir = common.resolve_path(settings["output_dir"])
-    texts = {n: common.read_text(common.CONFIG_DIR / n) for n in common.PRIVATE if (common.CONFIG_DIR / (n + ".enc")).exists()}
-    outs = {n: common.read_output(n) for n in common.list_outputs() if (out_dir / (n + ".enc")).exists()}
-    log("Decrypting the database")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    vault.decrypt_file(BLOB, str(target) + ".tmp", "db") if BLOB.exists() else None
-    ingest = {}
-    for p in _all_ingest_files(".eml.enc"):
-        ingest[p] = vault.decrypt_bytes(p.read_bytes(), "eml")
-    lock()
-    vault.remove_vault_file()
+    todo = UNFINISHED.read_text() if UNFINISHED.exists() else ""
+    gone = []
+
+    def destroy(p):
+        vault.shred(p)
+        gone.append(p)
+    log("Encrypting settings and rules")
+    for name in sorted(common.PRIVATE):
+        p, purpose = common.CONFIG_DIR / name, "cfg|" + name
+        if p.exists():
+            if not vault.opens(_enc(p), purpose) and not vault.opens(common._bak_path(_enc(p)), purpose):
+                vault.encrypt_file(p, _enc(p), purpose)
+            destroy(p)
+        for extra in (p.with_name(name + ".bak"), p.with_name(name + ".tmp"), p.with_suffix(".tmp")):
+            if extra.exists():
+                destroy(extra)
     common.clear_caches()
-    common._schema_done.clear()
-    if Path(str(target) + ".tmp").exists():
-        os.replace(str(target) + ".tmp", target)
-    for n, t in texts.items():
-        (common.CONFIG_DIR / n).write_text(t, encoding="utf-8")
-        for extra in (n + ".enc", n + ".enc.bak"):
-            f = common.CONFIG_DIR / extra
-            if f.exists():
-                f.unlink()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for n, t in outs.items():
-        (out_dir / n).write_text(t, encoding="utf-8")
-        (out_dir / (n + ".enc")).unlink(missing_ok=True)
-    conn = sqlite3.connect(target)
-    for p, raw in ingest.items():
-        plain = p.with_name(p.name[:-4])
-        plain.write_bytes(raw)
-        conn.execute("UPDATE emails SET src=? WHERE src=?", (str(plain), str(p)))
-        p.unlink()
-    conn.commit()
-    conn.close()
-    for extra in (BLOB, PREV, SAVED):
-        extra.unlink(missing_ok=True)
+    out = common.resolve_path(settings["output_dir"])
+    if todo and out.exists():
+        log("Encrypting reports")
+        for p in list(out.iterdir()):
+            if p.name.endswith((".md.tmp", ".xml.tmp")) and _enc(p.with_name(p.name[:-4])).exists():
+                destroy(p)
+            elif p.suffix in (".md", ".xml") and p.is_file() and (todo == "enable" or _enc(p).exists()):   # after a disable(), one without an encrypted copy is yours
+                if not vault.opens(_enc(p), "out|" + p.name):
+                    vault.encrypt_file(p, _enc(p), "out|" + p.name)
+                destroy(p)
+    log("Encrypting mail pushed from Betterbird")
+    for p in list(_ingest_files(".tmp")):
+        destroy(p)
+    db = working_db()
+    conn = sqlite3.connect(db, timeout=30) if db.exists() else None
+    try:
+        rows = _own_rows(conn, ".eml") if conn else {}
+
+        def move(files):
+            new = [(str(_enc(p)), i) for p in files for i in rows.pop(os.path.normcase(p), ())]
+            if new:
+                conn.executemany("UPDATE emails SET src=? WHERE id=?", new)
+                conn.commit()
+            checkpoint(force=bool(new))
+        for batch in _batches(list(_ingest_files(".eml"))):
+            for p in batch:
+                if not vault.opens(_enc(p), "eml"):
+                    vault.encrypt_file(p, _enc(p), "eml")
+            move(batch)   # the new paths are in the encrypted database before the first file is destroyed
+            for p in batch:
+                destroy(p)
+        if rows:   # the unencrypted file is gone, but the database never heard of the new one
+            move([p.with_name(p.name[:-4]) for p in _ingest_files(".eml.enc") if os.path.normcase(str(p)[:-4]) in rows])
+    finally:
+        if conn:
+            conn.close()
+    plain_db = _plain_db()
+    if todo and plain_db.exists():
+        checkpoint(force=True)
+        if not vault.opens(BLOB, "db"):
+            raise RuntimeError("the encrypted database failed its check")
+    if todo:
+        for p in (plain_db, Path(str(plain_db) + ".tmp")):
+            _shred_db(p)
+            gone.append(p)
+    for p in [BLOB, MARKER, LOST, UNFINISHED, vault.VAULT_FILE] + [_enc(common.CONFIG_DIR / n) for n in common.PRIVATE]:
+        _delete(p.with_name(p.name + ".tmp"))   # half written when the app was killed
+    if any(p.exists() for p in gone):
+        raise RuntimeError("some unencrypted files could not be deleted (is another program using them?)")
+    _delete(UNFINISHED)
+
+
+def disable(pin, log=lambda m: None):
+    """Remove the PIN. Every plain file is written and checked first, while the PIN still works. Only then the PIN goes, and the encrypted files last.
+    Interrupted before that point, the next unlock removes the plain files again; after it, the next start deletes the encrypted ones."""
+    with CP_LOCK, common.exclusive():
+        if not vault.enabled():
+            raise RuntimeError("No PIN is set.")
+        vault.verify_pin(pin)
+        vault.require()
+        import ingest
+        ingest.drop_sessions()
+        checkpoint(force=True)
+        if not UNFINISHED.exists():
+            vault.write_file(UNFINISHED, b"disable")
+        try:
+            _write_plain(log)
+            vault.retire()
+        except Exception as why:
+            try:
+                _finish_on()
+            except Exception as exc:   # the next unlock tries again
+                print("Removing the unencrypted copies again:", exc, flush=True)
+            if isinstance(why, OSError):
+                raise RuntimeError(f"The PIN was not removed, and nothing is lost: {why.strerror or why}.") from why
+            raise
+        _forget()
+        try:
+            finish_off()
+        except Exception as exc:   # the PIN is off and everything is there as plain files; the next start tries again
+            print("Deleting the encrypted files:", exc, flush=True)
+
+
+def _write_plain(log):
+    settings = common.load_settings()
+    target, out = common.resolve_path(settings["db_path"]), common.resolve_path(settings["output_dir"])
+
+    def refuse(enc):
+        raise RuntimeError(f"{enc} is damaged, so the PIN was not removed. Move that file somewhere else and try again.")
+
+    def plain(enc, purpose):
+        try:
+            vault.decrypt_file(enc, enc.with_name(enc.name[:-4]), purpose)
+            return True
+        except vault.Corrupt:
+            return False
+    log("Decrypting mail")
+    damaged = [enc for enc in list(_ingest_files(".eml.enc")) if not plain(enc, "eml")]
+    if damaged:   # one that no email in the list uses (left without its key by an older version) stays where it is and stops nothing
+        conn = sqlite3.connect(working_db(), timeout=30)
+        try:
+            used = _own_rows(conn, ".eml.enc")
+        finally:
+            conn.close()
+        for enc in damaged:
+            if os.path.normcase(str(enc)[:-4]) in used:
+                refuse(enc)
+    log("Decrypting settings and reports")
+    for name in sorted(common.PRIVATE):
+        try:
+            text = common.read_text(common.CONFIG_DIR / name)   # from the .bak if that is the good one
+        except vault.Corrupt:
+            raise RuntimeError(f"{name}.enc is damaged, so the PIN was not removed. Move that file (in the config folder) somewhere else and try again.")
+        if text is not None:
+            vault.write_file(common.CONFIG_DIR / name, text.encode("utf-8"))
+    for enc in list(out.iterdir()) if out.exists() else []:
+        if enc.name.endswith((".md.enc", ".xml.enc")) and not plain(enc, "out|" + enc.name[:-4]):
+            refuse(enc)
+    log("Decrypting the database")
+    if not working_db().exists():
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(str(target) + ".tmp")
+    _shred_db(tmp)
+    _copy_db(working_db(), tmp)   # nobody writes any more, so this has every last change
+    conn = sqlite3.connect(tmp)
+    try:
+        conn.execute("PRAGMA journal_mode=DELETE")   # one single file, so that it can be moved
+        rows = _own_rows(conn, ".eml.enc")
+        conn.executemany("UPDATE emails SET src=? WHERE id=?", [(str(p), i) for p in _ingest_files(".eml") for i in rows.get(os.path.normcase(p), ())])
+        conn.commit()
+        if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise RuntimeError("The decrypted database failed its check, so the PIN was not removed.")
+    finally:
+        conn.close()
+    with open(tmp, "r+b") as f:
+        os.fsync(f.fileno())
+    _shred_db(target)   # an old -wal next to the new file would damage it
+    os.replace(tmp, target)
+    vault.sync_dir(target.parent)
+
+
+def finish_off():
+    """With the PIN removed: delete the encrypted files whose plain file is there, and at the very end the key. After a crash, common.connect() calls it."""
+    if vault.enabled() or not vault.OFF.exists():
+        return
+    d, _ready = _leftover()
+    if d:
+        _wipe_dir(d)
+    settings = common.load_settings()
+    out = common.resolve_path(settings["output_dir"])
+    plain = [common.CONFIG_DIR / n for n in common.PRIVATE] + [p.with_name(p.name[:-4]) for p in _ingest_files(".eml.enc")]
+    plain += [p.with_name(p.name[:-4]) for p in out.iterdir() if p.name.endswith((".md.enc", ".xml.enc"))] if out.exists() else []
+    old = [_enc(p).with_name(p.name + x) for p in plain if p.exists() for x in (".enc", ".enc.bak", ".enc.tmp")]
+    if _plain_db().exists():
+        old += [BLOB, PREV, BLOB.with_name(BLOB.name + ".tmp")]
+    old += [SAVED, LOST, UNFINISHED, MARKER]
+    if all([_delete(p) for p in old]):   # a list: all are tried
+        _delete(vault.OFF)
 
 
 def change_pin(old, new):
-    vault.change_pin(old, new)
+    with CP_LOCK:   # not while the PIN is being removed
+        if not vault.enabled():
+            raise RuntimeError("No PIN is set.")
+        vault.change_pin(old, new)
