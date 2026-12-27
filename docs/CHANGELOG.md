@@ -2,6 +2,20 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.27.3
+This version makes the app safer and sturdier. Everybody should install it. **Install add-on 1.18.0 in Betterbird too** and restart Betterbird (Settings > Betterbird > Save the add-on to Downloads). Add-on 1.17.0 keeps working, but only the new one notices different emails that share an ID. The pairing code stays the same.
+- **Saving is safer.** The last good copy of the database and the settings stays until the new one is completely on the disk. If the last save before locking fails, for example because the disk is full, the app still locks, and the PIN screen says that the latest changes were lost.
+- **Setting, changing and removing the PIN can be interrupted** (a crash, a power cut, a full disk) without losing mail or settings. The next start or unlock finishes the change or undoes it.
+- **Backups with a PIN** keep their working copy in the same private place as the app and overwrite it afterwards.
+- **Emails on screen and in replies:** stricter cleaning of styles, and a limit on how much room pictures inside an email can take. A line at the top says when something is left out. Some newsletters lose a background colour that came together with a picture.
+- **Filters.** Names always stay on one line. **Filters from your own rules with two or more conditions moved too much mail in Proton. If you pasted one, replace it with the new one from Reports.** Exceptions are now part of the filters too, and a rule that a filter cannot follow is listed with the reason.
+- **AI sort with Ollama on another computer** now needs the same switch as replies: Settings > Writing mail. If you had it on for replies, it now covers sorting too.
+- **Sender checks** count only what your own mail server found. A few forwarded sign-in emails may now show "A sender check failed".
+- **The window for sign-in codes** has a session of its own that opens only what that window needs.
+- **Different emails with the same ID are each listed.** Before, only the first one was. Copies of one email are still listed once. The first full sync may fetch a few emails again to compare them.
+- Settings changed in several places at the same moment are all kept.
+- Releases: the same tests as for every change have to pass before a release is published.
+
 ## 2026.12.27.2
 **Install add-on 1.17.0 in Betterbird and restart Betterbird** (Settings > Betterbird > Save the add-on to Downloads). No mail syncs or is sent with an older one. The pairing code stays the same.
 - **HTTPS between Betterbird and the app.** The add-on's connection is now encrypted, always. The app makes a new certificate at each start and never saves its key; the pairing proves that the certificate is the app's. An older add-on, or an older app with the new add-on, gets a clear message and never plain HTTP.

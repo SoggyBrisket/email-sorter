@@ -31,6 +31,7 @@ the tab, use the address printed in the window again.
 6. Only then, if there is mail left over, press **Run AI** (step 3). Use Settings > AI to pick the Claude API or a local Ollama model.
 7. **Reports** (under **Advanced**) has the filter files. Proton: paste each Sieve block into Settings > Filters > Add filter > Add Sieve filter,
    after creating the folders listed. Gmail: import `gmail-filters.xml` in Settings > Filters and Blocked Addresses.
+   Rules that a filter cannot follow exactly are listed there with the reason. Filters you pasted earlier do not change by themselves.
 
 ## Where things are
 
@@ -87,7 +88,7 @@ What it does not do: if a time zone or a way of repeating cannot be worked out, 
 - **Bulk clean**: your noisiest senders. *Remove from app* only hides their emails inside this app (nothing is deleted from your mailbox or export; Restore brings them back, and a re-import does not resurrect them). *Unsubscribe* only shows the sender's own unsubscribe link or address; you open it yourself. Both ask "Are you sure?" with a tick box first. Filters are never applied outside the app. With changes in your mailbox switched on there is also *Delete in mailbox* (see "Changes in your mailbox").
 - **Mailbox changes** (only when that is switched on): what was changed in your real mailbox, with Undo.
 - **Duplicates & attachments**: reports only.
-- **Backup**: an encrypted `.esbk` file (your own passphrase). Two kinds: *with rules and filters* (index with sorting results, your rules, settings, reply templates, generated reports/filters) or *raw database only* (no categories, no rules, no filters). The pairing code and PIN are never included. Restoring saves a safety copy first.
+- **Backup**: an encrypted `.esbk` file (your own passphrase). Two kinds: *with rules and filters* (index with sorting results, your rules, settings, reply templates, generated reports/filters) or *raw database only* (no categories, no rules, no filters). The pairing code and PIN are never included. Restoring saves a safety copy first. With a PIN set, the working copy is made in the same private place as the open database and overwritten afterwards.
 - **Self-check**: tests the database, export folders, Betterbird add-on, instant pickup and Ollama.
 
 When you move one email to another category in Mail, the app offers a rule for that sender and says how many other emails it would affect. Nothing is saved until you confirm.
@@ -112,7 +113,7 @@ When a mail with a one-time code, a link that confirms a sign-up, or a link that
 Settings > Betterbird has the add-on download, the pairing code and the steps. The add-on runs inside Betterbird, reads mail
 (it changes nothing there unless you allow it, see "Changes in your mailbox" below) and sends it to this app on 127.0.0.1. It syncs when you press its toolbar button, when
 you press Sync now in the app, when the app starts, when new mail arrives, and on a schedule. Each Betterbird account becomes
-a profile, matched by its email address. Only new mail is sent each time. Pushed mail is kept under `data/ingest/` (encrypted when a PIN is set).
+a profile, matched by its email address. Only new mail is sent each time. Different emails that carry the same Message-ID are each listed (add-on 1.18 or newer); copies of one email are listed once. Pushed mail is kept under `data/ingest/` (encrypted when a PIN is set).
 
 **Sending (add-on 1.15 or newer).** You write in the app (see "Writing mail" below). When you press **Send** and confirm, the app builds the finished email and the add-on gives it to Betterbird's own mail sender. Betterbird sends it through the account you chose, with its login, and puts the copy in Sent. No Betterbird window opens; Betterbird only has to be running (hidden is fine).
 
@@ -189,7 +190,11 @@ a random master key is wrapped by it, so changing the PIN is instant). The app a
 15 idle minutes (changeable), when you press Lock, and when you quit. Wrong PINs make the next try wait longer.
 
 - While unlocked, a working copy of the database lives in RAM (`/dev/shm` on Linux) or a private temp folder and is wiped on lock.
-  It is saved back (encrypted) every two minutes after a change, after jobs, on lock and on quit.
+  It is saved back (encrypted) every two minutes after a change, after jobs, on lock and on quit. The copy before it is kept until the new one is complete.
+- If the last save before locking or quitting fails (a full disk, for example), the app still locks. The PIN screen then says that changes since the save before it are lost.
+- Setting, changing or removing the PIN may be interrupted: the next unlock or start finishes it or undoes it. Setting and removing it need free disk space
+  for a second copy of the database, and removing it also for all mail from Betterbird.
+- If both encrypted copies of the database are gone or damaged, the app says so and does not start empty. Restore a backup, or put the files back.
 - There is **no recovery**. Forgot the PIN: delete `data/` and `config/vault.json`, remove the `.enc` files in `config/`
   and `output/`, and import again. Your exports are untouched.
 - A short PIN can be guessed offline by someone who copies the encrypted files. Use 10+ characters if that matters to you.
@@ -205,7 +210,7 @@ a random master key is wrapped by it, so changing the PIN is instant). The app a
 - **Options:** priority, read receipt, delivery notice, plain text only. **Spelling** switches the red underlines.
 - **Attachments:** press *Attach* or drop files on the window. Forwarding includes the original's attachments; remove the ones you do not want.
 - **Who a reply goes to:** the sender (or their Reply-To), and for *Reply all* the others too. A reply to mail you sent goes to the people you wrote to. The app leaves an address out as "you" only when it is certain: it is listed on a profile, you added it with **Add alias**, or Betterbird can send from it. Aliases it only worked out from your mail do not count, so *Reply all* can include one of your own; add it as an alias to stop that.
-- **Replies** quote the original. Its pictures from the internet stay blocked while you write (a dashed box).
+- **Replies** quote the original. Its pictures from the internet stay blocked while you write (a dashed box). Very large pictures inside it, or ones it repeats very often, may be left out; a line in the quote says so, and you can delete that line.
 - **Signature:** set a default and one per profile in Settings > Writing mail. It changes with From unless you edited it. The signature set in Betterbird is not used here.
 - **Drafts** are saved in this app only: with *Save* (Ctrl+S), and about every 15 seconds while you type (not while files are attached). A draft is removed once its message was sent. Find drafts under **Drafts** in the top bar.
 - **Keys:** Ctrl+Enter sends (after the question), Ctrl+S saves, Ctrl+K adds a link, Ctrl+Shift+V pastes without formatting.
@@ -216,7 +221,7 @@ a random master key is wrapped by it, so changing the PIN is instant). The app a
 
 ## Writing replies (ready-made and local AI)
 
-Press **Help me write** in a reply. Pick a **ready-made reply** (19 built in: thanks, acknowledge, decline, scheduling, support, cancel a subscription, delete my data, stop emailing me... with the sender's first name, subject and your name filled in), or press **Write with local AI** to have a draft written from the email plus what you want to say, in the tone you pick. **Polish / Shorter / More formal / Friendlier** rework the text you typed. The AI is Ollama on this computer (Settings > AI for the address, Settings > Writing mail for the model); the email is not sent anywhere else, and the app refuses a non-local Ollama address unless you allow it. The email text is treated as untrusted, and the AI only returns text for you to edit. Your own ready-made replies are in Settings > Writing mail; they are kept in `config/replies_user.json` (encrypted with a PIN) and never replaced by an update. Small models make mistakes, so read the draft before you use it.
+Press **Help me write** in a reply. Pick a **ready-made reply** (19 built in: thanks, acknowledge, decline, scheduling, support, cancel a subscription, delete my data, stop emailing me... with the sender's first name, subject and your name filled in), or press **Write with local AI** to have a draft written from the email plus what you want to say, in the tone you pick. **Polish / Shorter / More formal / Friendlier** rework the text you typed. The AI is Ollama on this computer (Settings > AI for the address, Settings > Writing mail for the model); the email is not sent anywhere else, and the app refuses a non-local Ollama address unless you allow it. That switch (Settings > Writing mail) covers the AI sort step as well. The email text is treated as untrusted, and the AI only returns text for you to edit. Your own ready-made replies are in Settings > Writing mail; they are kept in `config/replies_user.json` (encrypted with a PIN) and never replaced by an update. Small models make mistakes, so read the draft before you use it.
 
 ## Updating
 
@@ -244,7 +249,8 @@ same time. 20,000 messages: Proton import about 13 s and Gmail about 16 s on 2 c
 ## Privacy
 
 Steps 1, 2 and 4 are plain Python and never touch the network. The AI step with the Claude API sends sender addresses,
-a few subjects and a short preview per sender group. Choose Ollama in Settings > AI to keep it fully offline.
+a few subjects and a short preview per sender group. Choose Ollama on this computer in Settings > AI to keep it fully offline. With Ollama on another computer the same data goes there, so the app
+refuses that until you allow it in Settings > Writing mail (one switch, for sorting and for replies).
 Messages are shown in a sandboxed frame with scripts off and remote images blocked.
 
 ## Known limits
