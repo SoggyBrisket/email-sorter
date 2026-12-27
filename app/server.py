@@ -213,7 +213,7 @@ def list_messages(q):
     offset = max(int(q.get("offset", 0)), 0)
     w = " AND ".join(where)
     cols = ("id, account, from_name, from_addr, group_key, subject, ts, category, subcategory, source, rule_id, "
-            "confidence, risk_level, risk_types, unread, has_attach, folder, snippet, alias, thread, to_addr")
+            "confidence, risk_level, risk_types, unread, has_attach, folder, snippet, alias, thread, to_addr, rcpts")
     grouped = q.get("threads") == "1" and sqlite3.sqlite_version_info >= (3, 25, 0)
     if grouped:
         # One row per conversation: its newest message that is in this view, with how many messages the whole conversation has.
@@ -237,6 +237,9 @@ def list_messages(q):
     for r in rows:
         d = dict(r)
         d["snippet"] = (d["snippet"] or "")[:110]
+        everyone = (d.pop("rcpts") or "").split()
+        if d["folder"] in aliases.SENT and everyone:
+            d["to_addr"] = shown([t.lstrip("*") for t in everyone])
         d["risk_types"] = json.loads(d["risk_types"]) if d["risk_types"] else []
         if grouped:
             d["tcount"] = max(1, sizes.get((d["account"], d["thread"]), 1)) if d.get("thread") else 1
@@ -316,13 +319,14 @@ def recipients_of(b):
     return to, cc, bcc
 
 
-def own_addresses(conn, account):
-    """Every address of yours the app knows: this profile's, the others', and what Betterbird can send from."""
+def own_addresses(account):
+    """The addresses that are certainly yours: listed on a profile, added by hand, or one Betterbird can send from.
+    Not the aliases the app worked out from the mail (aliases.mine_set): those can be other people, and replies depend on this."""
     out = {i["email"] for i in ingest.identities()}
     for p in load_settings()["profiles"]:
         out |= {str(a).lower() for a in p.get("addresses", [])}
     if account:
-        out |= set(aliases.sender_options(conn, account, None))
+        out |= set(aliases.conf(account)["add"])
     return out
 
 
@@ -359,7 +363,7 @@ def write_start(q):
             return dict(senders_for(conn, acct if acct in profile_ids() else "", [q.get("alias") or ""], answering=False), to=[], cc=[], subject="", quote="", files=[])
         row = _row(int(q.get("id") or 0))
         try:
-            out = outgoing.begin(row, read_raw(row), kind, own_addresses(conn, row["account"]))
+            out = outgoing.begin(row, read_raw(row), kind, own_addresses(row["account"]))
         except outgoing.TooLarge:
             raise ApiError("This email is too long to quote. Reply to it in Betterbird.", 400)
         return dict(out, **senders_for(conn, row["account"], [row["alias"] or ""]))
@@ -563,6 +567,20 @@ def read_raw(row):
         return f.read()
 
 
+def shown(addrs, most=10):
+    """Addresses for a line on the screen."""
+    return ", ".join(addrs[:most]) + (f" and {len(addrs) - most} more" if len(addrs) > most else "")
+
+
+def to_line(row, raw):
+    """Who a message was addressed to. to_addr holds one address and is empty when there are several, so those are read from the message."""
+    if row["to_addr"] and len((row["rcpts"] or "").split()) < 2:
+        return row["to_addr"]
+    import outgoing
+    from mailparse import parse_bytes
+    return shown([p["addr"] for p in outgoing._people_of(parse_bytes(raw[:aliases.HEAD_BYTES], headers_only=True), "To")]) or row["to_addr"]
+
+
 def message_detail(mid, remote):
     import mailview
     conn = connect(check=False)
@@ -579,7 +597,7 @@ def message_detail(mid, remote):
     conn.close()
     return {"mentions": mentions, "profile_name": (get_profile(row["account"]) or {}).get("name", row["account"]), "id": row["id"], "account": row["account"], "from_name": row["from_name"], "from_addr": row["from_addr"],
             "reply_to": row["reply_to"], "can_reply_all": len((row["rcpts"] or "").split()) > 1,
-            "group_key": row["group_key"], "to": row["to_addr"], "alias": row["alias"], "rcpts": [t.lstrip("*") for t in (row["rcpts"] or "").split()], "subject": row["subject"], "ts": row["ts"], "labels": labels,
+            "group_key": row["group_key"], "to": to_line(row, raw), "alias": row["alias"], "rcpts": [t.lstrip("*") for t in (row["rcpts"] or "").split()], "subject": row["subject"], "ts": row["ts"], "labels": labels,
             "folder": row["folder"], "category": row["category"], "subcategory": row["subcategory"], "source": row["source"],
             "rule_id": row["rule_id"], "confidence": row["confidence"], "risk_level": row["risk_level"],
             "risk_types": json.loads(row["risk_types"] or "[]"), "risk_reasons": row["risk_reasons"], "risk_ack": row["risk_ack"],

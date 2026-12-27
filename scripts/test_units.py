@@ -31,6 +31,84 @@ def raises(fn, text=None):
     return False
 
 
+def reply_checks(work):
+    """Who a reply goes to, through the app's own import and alias guessing. A wrong guess must never decide it."""
+    import aliases
+    import common
+    import ingest
+    import parse_folder
+    import parse_proton
+    import server
+    before = common.load_settings()["profiles"]
+    common.save_settings({"profiles": [{"id": "who", "name": "Who", "kind": "imap", "source": str(work / "who"), "addresses": ["me@fam.test", "me@pm.me"]}]})
+    (work / "who").mkdir()
+    conn = common.connect(check=False)
+    ids = {}
+
+    def mail(key, frm, to, folder="inbox", **more):
+        raw = "".join(f"{k.replace('_', '-')}: {v}\r\n" for k, v in dict({"From": frm, "To": to, "Message-ID": f"<{key}@t.test>", "Subject": key}, **more).items() if v).encode() + b"\r\nx"
+        p = work / "who" / f"{key}.eml"
+        p.write_bytes(raw)
+        cur = conn.execute(parse_proton.INSERT, parse_folder.row_from(raw, "who:" + key, "who", str(p), None, len(raw), p.name, folder))
+        conn.commit()
+        ids[key] = cur.lastrowid
+
+    def goes(key, kind="reply"):
+        s = server.write_start({"id": ids[key], "kind": kind})
+        return [p["addr"] for p in s["to"]], [p["addr"] for p in s["cc"]]
+    me = "me@fam.test"
+    for i in range(3):   # these make the app take carl, ben and anna for aliases of yours
+        mail(f"self{i}", "carl@club.test", "carl@club.test")
+    mail("ben", "ben@fam.test", f"anna@fam.test, {me}")
+    mail("listed", "zed@else.test", "list@else.test", Delivered_To="team@else.test")
+    mail("carl", "Carl <carl@club.test>", me)
+    mail("carlall", "carl@club.test", f"{me}, dave@x.test", Cc="erin@x.test")
+    mail("anna", "anna@fam.test", me)
+    mail("dora", "dora@x.test", f"{me}, anna@fam.test")
+    mail("team", "team@else.test", me)
+    mail("sent", me, "bob@x.test, zoe@x.test", "sent", Cc="kim@x.test")
+    mail("sentalias", "shop@fam.test", "bob@x.test", "sent")
+    mail("sentself", me, "me@pm.me", "sent")
+    mail("misfiled", "friend@x.test", me, "sent")
+    mail("misfiled2", "friend@x.test", f"{me}, bob@x.test", "sent", Delivered_To=me)
+    mail("form", me, me, Reply_To="visitor@x.test")
+    mail("form2", me, f"{me}, bob@x.test", Reply_To="visitor@x.test")
+    mail("toself", "me@pm.me", me)
+    mail("replytome", "friend@x.test", me, Reply_To=me)
+    mail("spelling", "friend@x.test", "me@proton.me, me+shop@fam.test, bob@x.test")
+    mail("blind", "friend@x.test", "undisclosed-recipients:;", Delivered_To=me)
+    mail("many", me, ", ".join(f"u{i}@x.test" for i in range(12)), "sent")
+    aliases.compute("who")
+    guessed = {r[0] for r in conn.execute("SELECT DISTINCT alias FROM emails WHERE account='who'")}
+    check({"carl@club.test", "anna@fam.test", "team@else.test"} <= guessed, "reply: (the app does guess these addresses are yours, or the next checks prove nothing)")
+    check(goes("carl") == (["carl@club.test"], []), "reply: to the sender, also when he writes to himself with everybody in Bcc")
+    check(goes("carlall", "replyAll") == (["carl@club.test", "dave@x.test"], ["erin@x.test"]), "reply all: the sender is on it, you are not")
+    check(goes("anna") == (["anna@fam.test"], []) and goes("team") == (["team@else.test"], []), "reply: to somebody on your own domain, or known from a delivery line")
+    check(goes("dora", "replyAll") == (["dora@x.test", "anna@fam.test"], []), "reply all: nobody is left out because of a guess")
+    check(goes("sent") == (["bob@x.test", "zoe@x.test"], []) and goes("sent", "replyAll") == (["bob@x.test", "zoe@x.test"], ["kim@x.test"]), "reply: your own sent mail goes to the people you wrote to")
+    check(goes("sentalias") == (["bob@x.test"], []) and goes("sentself") == (["me@pm.me"], []), "reply: also when it was sent from an alias you have not listed, or to yourself")
+    check(goes("misfiled") == (["friend@x.test"], []) and goes("misfiled2") == (["friend@x.test"], []), "reply: somebody else's mail in Sent still goes to its sender")
+    check(goes("form") == (["visitor@x.test"], []) and goes("form2") == (["visitor@x.test"], []), "reply: a contact form that writes in your name goes to the visitor")
+    check(goes("toself") == (["me@pm.me"], []) and goes("replytome") == (["friend@x.test"], []), "reply: from your other address to that one; a Reply-To with your own address is not followed")
+    check(goes("spelling", "replyAll") == (["friend@x.test", "bob@x.test"], []), "reply all: your address in another spelling (+tag, Proton domain) is still you")
+    check(goes("blind", "replyAll") == (["friend@x.test"], []), "reply: a mail you got in Bcc goes to its sender")
+    aliases.save_conf("who", add=["anna@fam.test"])
+    check(goes("dora", "replyAll") == (["dora@x.test"], []), "reply all: an alias you added yourself is you")
+    was = ingest.STATE.get("identities")
+    ingest.STATE["identities"] = [{"email": "bob@x.test", "name": ""}]
+    check(goes("spelling", "replyAll") == (["friend@x.test"], []), "reply all: an address Betterbird can send from is you")
+    ingest.STATE["identities"] = was
+    rows = {r["id"]: r for r in server.list_messages({"account": "who", "limit": 200})["rows"]}
+    check(rows[ids["sent"]]["to_addr"] == "bob@x.test, zoe@x.test, kim@x.test" and rows[ids["many"]]["to_addr"].endswith("u9@x.test and 2 more") and "rcpts" not in rows[ids["sent"]], "list: Sent shows everybody a mail went to")
+    see = lambda key: server.message_detail(ids[key], False)["to"]
+    check(see("sent") == "bob@x.test, zoe@x.test" and see("dora") == f"{me}, anna@fam.test" and see("carl") == me, "reader: To shows all of them, without the Cc")
+    conn.execute("DELETE FROM emails WHERE account='who'")
+    conn.commit()
+    conn.close()
+    common.kv_set("who:aliasconf", {})
+    common.save_settings({"profiles": before})
+
+
 def calendar_checks():
     """Events and reminders: dates, what is due, what Windows is given, and (on Windows) that Windows really takes it."""
     import sqlite3
@@ -194,16 +272,18 @@ def main():
     check(plain.get_content_type() == "text/plain" and plain.get_content().split() == ["a", "b"] and [a.addr_spec for a in plain["bcc"].addresses] == ["b@x.org"] and "thief" in plain["subject"], "email: plain text only; a line break in the subject cannot add a recipient")
 
     # ----- what a reply starts with -----
-    row = {"from_addr": "ann@x.org", "from_name": "Ann", "subject": "Re: Hi", "ts": 1766300000}
+    row = {"from_addr": "ann@x.org", "from_name": "Ann", "subject": "Re: Hi", "ts": 1766300000, "folder": "inbox"}
     src = (b"From: Ann <ann@x.org>\r\nTo: Me <me@x.org>, =?utf-8?q?Doe=2C_evil=40e=2Eexample?= <jo@x.org>\r\nCc: kim@x.org, me2@x.org\r\nReply-To: list@x.org\r\nMessage-ID: <m1@x.org>\r\nReferences: <m0@x.org>\r\n"
            b"Subject: Re: Hi\r\nContent-Type: text/html\r\n\r\n<p>Body</p><img src=http://t.example/a.png>")
     b = outgoing.begin(row, src, "replyAll", {"me@x.org", "me2@x.org"})
     check([x["addr"] for x in b["to"]] == ["list@x.org", "jo@x.org"] and [x["addr"] for x in b["cc"]] == ["kim@x.org"], "reply all: Reply-To first, the others where they were, never you; a name cannot invent a recipient")
     check([x["addr"] for x in outgoing.begin(row, src, "reply", {"me@x.org"})["to"]] == ["list@x.org"] and b["subject"] == "Re: Hi", "reply: to Reply-To, one Re:")
-    check([x["addr"] for x in outgoing.begin(row, src, "reply", {"ann@x.org"})["to"]] == ["me@x.org", "jo@x.org"], "reply: answering your own sent mail goes to the people you wrote to")
+    check([x["addr"] for x in outgoing.begin(row, src, "reply", {"ann@x.org"})["to"]] == ["list@x.org"] and [x["addr"] for x in outgoing.begin(dict(row, folder="sent"), src, "reply", {"ann@x.org"})["to"]] == ["me@x.org", "jo@x.org"], "reply: answering your own sent mail goes to the people you wrote to")
     fw = outgoing.begin(row, src, "forward", {"me@x.org"})
     check(fw["to"] == [] and fw["subject"] == "Fwd: Hi" and "Forwarded Message" in fw["quote"], "forward: to nobody yet, with the original")
     check(outgoing.thread_headers(src, "m1@x.org") == ("<m1@x.org>", "<m0@x.org> <m1@x.org>"), "reply: stays in the conversation")
+
+    reply_checks(work)
 
     # ----- handing it to Betterbird: sent once or not at all -----
     import hashlib
