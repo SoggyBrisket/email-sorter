@@ -420,7 +420,7 @@ def filter_names():
                 conn.execute("UPDATE emails SET category=?, subcategory=?, source='ai', confidence=0.9, alias=? WHERE uid LIKE ?", (n, n, f"alias{i}@example.net", f"{pid}:n{i}-%"))
         conn.commit()
         report._run(["proton", "gmail", "imap"])
-        out = {f.name: f.read_bytes().decode() for f in common.output_dir().iterdir() if f.suffix in (".md", ".xml")}
+        out = {f.name: f.read_bytes().decode().replace(os.linesep, "\n") for f in common.output_dir().iterdir() if f.suffix in (".md", ".xml")}
         found = 0
         for name in ("FILTERS-proton.md", "ALIASES-proton.md"):
             lines = out[name].split("\n")
