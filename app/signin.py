@@ -28,6 +28,10 @@ BLOCKS = {"p", "div", "br", "tr", "td", "th", "table", "li", "ul", "ol", "h1", "
 _INVISIBLE = dict.fromkeys([0xAD, 0x34F, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF])
 
 
+# Comments, as a browser takes them: one that is never closed runs to the end. Python before 3.13 looks for that end again at every "<!--".
+_COMMENT = re.compile(r"<!--(?:-?>|.*?(?:--!?>|\Z))", re.S)
+
+
 class _Reader(HTMLParser):
     """Text with one line per block, and every link as [text, address, where it is in the pieces]."""
 
@@ -85,7 +89,7 @@ def read(msg):
             markup = _decode(part)[:MAX_MARKUP]
     if markup:
         r = _Reader()
-        r.feed(markup)
+        r.feed(_COMMENT.sub("", markup))
         r.close()
         text = _tidy("".join(r.out))[:MAX_TEXT]
         links = [(" ".join("".join(t).translate(_INVISIBLE).split())[:200], href, _tidy("".join(r.out[max(0, at - 12):at]))[-300:]) for t, href, at in r.links[:200]]
