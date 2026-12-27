@@ -2,6 +2,11 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.26.1
+The add-on is unchanged (1.15.0).
+- **Fixed: the freeze when you click through emails quickly.** The app opens the last one you clicked and skips the ones in between. An older email can no longer replace the one you selected. This covers Mail, Urgent and Data breach notices.
+- **Calendar.** Events and reminders in the app, with repeats, a month and a list. Reminders are Windows notifications and come up even when the app is closed; ones missed because the computer was off are shown when you open the app. Everything stays on your computer. The user guide lists what happens when (Calendar and reminders).
+
 ## 2026.12.21.13
 The add-on is unchanged (1.15.0).
 - **A sub account stays selected.** Choose one of a mailbox's addresses in the account list and it now stays chosen for everything in Mail: folders, categories, search, Urgent and Drafts, also after a restart. The side bar lists only the categories and counts of that address. Choose the mailbox itself, or press the × on the address above the list, to see all of it again.
