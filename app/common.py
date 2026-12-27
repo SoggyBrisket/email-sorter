@@ -33,7 +33,8 @@ DEFAULT_SETTINGS = {
     "security": {"auto_lock_minutes": 15},
     "window": {"app_mode": True, "quit_on_close": True, "show_console": False, "engine": "auto", "ui_scale": 0},           # open in its own window (Edge/Chrome/Chromium/Brave app mode) instead of a browser tab
     "betterbird": {"token": "", "auto_sync": True, "sync_minutes": 1, "auto_create_profiles": True, "app_name": "betterbird", "exe_path": "",
-                   "hide_mode": "hidden", "auto_open": False, "banner": True},
+                   "hide_mode": "hidden", "auto_open": False, "banner": True,
+                   "mailbox_changes": False},   # changes in your real mailbox (changes.py). Only Settings > Betterbird switches it on, after its notice
     "db_path": "data/sorter.db",
     "output_dir": "output",
     "ai": {

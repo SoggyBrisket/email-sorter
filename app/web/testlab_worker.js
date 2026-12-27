@@ -1,4 +1,4 @@
-/* Test lab: a pretend Betterbird. It gives the REAL add-on (betterbird_addon/sign.js and background.js, unchanged) a fake `messenger`
+/* Test lab: a pretend Betterbird. It gives the REAL add-on (betterbird_addon/sign.js, changes.js and background.js, unchanged) a fake `messenger`
    API backed by a made-up mailbox, so you can try syncing, new-mail pushes and replies without any real email.
    Nothing here talks to a mail server. "Sending" a reply only adds a message to the fake Sent folder. */
 (() => {
@@ -67,6 +67,10 @@ self.messenger = {
       }
       return new Blob([new TextEncoder().encode(m.raw)], { type: "message/rfc822" });   // a File in the real thing
     },
+    // Changes you made in the app. Only this made-up mailbox changes.
+    update: async (id, p) => { const m = LAB.byId.get(id); if (!m) throw new Error("no such message"); if (typeof p.read === "boolean") m.read = p.read ? 1 : 0; log(`marked as ${m.read ? "read" : "unread"}: ${m.subject}`); post({ type: "state", state: snapshot() }); },
+    move: async (ids, folder) => shift(ids, folder),
+    archive: async ids => { for (const id of ids) { const m = LAB.byId.get(id); await shift([id], LAB.accounts[m.a].folderObjs.find(f => f.type === "archives")); } },
     onNewMailReceived: ev("messages.onNewMailReceived"), onMoved: ev("messages.onMoved"), onCopied: ev("messages.onCopied") },
   // the add-on's own part (send_api.js in the real thing): takes a finished email and "sends" it. Nothing leaves this computer.
   sorterSend: { sendFinished: async (mail, bytes) => {
@@ -82,6 +86,15 @@ self.messenger = {
     return { sent: true };
   } },
 };
+
+function shift(ids, folder) {
+  for (const id of ids) {
+    const m = LAB.byId.get(id), f = folder && LAB.accounts[m.a].folderObjs.findIndex(x => x.path === folder.path); if (!m || !(f >= 0)) throw new Error("no such message or folder");
+    LAB.byId.delete(id); m.id = nextLocal++; m.f = f; LAB.byId.set(m.id, m);   // a moved message gets a new number, as in the real thing
+    log(`moved to ${folder.name}: ${m.subject}`);
+  }
+  fire("messages.onMoved"); post({ type: "state", state: snapshot() });
+}
 
 function fakeOpenCompose(id, prefix, details) {
   const m = id == null ? null : LAB.byId.get(id); if (id != null && !m) throw new Error("no such message");
@@ -145,7 +158,7 @@ async function start(cfg) {
   LAB.version = cfg.version || "test";
   LAB.store = { token: cfg.token, lastBase: location.origin };
   log(`fake Betterbird started with ${LAB.mail.length} messages in ${LAB.accounts.length} accounts`);
-  importScripts("/addon-files/sign.js", "/addon-files/background.js");   // the real add-on, exactly as shipped
+  importScripts("/addon-files/sign.js", "/addon-files/changes.js", "/addon-files/background.js");   // the real add-on, exactly as shipped
   log("the real add-on is loaded and running");
   setInterval(() => post({ type: "state", state: snapshot() }), 1500);
   post({ type: "state", state: snapshot() });

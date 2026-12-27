@@ -1,7 +1,7 @@
 """Tools tab: bulk clean (senders, unsubscribe, remove from the app), duplicates and big attachments, the daily digest,
 backup and restore, and the self-check.
 
-Nothing here touches your export folders, your mailbox or your mail server:
+Nothing in this file touches your export folders, your mailbox or your mail server (changes in the mailbox are in changes.py, off by default):
   - "Remove" only hides emails inside this app (they get the folder 'removed' and can be restored). Because the row stays,
     a later import or Betterbird sync does not bring them back.
   - "Unsubscribe" only SHOWS the link or address from the email; you open it yourself after a confirmation.
@@ -230,6 +230,7 @@ def _db_copy(mode):
     out.execute("DROP TABLE IF EXISTS emails_fts")
     out.execute("DELETE FROM kv WHERE k IN ('sendlog', 'betterbird:last')")
     out.execute("DELETE FROM jobs")
+    out.execute("DROP TABLE IF EXISTS mailbox_changes")   # what was changed in the mailbox and can be undone belongs to this computer
     if mode == "raw":
         # raw = the imported emails only: no categories, no rules applied, no filters
         out.execute("UPDATE emails SET category=NULL, subcategory=NULL, source=NULL, rule_id=NULL, confidence=NULL, ai_checked=0")

@@ -182,6 +182,15 @@ VIEWS.mail = async function () {
     const hdrs = h('div', { class: 'hdrs', style: 'display:none' }, m.headers.map(([k, x]) => `${k}: ${x}`).join('\n') + (m.proton_meta ? '\n\n[Proton metadata]\n' + JSON.stringify(m.proton_meta, null, 1) : ''));
     const thr = h('div', { class: 'thr' }), inv = m.has_cal ? h('div', { class: 'invites' }) : null;
     const again = () => { drawSide(); load(true); open(m.id, remote); };
+    // after a change in the mailbox: the list is read again; an email that left this list makes room for the next one
+    const changed = async (c, undone) => {
+      const at = rows.findIndex(r => r.id === m.id), next = rows[at + 1] || rows[at - 1], stay = S.mail.sel === m.id;
+      await load(true);
+      if (!shell.isConnected || !stay || c.state === 'failed') return;
+      if (undone || at < 0 || rows.some(r => r.id === m.id)) open(m.id, remote);
+      else if (next && rows.some(r => r.id === next.id)) open(next.id);
+      else { M.sel = null; reader.innerHTML = ''; shell.classList.remove('reading'); }
+    };
     const moveBtn = h('button', { class: 'small', onclick: () => {
       const ci = catInputs({ category: m.category, sub: m.subcategory }, m.account);
       modal('Move to category', h('div', { class: 'col' }, h('div', { class: 'muted' }, 'Moves just this email inside this app. It stays where you put it, even when rules re-run. Nothing changes in Betterbird or in your mailbox.'), ci.el),
@@ -206,7 +215,8 @@ VIEWS.mail = async function () {
           h('button', { class: 'small', onclick: () => ruleModal({ account: m.account, email: m, title: 'Make a rule from this email', onSaved: again }) }, 'Make rule…'),
           m.blocked_images ? h('button', { class: 'small', onclick: () => open(m.id, true) }, `Show ${m.blocked_images} blocked image(s)`) : null,
           h('button', { class: 'small ghost', onclick: () => { hdrs.style.display = hdrs.style.display === 'none' ? 'block' : 'none'; } }, 'Headers'),
-          m.attachments.map(x => h('a', { class: 'small', href: `/api/attachment?id=${m.id}&index=${x.index}`, download: x.name }, `📎 ${x.name}`)))),
+          m.attachments.map(x => h('a', { class: 'small', href: `/api/attachment?id=${m.id}&index=${x.index}`, download: x.name }, `📎 ${x.name}`))),
+        mailboxButtons(m, changed)),
       thr, inv, hdrs, iframe);
     drawThread(m, thr); if (inv) drawInvite(m, inv, open);
   }

@@ -15,7 +15,7 @@ ACCOUNTS = [
     {"id": "lab1", "name": "Lab account one", "type": "imap", "email": f"test.one@{DOMAIN}", "share": 0.65},
     {"id": "lab2", "name": "Lab account two", "type": "imap", "email": f"test.two@{DOMAIN}", "share": 0.35},
 ]
-FOLDERS = [("Inbox", "inbox", 80), ("Sent", "sent", 7), ("Junk", "junk", 5), ("Trash", "trash", 5), ("Drafts", "drafts", 3)]
+FOLDERS = [("Inbox", "inbox", 80), ("Sent", "sent", 7), ("Junk", "junk", 5), ("Trash", "trash", 5), ("Drafts", "drafts", 3), ("Archives", "archives", 0), ("Receipts", "", 0)]
 LAB = {"seed": 1, "now": 0.0, "size": 0, "next": 0, "invites": {}}   # next = index of the next message that will "arrive"; invites = {index: (meeting number, new|moved|cancelled)}
 _cases = {}
 
