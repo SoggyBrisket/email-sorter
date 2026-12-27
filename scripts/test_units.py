@@ -199,13 +199,15 @@ def main():
     app = work / "app"
     shutil.copytree(REPO / "app", app, ignore=SKIP)
     (app / "config" / "rules_user.json").write_text('{"rules": []}')
-    sys.path.insert(0, str(app))
+    sys.path[:0] = [str(app), str(REPO / "scripts")]
     os.chdir(app)
     import common
     import mailparse
     import server
     import threads
 
+    from test_invites import invite_checks
+    invite_checks(check, raises)
     calendar_checks()   # first: checks below replace subprocess and time.sleep
 
     # ----- conversation keys -----

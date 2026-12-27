@@ -31,6 +31,7 @@ from common import CONFIG_DIR, ROOT, connect, get_profile, load_settings, profil
 import auth
 import threads
 import ingest
+import invites
 import jobs
 import links
 import security
@@ -407,15 +408,57 @@ def send_mail(b):
         if kind == "forward":
             irt = ""
     rt = people_of(b.get("reply_to") or "", "Reply-To")
+    answer = None
+    if b.get("answer"):
+        if kind != "reply" or not b.get("ref_id"):
+            raise ApiError("The invitation this answers is no longer here, so nothing was sent.", 400)
+        conn = connect(check=False)
+        try:
+            answer = invites.reply(read_raw(row), str(b["answer"]), sender, who["name"], own_addresses(conn, row["account"]), [row["alias"], row["to_addr"]])
+        except ValueError as e:
+            raise ApiError(str(e), 400)
+        finally:
+            conn.close()
+        if answer["to"].lower() not in [p["addr"].lower() for p in to]:
+            raise ApiError(f"The answer to an invitation has to go to its organizer: add {answer['to']} to To.", 400)
     try:
         m = outgoing.build({"addr": sender, "name": who["name"]}, to, cc, bcc, str(b.get("subject") or "")[:900], b.get("html"), all_files(b), reply_to=rt[0]["addr"] if rt else "",
-                           plain=bool(b.get("plain")), priority=str(b.get("priority") or ""), receipt=bool(b.get("receipt")), in_reply_to=irt, references=refs)
+                           plain=bool(b.get("plain")), priority=str(b.get("priority") or ""), receipt=bool(b.get("receipt")), in_reply_to=irt, references=refs, answer=answer["ics"] if answer else b"")
         only = lambda ps: [p["addr"] for p in ps]
-        return {"id": ingest.request_send(m["raw"], m["id"], sender, only(to), only(cc), only(bcc), dsn=bool(b.get("dsn")), draft=int(b.get("draft") or 0))}
+        return {"id": ingest.request_send(m["raw"], m["id"], sender, only(to), only(cc), only(bcc), dsn=bool(b.get("dsn")), draft=int(b.get("draft") or 0),
+                                          then=(lambda: _with_db(invites.answered, answer["done"])) if answer else None)}
     except ConnectionError as e:
         raise ApiError(str(e), 409)
     except ValueError as e:
         raise ApiError(str(e), 400)
+
+
+def _with_db(fn, *args):
+    """Runs fn(conn, ...) and keeps what it changed, all of it or nothing."""
+    conn = connect(check=False)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return fn(conn, *args)
+    finally:
+        conn.close()
+
+
+def invite_show(mid):
+    """The meeting invitation in an email, and what your calendar has of it."""
+    row = _row(mid)
+    conn = connect(check=False)
+    try:
+        return invites.show(conn, row, read_raw(row), own_addresses(conn, row["account"]), read_raw)
+    finally:
+        conn.close()
+
+
+def invite_change(b, fn):
+    """The buttons on an invitation: add to the calendar (or change what is there), take out of it."""
+    r = _with_db(fn, read_raw(_row(int(b.get("id") or 0))), int(b.get("n") or 0))
+    agenda.kick()
+    return r
 
 
 def contacts_for(q):
@@ -602,6 +645,7 @@ def message_detail(mid, remote):
             "rule_id": row["rule_id"], "confidence": row["confidence"], "risk_level": row["risk_level"],
             "risk_types": json.loads(row["risk_types"] or "[]"), "risk_reasons": row["risk_reasons"], "risk_ack": row["risk_ack"],
             "auth": row["auth"], "has_unsub": row["has_unsub"], "list_id": row["list_id"],
+            "has_cal": bool(row["has_cal"]) or any(a["name"].lower().endswith(".ics") for a in view["attachments"]),
             "frame": mailview.frame_document(view["body_html"], allow), "blocked_images": view["blocked_images"],
             "attachments": view["attachments"], "headers": view["headers"],
             "proton_meta": json.loads(row["extra"]) if row["extra"] else None}
@@ -1227,7 +1271,7 @@ def route(method, path, q, b, req=None):
         return {"opened": window.open_lab(url), "url": url}
     if method == "POST" and path == "testlab/new":
         import testlab
-        return testlab.arrive(b.get("count", 1), bool(b.get("silent")))
+        return testlab.arrive(b.get("count", 1), bool(b.get("silent")), b.get("invite"))
     if method == "POST" and path == "testlab/clear":
         return testlab_clear()
     if method == "POST" and path == "messages/category":
@@ -1313,6 +1357,10 @@ def route(method, path, q, b, req=None):
         return agenda.save(b)
     if method == "POST" and path == "calendar/mark":
         return agenda.mark(b.get("id"), b.get("occ"), str(b.get("action") or ""), b.get("minutes"))
+    if g and path == "invite":
+        return invite_show(int(q.get("id") or 0))
+    if method == "POST" and path in ("invite/add", "invite/remove"):
+        return invite_change(b, invites.add if path == "invite/add" else invites.remove)
     if method == "DELETE" and path.startswith("calendar/"):
         return agenda.delete(path[9:])
     if method == "POST" and path == "calendar/test":

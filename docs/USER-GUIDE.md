@@ -70,6 +70,18 @@ When a reminder appears:
 
 **Show a test notification** (in the calendar, under the chosen day) shows one now. Snooze and Dismiss on the Windows notification are Windows' own: the card in the app stays until you deal with it there too, and clicking the notification does not open the app. Windows holds up to 60 dates of each repeating entry and 500 in all, topped up while the app is open; so a daily reminder keeps coming for two months if you never open the app. Entries are part of a backup *with rules and filters*; restoring one adds the entries you no longer have and leaves the others as they are.
 
+### Meeting invitations in emails
+
+An email with a meeting invitation (from Google Calendar, Outlook, Apple Calendar and others) shows a box above its text: what, when in your local time, where, who organizes it and how it repeats. Opening it changes nothing. You decide:
+
+- **Accept, Maybe, Decline** open the write window with a ready answer to the organizer. You can add a few words; it goes out only after Send and "Send this?", like any email. The organizer's calendar reads the answer from it.
+- **Add to calendar** puts the meeting into the app's calendar, with a reminder 10 minutes before (none for whole days). The box under the buttons, ticked at first, does this too once an Accept or Maybe was sent.
+- **A change or a cancellation** comes as another email. Open it and press **Change my calendar** or **Remove from calendar**. Your reminder and your own notes are kept. If you open the older email, it says that there is a later one.
+- **Repeating meetings** are added as one entry, with changed or cancelled dates in their place. You can edit the title, notes and reminder; when it is belongs to the organizer. One without an end gets its dates for the next three years.
+- A calendar file (`.ics`) with, for example, a flight can be added but not answered.
+
+What it does not do: if a time zone or a way of repeating cannot be worked out, the box says so and does not offer to add it, rather than put it at a wrong time. A change to "this and all later dates" is one of those. The answer does not go into Betterbird's own calendar, and nothing is synced with Google, Outlook or Apple. This was built and tested with made-up invitations and with sample calendar files, not yet with real ones from each service.
+
 ## Tools (cleaning up, backups, checks)
 - **Digest**: what is new since you last pressed "Mark as seen": new emails, urgent ones, open bills, new categories. Turn on automatic import in Settings > Performance and it stays current while the app is open (it never runs the AI step and never sends anything).
 - **Bulk clean**: your noisiest senders. *Remove from app* only hides their emails inside this app (nothing is deleted from your mailbox or export; Restore brings them back, and a re-import does not resurrect them). *Unsubscribe* only shows the sender's own unsubscribe link or address; you open it yourself. Both ask "Are you sure?" with a tick box first. Filters are never applied outside the app.
