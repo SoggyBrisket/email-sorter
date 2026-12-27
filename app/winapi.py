@@ -175,6 +175,7 @@ def never_activate():
     u.CallNextHookEx.argtypes, u.CallNextHookEx.restype = [wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM], wintypes.LPARAM
 
     def hook(code, wparam, lparam):
+        print("DBG cbt", code, wparam, flush=True) if code in (5, 9) else None
         return 1 if code == 5 else u.CallNextHookEx(None, code, wparam, lparam)   # HCBT_ACTIVATE: 1 = do not
     proc = PROC(hook)
     _hooks.append((proc, u.SetWindowsHookExW(5, proc, None, k.GetCurrentThreadId())))   # WH_CBT; kept, because Windows goes on calling it

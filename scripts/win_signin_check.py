@@ -122,6 +122,7 @@ def main():
     check(proc and proc.wait(10) is not None and not find(), "it goes away when the app locks or stops")
     check(not signin.WIN["native_failed"], "the app's own window was used all along")
     log = (app / "data" / "window.log").read_text(errors="replace") if (app / "data" / "window.log").exists() else ""
+    print(log)
     check("Traceback" not in log and "atal" not in log, "nothing went wrong in the window's log" + ("\n" + log[-3000:] if log else ""))
     ours.terminate()
     print(f"{len(made_up.FAILS)} failed", flush=True)
