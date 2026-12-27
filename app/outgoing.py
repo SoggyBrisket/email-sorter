@@ -348,11 +348,13 @@ def _part(f, inline=False):
     return p
 
 
-def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=False, priority="", receipt=False, in_reply_to="", references=""):
-    """-> {"raw": bytes, "id": Message-ID, "text": plain text}. sender = {addr, name}; to, cc, bcc = lists of those."""
+def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=False, priority="", receipt=False, in_reply_to="", references="", answer=b""):
+    """-> {"raw": bytes, "id": Message-ID, "text": plain text}. sender = {addr, name}; to, cc, bcc = lists of those.
+    answer = the answer to a meeting invitation (invites.py), which calendar programs read from a part of its own."""
     safe, images = clean(markup)
     text = text_of(safe)
     body = MIMEText(text + "\n", "plain", _UTF8)
+    page = None
     if not plain:
         page = MIMEText('<!DOCTYPE html>\n<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body>\n' + safe + "\n</body></html>\n", "html", _UTF8)
         if images:
@@ -361,9 +363,16 @@ def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=Fal
             for i in images:
                 rel.attach(_part(i, inline=True))
             page = rel
+    if page or answer:
         both = MIMEMultipart("alternative")
         both.attach(body)
-        both.attach(page)
+        if page:
+            both.attach(page)
+        if answer:
+            part = MIMEBase("text", "calendar", charset="UTF-8", method="REPLY")
+            part.set_payload(answer)
+            encode_base64(part)
+            both.attach(part)
         body = both
     msg = body
     if files:
@@ -400,5 +409,6 @@ def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=Fal
 def options_of(b):
     """The options of a draft, as stored."""
     o = {"reply_to": _one_line(b.get("reply_to"))[:200], "plain": bool(b.get("plain")), "receipt": bool(b.get("receipt")), "dsn": bool(b.get("dsn")),
-         "priority": b.get("priority") if b.get("priority") in ("highest", "high", "low", "lowest") else ""}
+         "priority": b.get("priority") if b.get("priority") in ("highest", "high", "low", "lowest") else "",
+         "answer": b.get("answer") if b.get("answer") in ("accepted", "tentative", "declined") else ""}   # to the invitation in the email being answered
     return json.dumps(o)

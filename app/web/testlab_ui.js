@@ -38,14 +38,14 @@ function bbClose() {
   addLog({ at: Date.now(), text: 'fake Betterbird closed', level: '' });
   drawAll();
 }
-async function bbArrive(n, whileClosed) {
+async function bbArrive(n, whileClosed, invite) {
   if (whileClosed) {
     bbClose();
     await api('testlab/new', { body: { count: n, silent: true } });
     addLog({ at: Date.now(), text: `${n} new message(s) arrived while Betterbird was closed. Opening it again...`, level: '' });
     return bbStart(false);
   }
-  const r = await api('testlab/new', { body: { count: n } });
+  const r = await api('testlab/new', { body: { count: n, invite } });
   BB.worker.postMessage({ cmd: 'arrive', messages: r.messages });
 }
 const live = () => { if (!BB.worker) throw new Error('Open Betterbird first.'); return true; };
@@ -178,6 +178,8 @@ function drawDock() {
         btn('Sync now', async () => { live(); BB.worker.postMessage({ cmd: 'syncNow' }); }), btn('Check pairing', async () => { live(); BB.worker.postMessage({ cmd: 'test' }); }),
         btn('1 new email arrives', async () => { live(); await bbArrive(1); }), btn('10 new emails arrive', async () => { live(); await bbArrive(10); }),
         btn('Close it, 10 arrive, open it again', async () => { live(); await bbArrive(10, true); })),
+      h('div', { class: 'r' },
+        btn('A meeting invitation arrives', async () => { live(); await bbArrive(1, false, 'new'); }), btn('That meeting is moved', async () => { live(); await bbArrive(1, false, 'moved'); }), btn('That meeting is cancelled', async () => { live(); await bbArrive(1, false, 'cancelled'); })),
       h('div', { class: 'add small', id: 'bb-addon' }), h('div', { class: 'small', id: 'bb-sent' }),
       h('pre', { id: 'bb-log' }));
   }
