@@ -175,6 +175,12 @@ def _fill(d):
             if not vault.damaged(exc):
                 raise
             error = error or (None if isinstance(exc, FileNotFoundError) else exc)
+    plain = _plain_db()
+    if plain.exists() and (UNFINISHED.exists() or not error):   # setting the PIN was interrupted before the first encrypted copy
+        _copy_db(plain, db)
+        if not UNFINISHED.exists():
+            vault.write_file(UNFINISHED, b"enable")
+        return False
     if error or SAVED.exists() or next(_ingest_files(".eml.enc"), None):
         raise RuntimeError(f"The encrypted database ({BLOB}) is missing or damaged, and so is the copy saved before it. Nothing was changed. "
                            "Put one of them back from your own backup of the data folder. To start over instead, delete the data folder and config/vault.json, then import again.")
@@ -412,74 +418,77 @@ def _batches(files, count=1000, size=200_000_000):
         yield out
 
 
+def _set_aside():
+    """Without a PIN there is no key for these: config/vault.json was deleted by hand. Nothing may mistake them for its own."""
+    for p in [BLOB, PREV] + [common.CONFIG_DIR / (n + x) for n in common.PRIVATE for x in (".enc", ".enc.bak")]:
+        if p.exists():
+            os.replace(p, p.with_name(p.name + ".old"))
+
+
+@contextlib.contextmanager
+def _plain_errors():
+    """A full disk or a file in use gets a sentence. Without this, "access denied" would look like a wrong PIN (server._dispatch)."""
+    try:
+        yield
+    except OSError as exc:
+        raise RuntimeError(f"The PIN could not be changed, and nothing is lost: {exc.strerror or exc}. Try again in a moment.") from exc
+
+
+@_plain_errors()
 def enable(pin, log=lambda m: None):
-    """Set a PIN and encrypt everything that is on disk. Nothing is deleted until its encrypted copy has been checked."""
+    """Set a PIN and encrypt everything that is on disk. Nothing is deleted until its encrypted copy has been checked.
+    If it is interrupted, the next unlock finishes it (_finish_on)."""
     if vault.enabled():
         raise RuntimeError("A PIN is already set.")
     vault.check_pin_rules(pin)
     if not vault.available():
         raise RuntimeError("The 'cryptography' package is not installed and could not be downloaded.")
-    plain_db = _plain_db()
-    settings = common.load_settings()
-    log("Creating the key")
-    vault.create(pin)
-    try:
-        d = Path(tempfile.mkdtemp(prefix="emailsorter-", dir=_base_dir()))
-        if plain_db.exists():
-            log("Encrypting the database")
-            src, dst = sqlite3.connect(plain_db, timeout=30), sqlite3.connect(d / "sorter.db")
-            src.backup(dst)
-            src.close(); dst.close()
-        STATE["dir"] = str(d)
-        STATE["sig"] = _sig(d)
-        _write_marker(d)
-        common.clear_caches()
-        common._schema_done.clear()
-        checkpoint(force=True)
-        if BLOB.exists():  # check the encrypted copy opens and is a healthy database before touching the original
-            probe = d / "probe.db"
-            vault.decrypt_file(BLOB, probe, "db")
-            ok = sqlite3.connect(probe).execute("PRAGMA quick_check").fetchone()[0] == "ok"
-            vault.shred(probe)
-            if not ok:
-                raise RuntimeError("The encrypted database failed its check. Nothing was deleted.")
-        for suffix in ("", "-wal", "-shm"):
-            f = Path(str(plain_db) + suffix)
-            if f.exists():
-                vault.shred(f)
-        log("Encrypting settings and rules")
-        for name in common.PRIVATE:
-            p = common.CONFIG_DIR / name
-            if p.exists():
-                common.write_text(p, p.read_text(encoding="utf-8"))
-        log("Encrypting reports")
-        out = common.resolve_path(settings["output_dir"])
-        if out.exists():
-            for p in list(out.iterdir()):
-                if p.is_file() and p.suffix in (".md", ".xml"):
-                    common.write_output(p.name, p.read_text(encoding="utf-8"))
-        log("Encrypting mail pushed from Betterbird")
-        conn = common.connect(check=False)
-        for p in list(_ingest_files(".eml")):
-            new = p.with_name(p.name + ".enc")
-            vault.encrypt_file(p, new, "eml")
-            conn.execute("UPDATE emails SET src=? WHERE src=?", (str(new), str(p)))
-            vault.shred(p)
-        conn.commit()
-        conn.close()
-        checkpoint(force=True)
+    with CP_LOCK, common.exclusive():
+        if vault.enabled():
+            raise RuntimeError("A PIN is already set.")
+        finish_off()
+        if vault.OFF.exists():
+            raise RuntimeError("Files of the PIN you removed before could not be deleted yet. Restart the app and try again.")
+        plain_db = _plain_db()
+        _set_aside()
+        UNFINISHED.parent.mkdir(parents=True, exist_ok=True)
+        vault.write_file(UNFINISHED, b"enable")
+        try:
+            log("Creating the key")
+            vault.create(pin)
+            d = private_dir("emailsorter-", 3 * _size(plain_db))
+            STATE["dir"] = str(d)
+            _write_marker(d, ready=False)
+            if plain_db.exists():
+                log("Encrypting the database")
+                _copy_db(plain_db, d / "sorter.db")
+            _use(d)
+            checkpoint(force=True)
+            if plain_db.exists():  # check the encrypted copy opens and is a healthy database before touching the original
+                probe = d / "probe.db"
+                vault.decrypt_file(BLOB, probe, "db")
+                ok = _healthy(probe)
+                vault.shred(probe)
+                if not ok:
+                    raise RuntimeError("The encrypted database failed its check. Nothing was deleted.")
+        except Exception:   # nothing unencrypted was touched yet: back to no PIN
+            _forget()
+            if vault.enabled():
+                vault.retire()
+                finish_off()
+            else:
+                _delete(UNFINISHED)
+            raise
         _start_timer()
-    except Exception:
-        # leave the vault in place if the database is already protected, otherwise back out
-        if not BLOB.exists():
-            lock()
-            vault.remove_vault_file()
-        raise
+        try:
+            _finish_on(log)
+        except Exception as exc:
+            raise RuntimeError(f"The PIN is set, but not everything is encrypted yet: {exc}. The rest is done the next time you unlock.") from exc
 
 
 def _finish_on(log=lambda m: None):
     """With the PIN on: encrypt what is still unencrypted, and destroy unencrypted copies. This is the main part of enable(), it tidies up after a
-    disable() that failed, and it runs at every unlock in case that was interrupted (or an older version left mail behind).
+    disable() that failed, and it runs at every unlock in case either was interrupted (or an older version left mail behind).
     Call it with the vault open and inside common.exclusive()."""
     settings = common.load_settings()
     todo = UNFINISHED.read_text() if UNFINISHED.exists() else ""
@@ -551,6 +560,7 @@ def _finish_on(log=lambda m: None):
     _delete(UNFINISHED)
 
 
+@_plain_errors()
 def disable(pin, log=lambda m: None):
     """Remove the PIN. Every plain file is written and checked first, while the PIN still works. Only then the PIN goes, and the encrypted files last.
     Interrupted before that point, the next unlock removes the plain files again; after it, the next start deletes the encrypted ones."""

@@ -327,9 +327,13 @@ def clear_caches():
     _kinds["stamp"] = None
 
 
+_saving = threading.RLock()
+
+
 def save_settings(patch):
-    current = _migrate(read_json(CONFIG_DIR / "settings.json", {}))
-    write_json(CONFIG_DIR / "settings.json", deep_merge(current, patch))
+    with writing(), _saving:   # reading and writing belong together: not while the PIN is being changed, and one at a time
+        current = _migrate(read_json(CONFIG_DIR / "settings.json", {}))
+        write_json(CONFIG_DIR / "settings.json", deep_merge(current, patch))
 
 
 # ---------- profiles ----------

@@ -1691,12 +1691,12 @@ def auth_route(method, path, b, req):
             raise ApiError(f"Wait for {jobs.running()} to finish first.", 409)
         try:
             security.enable(str(b.get("pin") or ""))
-        except vault.BadPin as exc:
-            raise ApiError(str(exc))
-        auth.drop_all()
-        agenda.kick()   # takes the words of your reminders back out of Windows
-        req._cookies.append(cookie(auth.new_session()))
-        invalidate()
+        finally:
+            if vault.enabled():   # also when the PIN is set but a file could not be encrypted yet
+                auth.drop_all()
+                agenda.kick()   # takes the words of your reminders back out of Windows
+                req._cookies.append(cookie(auth.new_session()))
+                invalidate()
         return {"ok": True}
     if method == "POST" and path == "auth/skip":
         common.save_settings({"security": {"skip_setup": True}})

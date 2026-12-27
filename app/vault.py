@@ -118,6 +118,12 @@ def _unwrap(doc, pin):
         raise BadPin("Wrong PIN")
 
 
+def _save(doc):
+    """The only copy of the wrapped key: the old file stays until the new one is safely on the disk."""
+    VAULT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    write_file(VAULT_FILE, json.dumps(doc, indent=1).encode(), mode=0o600)
+
+
 def check_pin_rules(pin):
     if not isinstance(pin, str) or len(pin) < MIN_PIN:
         raise ValueError(f"Use at least {MIN_PIN} characters.")
@@ -129,15 +135,7 @@ def create(pin):
     check_pin_rules(pin)
     with _lock:
         mk = os.urandom(32)
-        doc = _wrap(mk, pin)
-        VAULT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = VAULT_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(doc, indent=1))
-        os.replace(tmp, VAULT_FILE)
-        try:
-            os.chmod(VAULT_FILE, 0o600)
-        except OSError:
-            pass
+        _save(_wrap(mk, pin))
         _mk = bytearray(mk)
 
 
@@ -166,17 +164,7 @@ def change_pin(old, new):
     check_pin_rules(new)
     doc = json.loads(VAULT_FILE.read_text())
     mk = _unwrap(doc, old)
-    tmp = VAULT_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(_wrap(mk, new), indent=1))
-    os.replace(tmp, VAULT_FILE)
-
-
-def remove_vault_file():
-    lock()
-    try:
-        VAULT_FILE.unlink()
-    except FileNotFoundError:
-        pass
+    _save(_wrap(mk, new))
 
 
 def retire():
