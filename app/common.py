@@ -59,8 +59,9 @@ DEFAULT_SETTINGS = {
     "performance": {"first_import_workers": 0, "workers": 0},
     # while the app is open: import + sort (no AI, no network) every N minutes, and ask Betterbird to sync
     "schedule": {"enabled": False, "minutes": 60},
-    # the top menu: placement = {item id: "bar" | "more" | "off"} (Urgent and Categories live in the side bar: "side" | "off"),
-    # order = item ids in the order they should appear (empty = built-in order), hidden_cats = categories (or "Category > Sub") left out of the side bar
+    # the top menu: placement = {item id: "bar" | "more" | "advanced" | "off"} (Urgent and Categories live in the side bar: "side" | "off"),
+    # order = item ids in the order they should appear (empty = built-in order), hidden_cats = categories (or "Category > Sub") left out of the side bar,
+    # layout = 2 once saved by a version with the Advanced tab (menuPlace in web/app.js explains why)
     "menu": {"placement": {}, "order": [], "hidden_cats": []},
     "reply": {"my_name": "", "signature": "", "signatures": {}, "tone": "friendly", "language": "English", "model": "",
               "allow_remote_model": False},

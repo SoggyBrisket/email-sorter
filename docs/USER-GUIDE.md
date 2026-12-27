@@ -19,7 +19,7 @@ the tab, use the address printed in the window again.
 
 ## How to use it
 
-1. Open **Import and profiles** (under **More** in the top bar): one profile per mailbox (Proton, any number of Gmail accounts, Outlook, Betterbird). Add a profile, press
+1. Open **Import and profiles** (in the top bar until your first mail is imported, after that under **Advanced**): one profile per mailbox (Proton, any number of Gmail accounts, Outlook, Betterbird). Add a profile, press
    Choose and pick its export folder (Proton: the Export Tool folder with `.eml` and `.metadata.json` files. Gmail: the Takeout
    folder or an `.mbox` file. Outlook / other: a folder of `.eml` or `.mbox` files). The profile picker at the left of the top bar shows one profile or all.
 2. Press **Quick run**. It imports, sorts with rules (no AI) and writes the reports.
@@ -29,12 +29,12 @@ the tab, use the address printed in the window again.
 5. **Urgent** (top of the side bar) lists urgent mail from every category: account closures, sign-in alerts, bills due, fraud, expiring things,
    legal notices and more. Mark items handled as you go.
 6. Only then, if there is mail left over, press **Run AI** (step 3). Use Settings > AI to pick the Claude API or a local Ollama model.
-7. **Reports** has the filter files. Proton: paste each Sieve block into Settings > Filters > Add filter > Add Sieve filter,
+7. **Reports** (under **Advanced**) has the filter files. Proton: paste each Sieve block into Settings > Filters > Add filter > Add Sieve filter,
    after creating the folders listed. Gmail: import `gmail-filters.xml` in Settings > Filters and Blocked Addresses.
 
 ## Where things are
 
-The app opens on **Mail**. The top bar holds the folders and tools, and the side bar on the left holds **Urgent** and your sorting **Categories**. What sits in the bar, what is tucked under **More** and what is hidden is up to you (Settings > Menu, below); the bar also moves the last items under More by itself when the window is narrow:
+The app opens on **Mail**. The top bar holds the everyday things, the **Advanced** tab holds the deeper features, and the side bar on the left holds **Urgent** and your sorting **Categories**. What sits in the bar, what is tucked under **More**, what is under **Advanced** and what is hidden is up to you (Settings > Menu, below); the bar also moves the last items under More by itself when the window is narrow:
 
 | Where | What it does |
 |---|---|
@@ -42,18 +42,16 @@ The app opens on **Mail**. The top bar holds the folders and tools, and the side
 | **New message** | write a new email (see "Writing mail" below) |
 | Inbox, Archive, Sent, Drafts, Spam, Trash, All mail | the folders. Drafts are the messages you started in this app |
 | Side bar: Urgent | urgent mail filtered by level, type, account, date; "Data breach notices" groups breach disclosures by company (what data the notice says was exposed, handled/open) |
-| Not sorted, Linked to another profile | mail no rule matched; mail that links two profiles |
 | Side bar: Categories | your sorted mail by category with counts, always visible on the left. Click a name to read that mail; click the arrow beside it to see its subcategories (they start closed). **Choose...** opens Settings > Menu to pick which ones show. In a narrow window the side bar folds into **More** |
-| Addresses | the main address and its aliases (only when a profile has more than one) |
 | Calendar | your events and reminders (see "Calendar and reminders" below) |
-| Import and profiles, Rules, Reports, Links, Tools | **Import and profiles** (choose each export, run each step with progress), **Rules** (yours, the built-in ones with hit counts, senders nothing matched, a tester), **Reports** (the markdown files with copy and download), **Links**, **Tools** |
-| More | the items you tucked away (by default Archive, Spam, Trash, All mail, Not sorted, Linked, Addresses, Import and profiles, Links) |
+| Advanced | the deeper features, each with a line on what it is for: **Import and profiles** (choose each export, run each step with progress), **Rules** (yours, the built-in ones with hit counts, senders nothing matched, a tester), **Reports** (the markdown files with copy and download), **Links**, **Tools**, **Not sorted** (mail no rule matched), **Linked to another profile** (mail that links two profiles) and **Addresses** (the main address and its aliases, only when a profile has more than one) |
+| More | the items you tucked away (by default Archive, Spam, Trash and All mail) |
 | Settings (the gear, always there) | General, **Menu**, Writing mail, Betterbird, AI, Security, App, Performance, Themes, Config files, Update. Nothing was removed, only moved out of the way |
 | Search box (top) | searches all mail |
 
 ### Choosing what the menu shows (Settings > Menu)
 
-Every item has a choice: **Shown in the bar**, **Under More** or **Hidden**, and the ▲ ▼ buttons move it up or down (the order here is the order in the bar). The change shows at once. The profile picker, New message, More and Settings are always there, and hidden items are only hidden from the menu: nothing is deleted, and you can show them again here. **Urgent** and **Categories** can be shown in the side bar or hidden (hide both and the side bar goes away). Under *Categories in the side bar* you can also untick single categories and sub-categories: they leave the list only; their mail stays sorted and is still found by search, All mail and Reports. **Back to the standard menu** undoes all of it.
+Every item has a choice: **Shown in the bar**, **Under More**, **Under Advanced** or **Hidden**, and the ▲ ▼ buttons move it up or down (the order here is the order in the bar). The change shows at once. The profile picker, New message and Settings are always there, More and Advanced while something is in them, and hidden items are only hidden from the menu: nothing is deleted, and you can show them again here. **Urgent** and **Categories** can be shown in the side bar or hidden (hide both and the side bar goes away). Under *Categories in the side bar* you can also untick single categories and sub-categories: they leave the list only; their mail stays sorted and is still found by search, All mail and Reports. **Back to the standard menu** undoes all of it. A menu you arranged before the Advanced tab existed is left as it was: press **Move them under Advanced** on this page if you want the shorter bar too; it moves only the deeper features and keeps your order and hidden items.
 
 ## Calendar and reminders
 
