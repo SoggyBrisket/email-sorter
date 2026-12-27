@@ -48,6 +48,8 @@ def user32():
         "SendMessageW": ([H, U, wintypes.WPARAM, wintypes.LPARAM], wintypes.LPARAM),
         "PostMessageW": ([H, U, wintypes.WPARAM, wintypes.LPARAM], B),
         "GetSystemMetrics": ([I], I),
+        "GetWindowLongW": ([H, I], wintypes.LONG),
+        "SetWindowLongW": ([H, I, wintypes.LONG], wintypes.LONG),
         "OpenClipboard": ([H], B),
         "EmptyClipboard": ([], B),
         "SetClipboardData": ([U, wintypes.HANDLE], wintypes.HANDLE),
@@ -153,6 +155,12 @@ def copy_text(text, hwnd):
         return False
     finally:
         u.CloseClipboard()
+
+
+def no_taskbar_button(hwnd):
+    u = user32()
+    style = u.GetWindowLongW(hwnd, -20)
+    u.SetWindowLongW(hwnd, -20, (style & ~0x40000) | 0x80 | 0x08000000)   # not WS_EX_APPWINDOW; WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE
 
 
 _hooks = []

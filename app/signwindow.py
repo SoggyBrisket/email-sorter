@@ -64,13 +64,30 @@ class Api:
             self._w.destroy()
 
 
+def quiet():
+    """pywebview gives the page the keyboard as soon as its window is there. Not in this one."""
+    from webview.platforms import winforms
+
+    def on_shown(form, *_):
+        form.shown.set()
+    winforms.BrowserView.BrowserForm.on_shown = on_shown
+
+
+def before_show():
+    """In the window's own thread, just before it appears for the first time."""
+    winapi.never_activate()
+    hwnd = find_hwnd()
+    if hwnd:
+        winapi.no_taskbar_button(hwnd)
+
+
 def main(url):
     winapi.set_app_id()
     api = Api()
     win = webview.create_window(TITLE, url, width=WIDTH, height=300, x=-20000, y=-20000, min_size=(200, 100), focus=False, on_top=True, frameless=True, easy_drag=False,
                                 resizable=False, js_api=api, background_color="#ffffff")
     api._w = win
-    win.events.before_show += winapi.never_activate   # runs in the window's own thread
+    win.events.before_show += before_show
 
     def give_up():
         time.sleep(40)
@@ -82,6 +99,7 @@ def main(url):
     store.mkdir(parents=True, exist_ok=True)
     code = 1
     try:
+        quiet()
         webview.start(private_mode=False, storage_path=str(store))
         code = 0
     except Exception:
