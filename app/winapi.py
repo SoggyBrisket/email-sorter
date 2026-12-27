@@ -170,7 +170,6 @@ def show_quietly(hwnd):
     u = user32()
     before = u.GetForegroundWindow()
     u.ShowWindow(hwnd, 4)   # SW_SHOWNOACTIVATE
-    print("DBG after show", u.GetForegroundWindow() == hwnd, flush=True)
     if before and before != hwnd and u.GetForegroundWindow() == hwnd:
         u.SetForegroundWindow(before)
 
