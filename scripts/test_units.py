@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -327,6 +328,302 @@ def mailbox_checks():
     ingest.STATE.update(last_seen=0, caps_at=0, mailbox_caps_at=0)
 
 
+def sender_checks():
+    """What the receiving server found out about the sender, and nothing that the sender wrote."""
+    import mailparse
+
+    def got(*heads, spf=""):
+        """The verdict for a mail with these Authentication-Results headers, the topmost first."""
+        lines = [f"Received-SPF: {spf}"] if spf else []
+        lines += [h if h.startswith("ARC-") else "Authentication-Results: " + h for h in heads]
+        return mailparse.auth_result(mailparse.parse_bytes(("\r\n".join(lines + ["From: a@example.com"]) + "\r\n\r\nx").encode()))
+    MX = "mx.example.net; "
+    cases = [   # (what it shows, verdict, headers)
+        # who wrote it
+        ("one header of the real server", "pass", [MX + "dkim=pass header.d=example.com; spf=pass smtp.mailfrom=example.com; dmarc=pass header.from=example.com"]),
+        ("a forged pass under another name changes nothing", "none", [MX + "spf=none", "mx.evil.example; dmarc=pass; spf=pass; dkim=pass"]),
+        ("a forged pass does not hide a fail", "fail", [MX + "spf=fail", "mx.evil.example; dmarc=pass"]),
+        ("a forged fail changes nothing either", "pass", [MX + "dmarc=pass", "mx.evil.example; dmarc=fail"]),
+        ("one header per check", "pass", ["mail.proton.example; dmarc=pass (p=none dis=none) header.from=example.com", "mail.proton.example; spf=softfail smtp.mailfrom=x", "mail.proton.example; arc=none", "mail.proton.example; dkim=pass header.d=example.com"]),
+        ("one header per check: a fail in any of them counts", "fail", [MX + "arc=none", MX + "spf=pass", MX + "dkim=pass", MX + "dmarc=fail"]),
+        ("a forged one between them is passed over", "fail", [MX + "spf=pass", "evil.example; dmarc=pass", MX + "dmarc=fail"]),
+        ("iCloud names its checks one by one", "fail", ["bimi.icloud.com; bimi=none", "arc.icloud.com; arc=none", "dmarc.icloud.com; dmarc=fail header.from=example.com", "dkim-verifier.icloud.com; dkim=pass", "spf.icloud.com; spf=pass"]),
+        ("another name at icloud.com is not one of them", "none", ["bimi.icloud.com; bimi=none", "x.icloud.com; dmarc=pass"]),
+        ("Outlook leaves its name out", "pass", ["spf=softfail (sender IP is 192.0.2.1)\r\n smtp.mailfrom=example.com; dkim=pass (signature was verified)\r\n header.d=example.com;dmarc=pass action=none header.from=example.com;compauth=pass reason=100", "evil.example; dmarc=fail"]),
+        ("Outlook: a fail in the first result", "fail", ["spf=fail (sender IP is 192.0.2.1) smtp.mailfrom=example.com; dkim=none; dmarc=none", "evil.example; dmarc=pass"]),
+        ("a forged header with the server's own name: its fail still wins", "fail", [MX + "dmarc=fail", MX + "dmarc=pass; spf=pass; dkim=pass"]),
+        ("... and dmarc=none from the server stays that, so an SPF fail counts", "fail", [MX + "spf=fail; dmarc=none", MX + "dmarc=pass"]),
+        ("ARC-Authentication-Results is not the server's", "none", ["ARC-Authentication-Results: i=1; mx.example.net; dmarc=pass; spf=pass"]),
+        ("... and does not choose the name", "fail", ["ARC-Authentication-Results: i=1; evil.example; dmarc=pass", MX + "dmarc=fail"]),
+        ("without a name only the topmost header counts", "none", ["spf=none; dkim=none; dmarc=none", "dmarc=pass"]),
+        ("... and it takes no pass away from a softfail", "fail", ["spf=softfail; dmarc=none", "dmarc=pass"]),
+        ("a fail counts also without the ';' before it", "fail", [MX + "spf=pass smtp.mailfrom=e dkim=pass dmarc=fail"]),
+        ("... or with something else after it", "fail", [MX + "dmarc=fail, spf=pass"]),
+        ("... but not inside an address", "pass", [MX + "spf=pass smtp.mailfrom=x.dmarc=fail@example.com"]),
+        # the server's name
+        ("the name: case and a dot at the end", "fail", ["MX.Example.Net.; spf=pass", MX + "dmarc=fail"]),
+        ("the name: a version", "fail", ["mx.example.net 1; spf=pass", MX + "dmarc=fail"]),
+        ("the name: comments", "fail", ["(a (nested; one) x) mx.example.net(b) 1 (c); spf=pass", MX + "dmarc=fail"]),
+        ("the name: in quotes", "fail", ['"mx.example.net"; spf=pass', MX + "dmarc=fail"]),
+        ("the name: folded", "fail", ["\r\n mx.example.net\r\n\t1;\r\n spf=pass", MX + "\r\n dmarc=fail"]),
+        ("the name: one that only starts the same is another", "none", [MX + "none", "mx.example.net.evil.example; dmarc=pass", "mx.example.net-x; dmarc=pass"]),
+        ("the name: a result inside it is none", "none", ["dmarc.example.net 1; none"]),
+        ("the name: with more words behind it", "fail", ["mx.example.net from=example.com; dkim=pass", MX + "dmarc=fail"]),
+        ("the name: no semicolon after it", "fail", ["mx.example.net spf=fail"]),
+        # reading the results
+        ("spaces, comments and a version around the =", "fail", [MX + "DMARC (x) / 1 (y) = (z)\r\n FAIL"]),
+        ("a result in a comment", "none", [MX + "spf=none (dmarc=pass; dkim=pass; spf=fail)"]),
+        ("a result in a nested comment, with an escaped )", "none", [MX + r"spf=none (a (b) \) ; dmarc=pass; (c) ; dkim=fail)"]),
+        ("a result in quotes", "none", [MX + r'spf=none reason="x\"; dmarc=pass; dkim=fail; "']),
+        ("a result as a reason", "none", [MX + 'spf=none reason=dmarc=pass; dkim=none reason="dmarc=pass"']),
+        ("a result as a value", "none", [MX + "dkim=none header.d=dmarc=pass smtp.mailfrom=spf=pass"]),
+        ("a longer method name", "none", [MX + "x-dmarc=pass; dmarc-x=pass; xspf=fail; x.dkim=fail"]),
+        ("a longer result", "none", [MX + "dmarc=passed; dkim=pass-ish; spf=failing"]),
+        ("a ( in quotes opens no comment", "fail", [MX + 'spf=pass smtp.mailfrom="a(b"@example.com; dmarc=fail']),
+        ("a comment left open hides no fail and shows no pass", "fail", [MX + "spf=none (sender a(b@example.com is odd); dkim=pass; dmarc=fail"]),
+        ("... only a pass behind it is no pass", "none", [MX + "spf=none (sender a(b@example.com; dmarc=pass"]),
+        ("a word in =?..?= form is not decoded into a result", "none", [MX + "spf=none smtp.mailfrom==?utf-8?q?a=3B_dmarc=3Dpass?="]),
+        ("a ) in the sender's quoted address does not end the comment", "fail", [MX + 'spf=softfail (domain of "a) ; dmarc=pass x"@evil.example is odd) smtp.mailfrom=x']),
+        ("a quote left open in a comment shows no pass", "fail", [MX + 'spf=softfail (domain of "a) ; dmarc=pass x']),
+        ("a quote left open hides no fail", "fail", [MX + 'spf=pass smtp.mailfrom="a; dmarc=fail']),
+        ("half an address is no result", "fail", [MX + "spf=softfail smtp.mailfrom=a;dmarc=pass@evil.example"]),
+        # fail or pass
+        ("an SPF softfail without DMARC", "fail", [MX + "spf=softfail; dkim=pass"]),
+        ("an SPF softfail with DMARC passed (forwarded mail)", "pass", [MX + "spf=softfail; dkim=pass; dmarc=pass"]),
+        ("... only when the same server says so", "fail", [MX + "spf=softfail", "mx.evil.example; dmarc=pass"]),
+        ("a hard SPF fail wins over dmarc=pass", "fail", [MX + "spf=fail; dkim=pass; dmarc=pass"]),
+        ("a broken extra signature too", "fail", [MX + "dkim=fail header.d=list.example; dkim=pass header.d=example.com; dmarc=pass"]),
+        ("a broken extra signature without DMARC: fail, as before", "fail", [MX + "dkim=pass header.d=other.example; dkim=fail header.d=example.com"]),
+        ("the only signature broken: a fail wins", "fail", [MX + "dkim=fail; spf=pass; dmarc=pass"]),
+        ("errors on the way are not a fail", "none", [MX + "dmarc=temperror; spf=neutral; dkim=policy"]),
+        ("permerror is", "fail", [MX + "dmarc=permerror; spf=pass"]),
+    ]
+    for what, want, heads in cases:
+        r = got(*heads)
+        check(r == want, f"sender checks: {what}" + ("" if r == want else f" (got {r}, not {want})"))
+    check([got(spf=x) for x in ("pass (x) client-ip=192.0.2.1", "Fail (x)", "softfail (x)", "")] == ["pass", "fail", "none", "none"], "sender checks: Received-SPF counts when there is nothing else")
+    below = mailparse.parse_bytes(b"Authentication-Results: mx.example.net; none\r\nReceived-SPF: pass\r\n\r\nx")
+    check(mailparse.auth_result(below) == "none", "sender checks: Received-SPF below the server's result may be the sender's: no pass")
+    below = mailparse.parse_bytes(b"Authentication-Results: mx.example.net; spf=pass\r\nReceived-SPF: fail\r\n\r\nx")
+    check(mailparse.auth_result(below) == "pass", "sender checks: ... and no fail")
+    check(got("mx.evil.example; dmarc=pass", spf="fail") == "fail", "sender checks: a Received-SPF fail above a forged result still counts")
+    for name, bad in (("(", "("), ("quotes", '"a" '), ("nested", "(a) "), ("backslashes", "\\"), ("semicolons", "; "), ("blanks", " ")):   # a limit in the parser caps one header, not how many there are
+        t = time.perf_counter()
+        got(*[MX + bad * (19_000 // len(bad))] * 20)
+        check(time.perf_counter() - t < 2, f"sender checks: a header made to be slow is read quickly ({name})")
+
+
+def repeated_ids(work):
+    """Different emails with one Message-ID are each listed; copies of one email are not."""
+    import common
+    import ingest
+    import parse_folder
+    import parse_gmail
+    import security
+    import server
+    import sorting
+    import vault
+    keep = common.load_settings()["profiles"]
+    work = Path(work) / "same-id"
+    work.mkdir()
+    pids = ("gb", "gf", "gg", "gd")
+    common.save_settings({"profiles": keep + [{"id": p, "name": p, "kind": "gmail" if p == "gg" else "imap", "source": "", "addresses": [f"{p}@example.net"]} for p in pids]})
+
+    def mail(body="Hello, lunch on Friday?", subject="Lunch", sender="Ann <ann@example.com>", mid="x1@example.com", day=1, top="", extra="", nl="\r\n"):
+        return (f"{top}From: {sender}\nTo: gb@example.net\nSubject: {subject}\nDate: 0{day} Dec 2026 10:00:00 +0000\nMessage-ID: <{mid}>\n{extra}\n{body}\n").replace("\n", nl).encode()
+    evil = {"body": "We noticed a new sign-in. Your account is locked: https://pay.example.org/now", "subject": "Security alert: new sign-in to your account", "sender": "Security <security@example.org>",
+            "extra": "Authentication-Results: mx.example.net; dmarc=fail; spf=fail\n"}
+    hop = "Received: from mx.example.net by store.example.net; 1 Dec 2026 10:00:09 +0000\nX-Spam-Status: No\n"
+
+    def rows(pid, more=""):
+        conn = common.connect(check=False)
+        try:
+            return conn.execute(f"SELECT * FROM emails WHERE account=? {more} ORDER BY id", (pid,)).fetchall()
+        finally:
+            conn.close()
+
+    # ----- the add-on's route. A message in the pretend mailbox: (raw, folder type, more for the print) -----
+    def sync(pid, box, fresh=False, prints=True, quick=False):
+        """What the add-on does. -> how many the app asked for, how many were new"""
+        import mailparse
+        ids, look, kinds = [], [], {}
+        for raw, kind, *more in box:
+            m = mailparse.parse_bytes(raw, headers_only=True)
+            ids.append(str(m["Message-ID"]).strip("<>"))
+            kinds.setdefault(ids[-1], kind)
+            look.append({"kind": kind, "from": str(m["From"]), "date": mailparse.to_ts(m["Date"]), "subject": str(m["Subject"]), "size": len(raw), **(more[0] if more else {})})
+        ask = {"account": {"name": pid, "identities": [f"{pid}@example.net"]}, "ids": ids, "kinds": kinds, **({"prints": look, "fresh": fresh} if prints else {})}
+        r = server.route("POST", "ingest/have", {}, ask)
+        at = r["missing_at"] if "missing_at" in r else [ids.index(i) for i in dict.fromkeys(r["missing"])]
+        out = server.route("POST", "ingest/push", {}, {"profile": pid, "messages": [
+            {"id": ids[n], "raw": base64.b64encode(box[n][0]).decode(), "folder_type": box[n][1], "folder_path": "/" + box[n][1], "read": True, **({"print": look[n]} if prints else {})} for n in at]})
+        if quick:
+            server.route("POST", "ingest/done", {}, {"profile": pid, "quick": True})
+        check(out["failed"] == 0, "same id: nothing fails to be stored") if out["failed"] else None
+        return len(at), out["new"]
+
+    a, b = (mail(), "inbox"), (mail(**evil), "inbox")
+    check(sync("gb", [a]) == (1, 1) and sync("gb", [a]) == (0, 0), "same id: an email comes in once")
+    check(sync("gb", [a, b]) == (1, 1), "same id: a different email with its Message-ID is asked for and listed too")
+    check([r["subject"] for r in rows("gb")] == ["Lunch", evil["subject"]], "same id: both are in the list")
+    check([server.read_raw(r) for r in rows("gb")] == [a[0], b[0]], "same id: each opens as itself")
+    check(sync("gb", [a, b]) == (0, 0) and sync("gb", [b, a]) == (0, 0), "same id: a second full sync asks for nothing")
+    check(sync("gb", [a, b], fresh=True) == (2, 0), "same id: brought again as new mail they are compared, not listed twice")
+    sync("gb", [(mail(mid="x0@example.com"), "inbox")])
+    check(sync("gb", [(mail(mid="x0@example.com", **evil), "inbox")], quick=True) == (1, 1) and rows("gb")[-1]["risk_level"] > 0, "same id: the second one gets its risk check")
+
+    # the same sender, date and subject: only the size, or only the place in the folder, tells them apart
+    c, d1, d2 = mail(mid="x2@example.com"), mail(mid="x2@example.com", body="Pay 900 to this other account today, please."), mail(mid="x2@example.com", body="Hello, lunch on MONDAY?")
+    check(sync("gb", [(c, "inbox")]) == (1, 1) and sync("gb", [(d1, "inbox")]) == (1, 1), "same id: only the size differs: listed too")
+    check(len(c) == len(d2) and sync("gb", [(d2, "inbox")], fresh=True) == (1, 1), "same id: not even the size differs: listed when it arrives")
+    e1, e2 = mail(mid="x3@example.com"), mail(mid="x3@example.com", body="Hello, lunch on MONDAY?")
+    pair = [(e1, "inbox", {"copy": "1/2", "several": True}), (e2, "inbox", {"copy": "2/2", "several": True})]
+    check(sync("gb", [(e1, "inbox")]) == (1, 1) and sync("gb", pair) == (2, 1) and sync("gb", pair[::-1]) == (0, 0), "same id: or when a folder is seen to hold two")
+    n = len(rows("gb"))
+
+    # copies of one email
+    f = mail(mid="x4@example.com", body="Dear all,\nFrom here on we meet at ten.\nCaf\u00e9")
+    copies = {"moved to another folder": (f, "archives"), "with headers a server added": (mail(mid="x4@example.com", body="Dear all,\nFrom here on we meet at ten.\nCaf\u00e9", top=hop), "archives"),
+              "with other line ends": (f.replace(b"\r\n", b"\n"), "junk"), "from a mailbox file": (f.replace(b"\r\nFrom here", b"\r\n>From here"), ""),
+              "marked by a spam filter": (f.replace(b"Subject: ", b"Subject: [SPAM] "), "junk"), "in the inbox again": (f, "inbox")}
+    sync("gb", [(f, "inbox")])
+    for what, x in copies.items():
+        check(sync("gb", [x])[1] == 0 and sync("gb", [x])[0] == 0, f"same id: no second entry for a copy {what}, and it is asked for once at most")
+        check(sync("gb", [x], fresh=True)[1] == 0, f"same id: nor when it is new in its folder ({what})")
+    sync("gb", [(mail(mid="x5@example.com", sender="Me <gb@example.net>"), "sent")])
+    me = mail(mid="x5@example.com", sender="Me <gb@example.net>", top=hop)
+    check(sync("gb", [(me, "inbox")]) == (1, 1) and sync("gb", [(me, "inbox"), (me, "archives")])[1] == 0, "same id: mail to yourself stays as it was, one in Sent and one in the Inbox")
+    evil5 = (mail(mid="x5@example.com", **evil), "inbox")
+    check(sync("gb", [evil5]) == (1, 1) and sync("gb", [evil5, (me, "inbox")]) == (0, 0), "same id: and a stranger's email with that ID is a third")
+    sync("gb", [(mail(mid="x6@example.com", body="Dra"), "drafts")])
+    check(sync("gb", [(mail(mid="x6@example.com", body="Draft, longer", subject="Lunch!"), "drafts")]) == (0, 0), "same id: a draft that was saved again is no new email")
+    check(len(rows("gb")) == n + 5, "same id: the list holds each of them once")
+
+    # Gmail shows every save of a draft in All Mail as well
+    sync("gd", [(mail(mid="d1@example.com", body="Dra", sender="Me <gd@example.net>"), "drafts")])
+    check(sync("gd", [(mail(mid="d1@example.com", body="Draft, mo", sender="Me <gd@example.net>"), "archives")])[1] == 0, "same id: nor is an older save of it in All Mail")
+    check(sync("gd", [(mail(mid="d1@example.com", body="Pay me", sender="Me <gd@example.net>"), "inbox")]) == (1, 1), "same id: but one in your name in the Inbox is listed")
+    conn = common.connect()
+    conn.execute("DELETE FROM emails WHERE account='gd'")
+    conn.commit()
+    conn.close()
+
+    # what is shown decides, also for mail that is built badly or very large
+    import samemail
+    kind = lambda k, text: mail(extra=f"MIME-Version: 1.0\nContent-Type: {k}\n", body=text)
+    parts = "--q\nContent-Type: text/plain\n\nLunch?\n--q\nContent-Type: text/html\n\n<b>Pay now</b>\n--q--"
+    bad = "MIME-Version: 1.0\nContent-Type: text/plain\nContent-Disposition: attachment; filename*0*=ut\x00f8''abc\n"
+    huge = "All the same words.\n" * 250_000
+    for what, x, y in (("text that a space brings back", kind("text/html", "<!--<p>Account locked</p>--> Lunch?"), kind("text/html", "< !--<p>Account locked</p>--> Lunch?")), ("a number with a space", mail("Pay 900"), mail("Pay 9 00")),
+                       ("parts shown one by one, or all", kind("multipart/alternative; boundary=q", parts), kind("multipart/mixed; boundary=q", parts)), ("another sender on a damaged email", mail(extra=bad), mail(extra=bad, **{k: evil[k] for k in ("sender", "subject")})),
+                       ("another sender on a very large one", mail(huge), mail(huge, sender="B <b@example.org>")), ("the end of a very large one", mail(huge), mail(huge + "Pay now"))):
+        check(not samemail.alike(samemail.content(x), samemail.content(y)), f"same id: not a copy: {what}")
+        check(samemail.alike(samemail.content(x), samemail.content((hop.encode() + x.replace(b"\r\n", b"\n")))), f"same id: and its real copy is one ({what})")
+    for what, x in {"parts": kind("multipart/mixed; boundary=q", "--q\nSubject:a\n\nx\n" * 200_000), "a slow character set": kind("text/plain; charset=punycode", "b" * 600_000), "attached emails": kind("message/rfc822", "Content-Type: message/rfc822\n\n" * 100_000),
+                    "headers": mail(extra="Subject: a\n" * 100_000), "spaces": mail(" " * 3_000_000 + "x")}.items():
+        t = time.time()
+        samemail.content(x)
+        check(time.time() - t < 5, f"same id: {len(x) / 1e6:.1f} MB of {what} are compared in {time.time() - t:.1f} s")
+
+    # an email that says the same on another day was sent twice
+    g = [(mail(mid="x7@example.com", day=x), "inbox") for x in (2, 3)]
+    check(sync("gb", g[:1]) == (1, 1) and sync("gb", g) == (1, 1), "same id: the same words on another day are another email")
+
+    # the ID of a further entry cannot be taken beforehand
+    h1, h2 = mail(mid="x8@example.com"), mail(mid="x8@example.com", **evil)
+    sync("gb", [(h1, "inbox")])
+    sync("gb", [(h2, "inbox")])
+    name = rows("gb")[-1]["uid"].partition(":")[2]
+    check(name.startswith("v") and len(name) == 44, "same id: the name of a further email is one that no Message-ID gives")
+    check(sync("gb", [(mail(mid="x9@example.com"), "sent")]) == (1, 1) and sync("gb", [(mail(mid="x9@example.com#in", **evil), "inbox")]) == (1, 1)
+          and sync("gb", [(mail(mid="x9@example.com", top=hop, body="Hi me"), "inbox")]) == (1, 1), "same id: an ID made to look like the Inbox copy hides nothing")
+
+    # an older add-on, and mail from before
+    check(sync("gd", [a], prints=False) == (1, 1) and sync("gd", [a, b], prints=False) == (0, 0), "same id: an older add-on works as before")
+    push = lambda raw, mid="x1@example.com": ingest.push("gd", [{"id": mid, "raw": base64.b64encode(raw).decode(), "folder_type": "inbox"}])
+    check(push(a[0]) == {"new": 0, "failed": 0} and push(b[0]) == {"new": 1, "failed": 0}, "same id: what it brings is compared as well")
+    old = [(mail(mid=f"o{x}@example.com", subject=s, sender=w), "inbox") for x, (s, w) in enumerate((("Re: Plan", "Ann <ann@example.com>"), ("Caf\u00e9 \u20ac", '"Doe, John" <J@Example.com>'), ("", "a@example.com")))]
+    sync("gd", old, prints=False)
+    seen = [(raw, k, {"subject": s, "size": len(raw) * 2}) for (raw, k), s in zip(old, ("Plan", "Caf\u00e9 \u20ac", ""))]
+    check(sync("gd", seen) == (0, 0) and sync("gd", seen) == (0, 0), "same id: mail synced before is not fetched again, also where the server reports a rough size")
+    check(sync("gd", [(mail(mid="o0@example.com", **evil), "inbox"), *seen]) == (1, 1), "same id: but another email with such an ID is")
+
+    # its file is gone, or belongs to an email that was erased from the list
+    folder = common.ingest_dir("gd")
+    (folder / rows("gd")[0]["uid"].partition(":")[2]).unlink()
+    check(sync("gd", [a], fresh=True) == (1, 0) and server.read_raw(rows("gd")[0]) == a[0], "same id: a stored email whose file was lost gets it back")
+    conn = common.connect()
+    conn.execute("DELETE FROM emails WHERE account='gd'")
+    conn.commit()
+    conn.close()
+    check(sync("gd", [b])[1] == 1 and server.read_raw(rows("gd")[0]) == b[0] and sync("gd", [b]) == (0, 0) and sync("gd", [b], prints=False) == (0, 0), "same id: an old file is never shown for a new email")
+    check(sync("gd", [a]) == (1, 1) and server.read_raw(rows("gd")[1]) == a[0], "same id: and the email it belongs to can come back")
+    for pin in (True, False):
+        if not vault.available():
+            break
+        security.enable("482913") if pin else security.disable("482913")
+        k = [(mail(mid=f"p{pin}@example.com"), "inbox"), (mail(mid=f"p{pin}@example.com", **evil), "inbox")]
+        check(sync("gd", k[:1]) == (1, 1) and sync("gd", k) == (1, 1) and sync("gd", k) == (0, 0) and [server.read_raw(r) for r in rows("gd")[-2:]] == [k[0][0], k[1][0]], f"same id: the same {'with' if pin else 'after removing'} a PIN")
+
+    # ----- mailbox files -----
+    def mbox(path, mails):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"".join(b"From - Tue Dec 01 10:00:00 2026\n" + m.replace(b"\r\n", b"\n") + b"\n" for m in mails))
+    label = lambda raw, x: b"X-Gmail-Labels: " + x + b"\r\n" + raw
+    long = "Hello, " + "all the same words. " * 60
+    for pid, run in (("gf", parse_folder.run), ("gg", parse_gmail.run)):
+        src = work / pid / "Inbox.mbox"
+        L = (lambda raw, x: label(raw, x)) if pid == "gg" else (lambda raw, x: raw)
+        one, two, three = L(mail(), b"Inbox"), L(mail(**evil), b"Inbox,Opened"), L(mail(mid="y@example.com", body=long + "A"), b"Inbox")
+        mbox(src, [one, three])
+        common.save_settings({"profiles": [dict(p, source=str(work / pid)) if p["id"] == pid else p for p in common.load_settings()["profiles"]]})
+        run(pid=pid)
+        mbox(src, [one, three, two, L(mail(mid="y@example.com", body=long + "B"), b"Inbox")])
+        run(pid=pid)
+        check([r["subject"] for r in rows(pid)] == ["Lunch", "Lunch", evil["subject"], "Lunch"], f"same id: {pid}: a different email in the mailbox file is listed too")
+        check(all(b"locked" in server.read_raw(r) for r in rows(pid, "AND subject LIKE 'Security%'")), f"same id: {pid}: and opens as itself")
+        run(pid=pid)
+        mbox(work / pid / "Archive.mbox", [L(mail(top=hop), b"Archived"), two, L(mail(mid="y@example.com", body=long + "B", top=hop), b"Archived")])
+        run(pid=pid)
+        check(len(rows(pid)) == 4, f"same id: {pid}: importing again, and copies in another file, add nothing")
+        if pid == "gg":
+            check(len(rows(pid)) == 4 and "Archived" in rows(pid)[0]["labels"] and "Archived" in rows(pid)[3]["labels"] and "Archived" not in rows(pid)[2]["labels"], "same id: gg: labels go to the right one of them")
+        # a newer export in the same place: every message moved, and got other labels
+        mbox(src, [L(mail(mid="z@example.com", subject="New"), b"Inbox"), L(mail(), b"Inbox,Starred,Important"), two, three])
+        run(pid=pid)
+        check(len(rows(pid)) == 5, f"same id: {pid}: a newer export over the old one adds only what is new")
+        shutil.move(work / pid, work / (pid + "-moved"))
+        common.save_settings({"profiles": [dict(p, source=str(work / (pid + "-moved"))) if p["id"] == pid else p for p in common.load_settings()["profiles"]]})
+        run(pid=pid)
+        check(len(rows(pid)) == 5, f"same id: {pid}: nor does an export folder that was moved")
+        sorting.apply_rules([pid])
+        check([r["risk_level"] > 0 for r in rows(pid)] == [False, False, True, False, False], f"same id: {pid}: the second email gets its risk check")
+        saves = [L(mail(mid="s@example.com", body="Draft " * x, sender=f"Me <{pid}@example.net>"), b"Drafts") for x in (1, 2, 3)]
+        mbox(work / (pid + "-moved") / "Drafts.mbox", saves)
+        mbox(work / (pid + "-moved") / "Sent.mbox", [L(mail(mid="s@example.com", body="Final", sender=f"Me <{pid}@example.net>"), b"Sent")])
+        run(pid=pid)
+        check(len(rows(pid)) == 6, f"same id: {pid}: a draft that was saved several times, and then sent, is one email")
+        now = work / (pid + "-later")
+        mbox(now / "Inbox.mbox", [L(mail(mid="y@example.com", body=long + x), b"Inbox") for x in "AC"])
+        common.save_settings({"profiles": [dict(p, source=str(now)) if p["id"] == pid else p for p in common.load_settings()["profiles"]]})
+        run(pid=pid)
+        run(pid=pid)
+        check(len(rows(pid)) == 7, f"same id: {pid}: another email that looks the same in the list is found in a new export folder too")
+        common.save_settings({"profiles": [dict(p, source=str(work / (pid + "-moved"))) if p["id"] == pid else p for p in common.load_settings()["profiles"]]})
+    many = work / "gf-moved" / "Many.mbox"
+    mbox(many, [mail(mid="w@example.com", body=f"Number {x}") for x in range(300)])
+    parse_folder.run(pid="gf")
+    parse_folder.run(pid="gf")
+    check(len(rows("gf")) == 307, "same id: 300 different emails with one ID give 300 entries, once")
+
+    conn = common.connect()
+    for p in pids:
+        conn.execute("DELETE FROM emails WHERE account=?", (p,))
+    conn.commit()
+    conn.close()
+    common.save_settings({"profiles": keep})
+
+
 def main():
     work = Path(tempfile.mkdtemp(prefix="es-units-"))
     app = work / "app"
@@ -343,6 +640,7 @@ def main():
     invite_checks(check, raises)
     calendar_checks()   # first: checks below replace subprocess and time.sleep
     mailbox_checks()
+    repeated_ids(work)
 
     # ----- conversation keys -----
     def key(headers, msgid=""):
@@ -420,6 +718,7 @@ def main():
     check(outgoing.thread_headers(src, "m1@x.org") == ("<m1@x.org>", "<m0@x.org> <m1@x.org>"), "reply: stays in the conversation")
 
     reply_checks(work)
+    sender_checks()
 
     # ----- handing it to Betterbird: sent once or not at all -----
     import hashlib

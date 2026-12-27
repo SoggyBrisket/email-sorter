@@ -72,6 +72,8 @@ jobs:
         run: node scripts/test_addon.js
       - name: Changes in the mailbox (pretend Betterbird)
         run: node scripts/test_changes.js
+      - name: Add-on names every email, also those that share an ID (pretend Betterbird)
+        run: node scripts/test_addon_ids.js
       - name: Add-on refuses a program that took over the app's port
         run: node scripts/test_addon_link.js
       - name: Clicking through mail quickly opens the last one

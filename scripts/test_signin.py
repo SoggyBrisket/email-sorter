@@ -3,12 +3,15 @@
 Every mail here is made up (example.* names, invented codes). Works on a copy of the app in a temporary folder; no window opens.
 """
 import base64
+import http.client
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from email.utils import formatdate
 from pathlib import Path
+from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parent.parent
 FAILS = []
@@ -68,6 +71,120 @@ def mail(subject, body, sender="Example <no-reply@example.com>", age=20, extra=(
     return ("\r\n".join(head) + "\r\n\r\n" + body).encode("utf-8")
 
 
+def window_key():
+    """What the key in the window's address opens, and how long. Needs `import http.client`, `threading` and `from types import SimpleNamespace`."""
+    import auth
+    import common
+    import server
+    import signin
+    import vault
+    import window
+    common.connect().close()
+    srv = server.Server(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+
+    def ask(method, path, cookie="", **h):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        c.request(method, "/api/" + path, None if method == "GET" else "{}", {"X-Requested-With": "sorter", "Content-Type": "application/json", "Cookie": cookie, **h})
+        r = c.getresponse()
+        r.read()
+        c.close()
+        return r.status, (r.getheader("Set-Cookie") or "").split(";")[0]
+
+    def launch(key):
+        return ask("POST", "auth/launch", **{"X-Launch-Key": key})
+
+    class Proc:
+        code = None
+
+        def poll(self):
+            return self.code
+
+        def terminate(self):
+            self.code = 1
+    opened = []
+
+    def fake(url, failed):
+        opened.append((url.partition("?k=")[2], Proc()))
+        return opened[-1][1], False
+
+    def new_window():
+        signin.close()   # the one before
+        signin.WIN["again"] = time.time()   # no second try by itself
+        time.sleep(0.7)
+        signin.sample()
+        return opened[-1]
+
+    def refused(sid):
+        return [p for p in ("state", "messages", "message?id=1", "settings", "contacts") if ask("GET", p, sid)[0] not in (401, 403)] + \
+            [p for p in ("send", "signin/example", "settings", "testlab/window", "auth/lock", "auth/skip", "auth/autolock") if ask("POST", p, sid)[0] not in (401, 403)]
+
+    kept, window.open_signin = window.open_signin, fake
+    signin.STATE["base"] = "http://127.0.0.1:1"
+    main = f"{auth.cookie_name(port)}={auth.new_session()}"
+    try:
+        key, proc = new_window()
+        code, sid = launch(key)
+        check(code == 200 and ask("GET", "signin/cards", sid)[0] == 200, "key: the window gets its codes")
+        check(refused(sid) == [], f"key: it opens nothing else {refused(sid)}")
+        value = sid.partition("=")[2]
+        check(ask("GET", "state", f"{auth.cookie_name(port)}={value}")[0] == 401, "key: also not under the name of the app's own cookie")
+        check(ask("GET", "state", main + "; " + sid)[0] == 200 and sid.partition("=")[0] != main.partition("=")[0], "key: as a tab in your browser it leaves the app's own session there alone")
+        check(launch(key)[0] == 401, "key: a used one is refused")
+        check(ask("POST", "signin/dismiss", sid)[0] == 200 and not signin.cards(), "key: the window can dismiss a code")
+        time.sleep(3)   # a window that was open for longer than 3 seconds
+        proc.code = 0
+        time.sleep(1.2)
+        check(ask("GET", "signin/cards", sid)[0] == 401, "key: its session ends with the window")
+        key, proc = new_window()
+        proc.code = 1
+        time.sleep(1.2)
+        check(launch(key)[0] == 401, "key: refused once the window is gone")
+        key, proc = new_window()
+        proc.code = 0   # at once: a browser that was already running shows it
+        time.sleep(1.2)
+        code, sid = launch(key)
+        check(code == 200 and ask("GET", "signin/cards", sid)[0] == 200, "key: works when a browser that is already running takes the window over")
+        signin.close()
+        check(ask("GET", "signin/cards", sid)[0] == 401, "key: and that one ends when the app closes the window")
+
+        key, proc = new_window()
+        real, auth.time = auth.time, SimpleNamespace(time=lambda: time.time() + 31, sleep=time.sleep)
+        try:
+            check(launch(key)[0] == 401, "key: refused after 30 seconds")
+        finally:
+            auth.time = real
+
+        key, proc = new_window()
+        signin.close()
+        check(launch(key)[0] == 401, "key: refused after the app closed the window")
+
+        code, sid = launch(auth.new_extra_key())
+        check(code == 200 and ask("GET", "state", sid)[0] == 200, "key: the app's own window and the test lab still get in")
+
+        try:
+            vault.create("a long test pin")
+        except RuntimeError as e:
+            print("skip  with a PIN:", e)
+            return
+        main = f"{auth.cookie_name(port)}={auth.new_session()}"
+        key, proc = new_window()
+        code, sid = launch(key)
+        check(code == 200 and ask("GET", "signin/cards", sid)[0] == 200 and refused(sid) == [], "key, with a PIN: the window gets its codes and nothing else")
+        unused, other = auth.new_extra_key(), auth.new_extra_key()
+        auth.lock_now()
+        check(ask("GET", "signin/cards", sid)[0] == 423 and launch(unused)[0] == 400, "key, with a PIN: nothing while it is locked")
+        auth.try_pin("a long test pin")
+        check(ask("GET", "signin/cards", sid)[0] == 401 and launch(other)[0] in (400, 401), "key, with a PIN: what was made before locking stays refused after the next unlock")
+    finally:
+        window.open_signin = kept
+        signin.close()
+        signin.STATE["base"] = ""
+        srv.shutdown()
+        vault.VAULT_FILE.unlink(missing_ok=True)
+
+
 def main():
     work = Path(tempfile.mkdtemp(prefix="sorter-signin-"))
     app = work / "app"
@@ -114,6 +231,13 @@ def main():
     check(link("https://example.com/v", sender='"help@bank.example" <x@example.com>')["danger"], "fake: a name that shows another address")
     check(link("https://example.com/v", extra=("Authentication-Results: mx.example.net; spf=pass; dmarc=fail",))["danger"], "fake: the mail server's sender check failed")
     check(link("https://example.com/v", extra=("Authentication-Results: mx.example.net; spf=softfail; dmarc=pass",))["warn"] == [], "a forwarded mail that passes DMARC is not called fake")
+    warns = lambda *h: (lambda c: (c["danger"], c["warn"]))(link("https://example.com/v", extra=["Authentication-Results: " + x for x in h]))
+    SOFT = (False, ["A sender check failed, so the address may be made up."])
+    check(warns("mx.example.net; spf=fail", "mx.evil.example; dmarc=pass") == SOFT, "fake: a sender check that the sender wrote does not take the warning away")
+    check(warns("mx.example.net; spf=fail (dmarc=pass)") == SOFT, "fake: nor does one inside a comment")
+    check(warns("mx.example.net; dmarc=pass", "mx.evil.example; dmarc=fail") == (False, []), "a failed check in a header of another server is no warning")
+    check(warns("mx.example.net; spf=pass", "mx.example.net; dmarc=fail")[0], "fake: a mail server that writes one header per check")
+    check(warns("mx.example.net; spf=softfail", "mx.evil.example; dmarc=pass") == SOFT, "fake: dmarc=pass counts only from the server that saw the softfail")
 
     # ----- how old -----
     code = lambda **k: look(mail("Your code", "Your security code is 482913. " + k.pop("ends", ""), **k))
@@ -206,6 +330,7 @@ def main():
             check(False, f"hostile: {bad[:20]!r} took {time.time() - t1:.1f} s")
     check(time.time() - t < 20, f"hostile mail is read in time ({time.time() - t:.1f} s for 24)")
 
+    window_key()
     shutil.rmtree(work, ignore_errors=True)
     if FAILS:
         print(f"\n{len(FAILS)} check(s) failed")
