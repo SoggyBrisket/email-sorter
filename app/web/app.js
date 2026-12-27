@@ -391,11 +391,19 @@ function addonProblem(bb) {
   if (have && !verLess(have, need)) return `Betterbird is running add-on ${have}, which this app (version ${S.st.app_version}) does not recognise. Update the app (Settings > Update), or install the add-on that comes with this app (${mine}).`;
   return `Betterbird is running add-on ${have || 'an older version'}; sending needs ${need} or newer. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
 }
+const noHttps = bb => `The add-on in Betterbird is an older one that does not use HTTPS, so no mail syncs or is sent. Install the one that comes with this app (${bb.addon_bundled}), then restart Betterbird. Your pairing code stays the same.`;
 /* Banner: shown while Betterbird is not running (new mail cannot arrive then). The button opens it, hidden or as set in Settings > App. */
 function drawBanner() {
   const b = $('#banner'), a = S.st.app?.betterbird;
   const name = a ? a.name.charAt(0).toUpperCase() + a.name.slice(1) : 'Betterbird';
   const bb = S.st.betterbird || {};
+  if (bb.no_https && !S.ui.oldAddonOk) {   // an add-on from before HTTPS is turned away: nothing syncs until the new one is installed
+    b.hidden = false; b.innerHTML = '';
+    b.append(h('span', {}, noHttps(bb)), h('span', { class: 'spacer' }),
+      h('button', { class: 'primary', onclick: guard(saveAddon) }, 'Save the add-on to Downloads'),
+      h('button', { class: 'ghost', onclick: () => { S.ui.oldAddonOk = true; drawBanner(); } }, 'Not now'));
+    return;
+  }
   if (bb.connected && !bb.send_ready && !S.ui.oldAddonOk) {   // an older add-on is never handed anything to send
     b.hidden = false; b.innerHTML = '';
     b.append(h('span', {}, addonProblem(bb) + ' Syncing still works.'), h('span', { class: 'spacer' }),

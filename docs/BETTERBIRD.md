@@ -2,7 +2,7 @@
 
 The add-on reads your mail folders in Betterbird and hands new mail to Email Sorter as it arrives, so you do not need to export anything. It works for any account Betterbird has: Gmail, Outlook, Proton (through Proton Bridge, a paid-plan feature), any IMAP account.
 
-It is **signed** between the add-on and the app with a pairing code that is never sent over the connection, it only talks to `127.0.0.1`, and it sends nothing anywhere else. By default it only reads your mailbox: it does not move, mark or delete anything there. You can allow some changes yourself, see "Changes in your mailbox" below. It sends only the emails you write in the app, each one after you confirmed it there.
+The connection is **encrypted (HTTPS) and signed** with a pairing code that is never sent over it, it only talks to `127.0.0.1`, and it sends nothing anywhere else. By default it only reads your mailbox: it does not move, mark or delete anything there. You can allow some changes yourself, see "Changes in your mailbox" below. It sends only the emails you write in the app, each one after you confirmed it there.
 
 ## Steps
 
@@ -18,6 +18,12 @@ It is **signed** between the add-on and the app with a pairing code that is neve
 When you press Send in the app and confirm, the add-on gives the finished email to Betterbird's own mail sender, which uses your account and puts the copy in Sent. No window opens. Details are in the user guide under "Sending".
 
 This needs **add-on 1.15 or newer**. When you install it, Betterbird says that it has **full, unrestricted access**. It shows that for every add-on that uses something internal, and sending without a window is internal (`send_api.js`, one function). Restart Betterbird after installing.
+
+## HTTPS and the certificate
+
+Needs **add-on 1.17 or newer**, and the app that comes with it. Install both; the pairing code stays the same. With only one of them new, nothing syncs and both sides say which one to update. They never fall back to plain HTTP.
+
+The app makes its own certificate at each start. The add-on accepts that one by itself ("Trust Email Sorter's own certificate without asking" in its options; off means you are asked each time the app starts). Other certificates, such as your mail server's, are checked by Betterbird as always. The code is one short file, `link_api.js`. More in the user guide under "Betterbird sync".
 
 ## Changes in your mailbox (off by default)
 

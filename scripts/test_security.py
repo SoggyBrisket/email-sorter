@@ -12,6 +12,7 @@ import re
 import shutil
 import socket
 import stat
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -67,8 +68,18 @@ class App:
         self.out = []
         threading.Thread(target=lambda: self.out.extend(self.p.stdout), daemon=True).start()
 
-    def raw(self, data, wait=2.0):
-        with socket.create_connection(("127.0.0.1", self.port)) as s:
+    def tls(self, s):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # what the add-on does about the certificate is tested in test_addon_link.js
+        return ctx.wrap_socket(s)
+
+    def cert(self):
+        with self.tls(socket.create_connection(("127.0.0.1", self.port))) as s:
+            return s.getpeercert(True)
+
+    def raw(self, data, wait=2.0, tls=False):
+        s = socket.create_connection(("127.0.0.1", self.port))
+        with self.tls(s) if tls else s as s:
             s.settimeout(wait)
             got = b""
             try:
@@ -115,9 +126,23 @@ def web_server(app):
         check(a.raw(b"GET /api/state HTTP/1.1\r\nHost: evil.example\r\n\r\n", 1).startswith(b"HTTP/1.1 403"), "web: a foreign host name is refused (DNS rebinding)")
         r = a.raw(a.head("POST", "/api/backup/restore", 300_000_000, X_Requested_With="sorter"), 3)
         check(r.startswith(b"HTTP/1.1 401"), "web: a large upload from someone who is not signed in is refused before it is read")
-        r = a.raw(a.head("POST", "/api/ingest/push", 70_000_000, X_Sorter_Sid="nope"), 3)
+        r = a.raw(a.head("POST", "/api/ingest/push", 70_000_000, X_Sorter_Sid="nope"), 3, tls=True)
         check(r.startswith(b"HTTP/1.1 401"), "web: the same for a Betterbird push without a session")
-        check(a.raw(a.head("POST", "/api/ingest/challenge", 5_000_000), 3).startswith(b"HTTP/1.1 413"), "web: the open pairing calls take small requests only")
+        for name in ("challenge", "session", "wait", "push"):
+            check(a.raw(a.head("POST", "/api/ingest/" + name, 2) + b"{}", 3).startswith(b"HTTP/1.1 426"), f"https: the add-on's calls are refused without it ({name})")
+        certs = {a.cert() for _ in range(2)}
+        b = App(app)
+        try:
+            check(len(certs) == 1 and b.cert() not in certs, "https: one certificate per run, another one for each start")
+        finally:
+            b.p.kill()
+        for path in ("/", "/api/state", "/api/auth/launch", "/api/app/alive"):
+            check(a.raw(a.head("GET", path, None), 3, tls=True).startswith(b"HTTP/1.1 404"), f"https: only the add-on's calls are there ({path})")
+        check(not [f for f in app.rglob("*") if f.is_file() and (f.suffix in (".pem", ".key") or b"PRIVATE KEY" in f.read_bytes() and f.suffix not in (".py", ".pyc"))], "https: the private key is not in the app's folder")
+        with socket.create_connection(("127.0.0.1", a.port)) as s:
+            s.sendall(b"\x16\x03\x01\x00\x05hello")
+            check(a.ask("GET", "/")[0] == 200, "https: a broken start of a connection does no harm")
+        check(a.raw(a.head("POST", "/api/ingest/challenge", 5_000_000), 3, tls=True).startswith(b"HTTP/1.1 413"), "web: the open pairing calls take small requests only")
         for name in ("\\\\evil\\share\\x", "..\\server.py", "../server.py", "C:\\Windows\\win.ini", "x/..%2f..%2fserver.py", "app.js:$DATA"):
             check(a.raw(f"GET /{name} HTTP/1.1\r\nHost: 127.0.0.1:{a.port}\r\nConnection: close\r\n\r\n".encode(), 3).startswith(b"HTTP/1.1 404"), f"web: /{name} is not a page")
         check(a.ask("GET", "/")[0] == 200 and a.ask("GET", "/view_mail.js")[0] == 200, "web: the real pages load")
@@ -183,8 +208,17 @@ def betterbird_link():
     import common
     import ingest
     code = common.betterbird_token()
-    c = ingest.challenge("n" * 16)
-    sid = ingest.open_session("n" * 16, c["sn"], ingest._mac(code, f"cli|{'n' * 16}|{c['sn']}"))["sid"]
+    n, fp = "n" * 16, "ab" * 32
+
+    def pair(seen, fp_app=fp):   # seen: the certificate the add-on is shown; fp_app: the one the app uses on its end
+        c = ingest.challenge(n, fp_app)
+        return c, lambda at=fp_app: ingest.open_session(n, c["sn"], ingest._mac(code, f"cli2|{n}|{c['sn']}|{seen}"), at)["sid"]
+    check(pair(fp)[0]["proof"] != pair("cd" * 32, "cd" * 32)[0]["proof"], "link: the app's proof covers its certificate")
+    check("does not match" in error(pair("cd" * 32)[1]), "link: the add-on's proof for another certificate is refused (a program in between)")
+    check("does not match" in error(pair(fp)[1], "cd" * 32), "link: a pairing started on one certificate cannot be finished on another")
+    check("no HTTPS" in error(ingest.challenge, n, None) and "does not match" in error(pair(fp)[1], None), "link: no pairing without HTTPS")
+    ingest.FAILS.update(n=0, until=0.0)
+    sid = pair(fp)[1]()
     key = ingest.ISESSIONS[sid]["key"]
     body = b"{}"
 
@@ -201,9 +235,14 @@ def betterbird_link():
     addon = REPO / "app" / "betterbird_addon"
     man = json.loads((addon / "manifest.json").read_text())
     api, schema = (addon / "send_api.js").read_text(), json.loads((addon / "send_schema.json").read_text())
-    check("<all_urls>" not in man["permissions"] and "compose" not in man["permissions"] and [p for p in man["permissions"] if "://" in p] == ["http://127.0.0.1/*"], "add-on: it can talk to this computer only")
-    check([f["name"] for f in schema[0]["functions"]] == ["sendFinished"] and list(man["experiment_apis"]) == ["sorterSend"] and not any(x in api for x in ("fetch(", "XMLHttpRequest", "eval(", "nsIProcess", "loadSubScript", "Services.prefs", "getPassword")),
-          "add-on: its privileged part has one function and does nothing but send")
+    check("<all_urls>" not in man["permissions"] and "compose" not in man["permissions"] and [p for p in man["permissions"] if "://" in p] == ["https://127.0.0.1/*"], "add-on: it can talk to this computer only, over HTTPS")
+    check([f["name"] for f in schema[0]["functions"]] == ["sendFinished"] and list(man["experiment_apis"]) == ["sorterSend", "sorterLink"] and not any(x in api for x in ("fetch(", "XMLHttpRequest", "eval(", "nsIProcess", "loadSubScript", "Services.prefs", "getPassword")),
+          "add-on: its sending part has one function and does nothing but send")
+    api, schema = (addon / "link_api.js").read_text(), json.loads((addon / "link_schema.json").read_text())
+    code_only = re.sub(r"/\*.*?\*/|//[^\n\"`]*$", "", api, flags=re.S | re.M)
+    check([f["name"] for f in schema[0]["functions"]] == ["look", "accept", "forget"] and not any(x in api for x in ("fetch(", "XMLHttpRequest", "eval(", "nsIProcess", "loadSubScript", "Services.prefs", "getPassword", "setDisableAllSecurityChecks"))
+          and code_only.count('ValidityOverride("127.0.0.1", port') == 2 == code_only.count("ValidityOverride(") and "cert, true)" in code_only and set(re.findall(r"://([^:/]+)", code_only)) == {"127.0.0.1"},
+          "add-on: its certificate part covers 127.0.0.1 only, and only until Betterbird closes")
     ingest.OUT.clear()
 
 
@@ -440,7 +479,7 @@ def main():
         shutil.copytree(REPO / "app", work / n, ignore=SKIP)
     try:
         web_server(work / "web")
-        for m in ("server", "common", "auth", "vault", "security", "ingest", "updater", "tools", "replies", "jobs", "links", "agenda", "invites", "toasts", "signin", "changes", "sorting", "engine", "aliases", "services", "threads",
+        for m in ("server", "common", "auth", "vault", "security", "ingest", "addonlink", "deps", "updater", "tools", "replies", "jobs", "links", "agenda", "invites", "toasts", "signin", "changes", "sorting", "engine", "aliases", "services", "threads",
                   "appctl", "mailparse", "mailview", "report"):
             sys.modules.pop(m, None)
         sys.path.insert(0, str(work / "app"))

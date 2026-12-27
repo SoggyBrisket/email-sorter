@@ -186,7 +186,7 @@ async function syncAll(reason, recent) {
     const { token } = await store.get("token");
     if (!token) { await status("Add the pairing code in the add-on options first.", { error: true }); return { error: "no token" }; }
     const base = await findApp();
-    if (!base) { await status(noApp, { error: true }); return { error: "app not running" }; }
+    if (!base) { await status(noApp, { error: true }); return { error: noApp }; }
     await api(base, token, "/api/ingest/ack", {});
     if (!recent) await status("Syncing…", { badge: "…" });
     const startedAt = Date.now();
