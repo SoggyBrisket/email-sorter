@@ -3,7 +3,9 @@
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
 ## 2026.12.27.2
-Needs add-on 1.16.0 for the new part. Everything else keeps working with 1.15.0.
+**Install add-on 1.17.0 in Betterbird and restart Betterbird** (Settings > Betterbird > Save the add-on to Downloads). No mail syncs or is sent with an older one. The pairing code stays the same.
+- **HTTPS between Betterbird and the app.** The add-on's connection is now encrypted, always. The app makes a new certificate at each start and never saves its key; the pairing proves that the certificate is the app's. An older add-on, or an older app with the new add-on, gets a clear message and never plain HTTP.
+- **No question about the certificate.** "Trust Email Sorter's own certificate without asking" is in the add-on's options, on by default. It covers only the app's own certificate on 127.0.0.1. Every other warning in Betterbird stays.
 - **Fixed: Reply and Reply all could go to the wrong people.** The app works out which addresses are your aliases, and sometimes takes somebody else's for yours. A reply to that person then started with your own address in To, and Reply all could leave people out. Replies now rely only on addresses that are certainly yours: listed on a profile, added by you, or ones Betterbird can send from. The guesses are still used for sorting and the alias list.
 - If one of your own aliases now appears in a Reply all, add it once with **Add alias** (Import and profiles > Aliases).
 - A reply to a contact form that writes in your name goes to the visitor (its Reply-To), not to you.

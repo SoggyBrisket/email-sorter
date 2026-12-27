@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from ctypes import wintypes
@@ -180,6 +181,12 @@ def main():
         if st["send_ready"] and st["identities"]:
             break
     check(st["send_ready"], f"the add-on runs in Betterbird and is paired (add-on {st.get('addon')})")
+    try:
+        urllib.request.urlopen(urllib.request.Request(base + "api/ingest/wait", b"{}", {"Content-Type": "application/json"}), timeout=30)
+        plain = 200
+    except urllib.error.HTTPError as e:
+        plain = e.code
+    check(plain == 426 and st["https"]["fp"] and not st["no_https"], f"over HTTPS, with the certificate the app made; without HTTPS the app refuses ({plain})")
     check([i["email"] for i in st["identities"]] == ["me@example.com", "second@example.com"], f"the app knows the addresses Betterbird can send from: {st['identities']}")
     time.sleep(6)
     print("  betterbird:", LOG)

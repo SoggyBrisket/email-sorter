@@ -16,7 +16,7 @@ All screenshots use the built-in **fake demo mailbox**. No real mail is shown an
 - **A small email client:** opens on your inbox with a top bar for everyday mail (folders, Calendar), an **Advanced** tab for the deeper features (import, rules, reports, tools) and a side bar for Urgent and your sorting categories (you choose what is in the bar, under **More**, under **Advanced**, or hidden in Settings > Menu), conversations, search, "Make rule..." and remote images blocked. A full write window for new messages, replies and forwards (formatting, pictures, tables, attachments, signatures, contacts, drafts, ready-made replies and a local reply AI). Emails go out through your Betterbird accounts without opening a Betterbird window, each one only after you confirmed it (add-on 1.15 or newer). The app never changes or deletes anything in your mailbox.
 - **Calendar:** events and reminders kept on your computer, with Windows notifications that also come when the app is closed.
 - **Many mailboxes:** several Gmail accounts, Proton with aliases nested under the main address, Outlook/other via Betterbird. Shows which online accounts are tied to an address, and which mail was moved from one address to another.
-- **Betterbird add-on:** new mail is pushed to the app as it arrives (signed, paired by a code).
+- **Betterbird add-on:** new mail is pushed to the app as it arrives (over HTTPS, signed, paired by a code).
 - **Tools:** daily digest, bulk clean (hide noisy senders inside the app, show unsubscribe links), duplicates and attachments report, encrypted backup and restore, self-check.
 - **Private by design:** listens on `127.0.0.1` only, optional PIN with AES-256-GCM encryption of everything it stores, export folders are read-only.
 

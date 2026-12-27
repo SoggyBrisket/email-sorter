@@ -145,8 +145,15 @@ a profile, matched by its email address. Only new mail is sent each time. Pushed
 
 **Pairing.** The pairing code never travels. The add-on and the app each prove they know it (the add-on checks the app first, so
 it never sends mail to something else listening on the port), then every request is signed with a session key and a rising counter,
-so it cannot be changed or replayed. The app refuses the add-on while it is locked, and slows down repeated wrong codes. The traffic
-stays on 127.0.0.1 and is signed, not encrypted. Press "New code" to cut off a copy of the old one; re-enter it in the add-on.
+so it cannot be changed or replayed. The app refuses the add-on while it is locked, and slows down repeated wrong codes. Press "New code" to cut off a copy of the old one; re-enter it in the add-on.
+
+**HTTPS (add-on 1.17 or newer).** The connection between the add-on and the app is always encrypted, and stays on this computer (127.0.0.1).
+
+- **The certificate.** The app makes its own, new at each start. Its private key is only in the app's memory: it is never saved, so it is in no backup. No authority vouches for such a certificate, so the pairing does: both sides include its fingerprint in what they prove with the pairing code. A program that puts itself in between with a certificate of its own is found out before it gets any mail.
+- **"Trust Email Sorter's own certificate without asking"** (add-on options, on). On: no question appears. The add-on lets Betterbird accept that one certificate, on 127.0.0.1 and the app's port, until Betterbird closes. Off: the add-on's options open and ask each time the app has started; the fingerprint to compare is in the app under Settings > Betterbird.
+- **Betterbird's other warnings stay.** The switch does nothing for any other certificate. If Betterbird warns about 127.0.0.1 with port 1143 or 1025, that is normally Proton Mail Bridge, not this app.
+- **Different versions.** There is no way back to plain HTTP. An older add-on is turned away and the app says to install the new one. A new add-on with an older app sends nothing and says to update the app. The pairing code stays valid either way, and mail that arrived meanwhile is synced afterwards.
+- The app's own window still uses plain HTTP inside this computer: a browser would show a warning about the certificate, and that traffic needs the sign-in as before.
 
 ## Aliases (several addresses, one inbox)
 

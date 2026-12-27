@@ -337,6 +337,9 @@ def _settle(v, now):
 def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0, then=None):
     """Queue one finished email. Called only from the Send button's request (server.py). then: called once Betterbird says it was sent."""
     now = time.time()
+    if now - STATE["last_seen"] > 90 and turned_away():
+        raise ConnectionError(f"The Email Sorter add-on in Betterbird is too old for this app (it does not use HTTPS), so nothing was sent. "
+                              f"Install add-on {HTTPS_ADDON}: Settings > Betterbird > Save the add-on, then restart Betterbird.")
     if now - STATE["last_seen"] > 90:
         raise ConnectionError("Betterbird is not connected, so nothing was sent. Open Betterbird (with the Email Sorter add-on) and try again.")
     if not send_ready():
@@ -442,6 +445,12 @@ def _has_queued(sends, mailbox):
         return any(_needs_offer(v, now) for v in OUT.values())
 
 
+def turned_away():
+    """An add-on without HTTPS tried to connect a moment ago, and no newer one is connected."""
+    now = time.time()
+    return now - STATE.get("no_https_at", 0) < 120 and now - STATE["last_seen"] > 90
+
+
 def send_ready():
     """A recent call came from an add-on that can send a finished message (SEND_CAP)."""
     return time.time() - STATE.get("caps_at", 0) < 90
@@ -508,4 +517,4 @@ def status():
             "last_sync": kv_get("betterbird:last", None), "token": common.betterbird_token(), "addon": STATE.get("addon", ""), "addon_ev": STATE.get("addon_ev", {}),
             "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities(),
             "mailbox_ready": changes.ready(), "mailbox_addon_needed": changes.ADDON_NEEDED,
-            "https": addonlink.info(), "https_addon_needed": HTTPS_ADDON, "no_https": time.time() - STATE.get("no_https_at", 0) < 120}
+            "https": addonlink.info(), "https_addon_needed": HTTPS_ADDON, "no_https": turned_away()}
