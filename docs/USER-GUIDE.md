@@ -85,6 +85,17 @@ When you move one email to another category in Mail, the app offers a rule for t
 
 **New mail.** Several signals, because Betterbird's own new-mail event is unreliable: the add-on listens for that event on every folder, reacts when a folder's message count changes, when mail is moved or copied (filters) and when you send something, and it reads the Inbox counts every 6 seconds (a tiny local call). Each signal starts a quick check that sends only mail the app does not have yet. Safety net: it also checks on your schedule (Settings > Betterbird, every 1 minute by default, 0 = never), looking only at recent mail, so it is light. A full check runs when Betterbird starts and every 6 hours. Mail appears only after Betterbird itself has downloaded it, so keep Betterbird's own check interval short. A message you send to yourself is stored once as Sent and once as Inbox. The app sorts only the new messages; the slow whole-mailbox refresh (aliases, services, reports, links) runs at most every 10 minutes.
 
+## Sign-in codes and links
+
+When a mail with a one-time code, a link that confirms a sign-up, or a link that lets you in ("Yes, it's me", "Authorize this device", a sign-in link) arrives, a small window comes up at the bottom right, over other programs. **Copy** puts the code on the clipboard; the button opens the link in your normal browser. It does not take the keyboard from the program you are typing in. Settings > App > *Sign-in codes and links* switches it off or shows an example.
+
+- **How fast:** as fast as new mail reaches the app, plus about a second or two for the window. That is usually seconds after Betterbird has the mail, and longer when Betterbird is minimized. Betterbird has to fetch the mail first, so let it check often.
+- **What has to be running:** this app and Betterbird, both may be minimized or hidden. If either one is closed, nothing pops up. Closing the app's window stops the app unless you turn that off in Settings > App.
+- **Never for old mail:** only unread mail that your mail server received in the last 30 minutes. If the mail says the code ends sooner ("expires in 10 minutes"), that counts. The window drops a code when its time is over.
+- **With a PIN:** a locked app takes in no mail, so nothing pops up until you unlock it; locking also closes the window and forgets the codes. If you want codes while you work elsewhere, raise the idle minutes in Settings > Security. Codes shown here are not written to disk by the window.
+- **Fakes:** the window shows the sender's real address and the site the link really goes to. It warns when the mail server's sender check failed, when a known company's name comes with another address, when the text of a link names another site, and when an address is built to mislead; opening such a link takes two clicks, or is not offered at all. No warning does not mean the mail is genuine. If you did not ask for a code, leave it alone and never give it to anyone.
+- **Not shown:** mail in Spam, password reset links, and replies that quote a code. Links are recognised in English; codes also in German, French, Spanish, Italian, Portuguese and Dutch. An unusual mail can be missed; it is in your Inbox as always.
+
 ## Betterbird sync (also works with Thunderbird)
 
 Settings > Betterbird has the add-on download, the pairing code and the steps. The add-on runs inside Betterbird, reads mail

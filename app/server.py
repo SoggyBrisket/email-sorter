@@ -34,6 +34,7 @@ import ingest
 import jobs
 import links
 import security
+import signin
 import sorting
 import vault
 
@@ -1302,6 +1303,13 @@ def route(method, path, q, b, req=None):
         if not toasts.available():
             raise ApiError("On this system reminders are shown inside the app only.")
         return toasts.show("This is a test", "Reminders from the Email Sorter calendar look like this.")
+    # ----- the small window with a sign-in code or link -----
+    if g and path == "signin/cards":
+        return signin.listing()
+    if method == "POST" and path == "signin/dismiss":
+        return signin.dismiss(int(b["id"]) if b.get("id") else None)
+    if method == "POST" and path == "signin/example":
+        return signin.sample()
     # ----- drafts and address suggestions -----
     if g and path == "contacts":
         return contacts_for(q)
@@ -1632,6 +1640,7 @@ def shutdown(code=0):
                 print("calendar:", e, flush=True)
             if vault.enabled():
                 security.lock()
+            signin.close()
             window.close_own()   # an open window would only show a page that no longer works, and would keep an update waiting
         finally:
             os._exit(code)
@@ -1676,6 +1685,7 @@ def main(open_browser=True):
     if open_browser and not os.environ.get("SORTER_NO_BROWSER"):
         window.WINDOW["url"] = lambda: f"http://127.0.0.1:{port}/" + ("" if vault.enabled() else f"?k={auth.new_extra_key()}")
         window.write_instance(port, url)
+        signin.STATE["base"] = f"http://127.0.0.1:{port}"
 
         def _open():
             if window.show() != "tab":
