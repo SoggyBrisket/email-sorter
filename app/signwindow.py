@@ -43,7 +43,6 @@ class Api:
         hwnd = find_hwnd()
         if not hwnd or self._closing:
             return False
-        dbg('fit')
         u = winapi.user32()
         try:
             scale = max(1.0, u.GetDpiForWindow(hwnd) / 96.0)
@@ -65,56 +64,25 @@ class Api:
             self._w.destroy()
 
 
-T0 = time.time()
-
-
-def dbg(*a):
-    print(f"DBG {time.time() - T0:.3f}", *a, flush=True)
-
-
-def watch_front():
-    u = winapi.user32()
-    import ctypes
-    from ctypes import wintypes
-    g = ctypes.WinDLL("user32").GetForegroundWindow
-    g.restype = wintypes.HWND
-    last = None
-    while True:
-        h = g()
-        if h != last:
-            dbg("front", h, winapi.title(h) if h else None)
-            last = h
-        time.sleep(0.002)
-
-
 def quiet():
     """pywebview gives the page the keyboard as soon as its window is there. Not in this one."""
     from webview.platforms import winforms
 
     def on_shown(form, *_):
-        dbg('on_shown')
         form.shown.set()
     winforms.BrowserView.BrowserForm.on_shown = on_shown
 
 
 def before_show():
     """In the window's own thread, just before it appears for the first time."""
-    dbg('before_show', threading.get_ident())
     hwnd = find_hwnd()
     if hwnd:
-        import ctypes
-        v = ctypes.c_uint()
-        winapi.user32().SystemParametersInfoW(0x2000, 0, ctypes.byref(v), 0)
-        dbg('locktimeout', v.value, 'ours', winapi.user32().GetForegroundWindow() == hwnd)
         winapi.no_taskbar_button(hwnd)
-        dbg('after style', winapi.user32().GetForegroundWindow() == hwnd)
         winapi.show_quietly(hwnd)   # first, so that pywebview's own way, which activates it, finds it shown already
-        dbg('shown quietly')
 
 
 def main(url):
     winapi.set_app_id()
-    threading.Thread(target=watch_front, daemon=True).start()
     api = Api()
     win = webview.create_window(TITLE, url, width=WIDTH, height=300, x=-20000, y=-20000, min_size=(200, 100), focus=False, on_top=True, frameless=True, easy_drag=False,
                                 resizable=False, js_api=api, background_color="#ffffff")

@@ -60,12 +60,13 @@ def main():
         return w[0] if w else None
 
     def wait(want, seconds):
-        end, took = time.time() + seconds, time.time()
-        fronts = set()
+        end, began, taken = time.time() + seconds, time.time(), 0.0
         while time.time() < end and bool(find()) != want:
-            fronts.add(u.GetForegroundWindow())
-            time.sleep(0.05)
-        return time.time() - took, fronts
+            t = time.time()
+            time.sleep(0.003)
+            if u.GetForegroundWindow() != front:
+                taken += time.time() - t
+        return time.time() - began, taken
 
     def picture(name):
         ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;"
@@ -81,14 +82,14 @@ def main():
 
     for turn in ("first", "second"):
         push(made_up.mail("Your code", "Your security code is\n482 913\nIt expires in 10 minutes.", age=5))
-        took, fronts = wait(True, 60)
+        took, taken = wait(True, 60)
         h = find()
         check(h, f"{turn} time: the window is there after {took:.1f} s")
         if not h:
             break
         time.sleep(1.5)
-        fronts.add(u.GetForegroundWindow())
-        check(fronts <= {front}, f"{turn} time: the keyboard stays with the other program ({[winapi.title(x) if x else x for x in fronts]})")
+        now = u.GetForegroundWindow()
+        check(now == front and taken < 0.1, f"{turn} time: the keyboard stays with the other program (it was away for {taken * 1000:.0f} ms; now: {winapi.title(now) if now else now!r})")
         check(u.GetWindowLongW(h, -20) & 0x8, "it is above other windows")
         area = wintypes.RECT()
         u.SystemParametersInfoW(48, 0, ctypes.byref(area), 0)
@@ -122,7 +123,6 @@ def main():
     check(proc and proc.wait(10) is not None and not find(), "it goes away when the app locks or stops")
     check(not signin.WIN["native_failed"], "the app's own window was used all along")
     log = (app / "data" / "window.log").read_text(errors="replace") if (app / "data" / "window.log").exists() else ""
-    print(log)
     check("Traceback" not in log and "atal" not in log, "nothing went wrong in the window's log" + ("\n" + log[-3000:] if log else ""))
     ours.terminate()
     print(f"{len(made_up.FAILS)} failed", flush=True)
