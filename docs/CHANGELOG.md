@@ -14,6 +14,9 @@ Needs add-on 1.16.0 for the new part. Everything else keeps working with 1.15.0.
 - **Meeting invitations.** An email with an invitation shows what, when and where, and can be accepted, answered with maybe or declined. The answer goes through the write window and "Send this?". A button adds the meeting to the calendar; later changes and cancellations are recognised and are one click too. Nothing is added, changed or answered by itself. Tested with made-up invitations only.
 - Test lab: the fake Betterbird can receive an invitation, a change to it and its cancellation.
 - **Changes in your mailbox, off by default.** Switch it on in Settings > Betterbird and the app can mark as read, archive, move to a folder and delete email in your real mailbox, through Betterbird. It says first what that means and what Undo cannot bring back. Delete is always a move to Trash and asks first. Undo is offered after each change and in Tools > Mailbox changes. While it is off, the app only reads your mailbox, as before.
+- **Sign-in codes and links pop up.** When a one-time code, a "confirm your account" link or a "yes, sign me in" link arrives, a small window shows it over whatever you are doing: press Copy for the code, or open the link. It leaves the keyboard with the program you are typing in.
+- Only unread mail that your mail server received in the last 30 minutes counts, less when the mail says its code ends sooner. Old mail in a first or late sync opens nothing.
+- It always shows the sender's real address and the site the link goes to, and warns about signs of a fake. Nothing opens without your click. Settings > App has the switch and an example.
 
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).

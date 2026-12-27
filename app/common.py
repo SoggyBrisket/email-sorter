@@ -35,6 +35,7 @@ DEFAULT_SETTINGS = {
     "betterbird": {"token": "", "auto_sync": True, "sync_minutes": 1, "auto_create_profiles": True, "app_name": "betterbird", "exe_path": "",
                    "hide_mode": "hidden", "auto_open": False, "banner": True,
                    "mailbox_changes": False},   # changes in your real mailbox (changes.py). Only Settings > Betterbird switches it on, after its notice
+    "signin": {"window": True},             # a small window with the code or link of a sign-in mail that just arrived
     "db_path": "data/sorter.db",
     "output_dir": "output",
     "ai": {

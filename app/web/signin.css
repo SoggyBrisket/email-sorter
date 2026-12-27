@@ -1,0 +1,30 @@
+:root{--panel:#fff;--panel2:#f5f7fa;--ink:#1a2530;--muted:#5b6b7b;--rule:#d4dbe3;--accent:#2457c5;--accent-ink:#fff;--warn:#b36a00;--bad:#b3261e}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--panel);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{max-height:100vh;overflow:auto}
+#all{border:1px solid var(--rule)}
+header{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;background:var(--panel2);border-bottom:1px solid var(--rule);font-weight:600;font-size:12.5px;user-select:none}
+header img{width:16px;height:16px;pointer-events:none}
+header span{flex:1}
+button,a.btn{font:inherit;color:inherit;border:1px solid var(--rule);background:var(--panel);border-radius:6px;padding:7px 14px;cursor:pointer;text-decoration:none;text-align:center}
+button:hover,a.btn:hover{background:var(--panel2)}
+button:focus-visible,a.btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#close{border-color:transparent;background:none;padding:2px 9px;color:var(--muted)}
+.primary,a.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.primary:hover,a.btn.primary:hover{background:var(--accent);filter:brightness(1.08)}
+.card{padding:12px 14px}
+.card+.card{border-top:1px solid var(--rule)}
+.from b,.from span{display:block;overflow-wrap:anywhere}
+.from .addr{font-size:13px}
+.muted{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.code{display:flex;align-items:center;gap:12px;margin:10px 0 2px}
+.code output{flex:1;font:650 30px/1.2 ui-monospace,Consolas,Menlo,monospace;letter-spacing:.04em;user-select:all;overflow-wrap:anywhere}
+.code output.long{font-size:22px}
+.link{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.goes b{overflow-wrap:anywhere}
+.warn{margin:10px 0 0;padding:8px 10px;border:1px solid var(--warn);border-radius:6px;font-size:13px}
+.warn.danger{border-color:var(--bad)}
+.warn b{display:block;color:var(--warn)}
+.warn.danger b{color:var(--bad)}
+.warn div{overflow-wrap:anywhere}
+footer{padding:8px 14px 10px;border-top:1px solid var(--rule);color:var(--muted);font-size:12px}
