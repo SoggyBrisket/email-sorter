@@ -36,7 +36,7 @@ function addon() {
     sorterSend: { sendFinished: async m => { sent.push(m.to); } } };
   const ctx = vm.createContext({ messenger, __SORTER_TEST__: true, console, setTimeout, clearTimeout, TextEncoder, TextDecoder, crypto: globalThis.crypto, fetch, atob, btoa, URL, AbortController, File: globalThis.File });
   vm.runInContext(fs.readFileSync(path.join(ADDON, "sign.js"), "utf8"), ctx);
-  vm.runInContext(fs.readFileSync(path.join(ADDON, "background.js"), "utf8") + "\n;globalThis.T = { api, syncAll, tick };", ctx);
+  vm.runInContext(fs.readFileSync(path.join(ADDON, "changes.js"), "utf8") + fs.readFileSync(path.join(ADDON, "background.js"), "utf8") + "\n;globalThis.T = { api, syncAll, tick };", ctx);
   return { T: ctx.T, sent };
 }
 const call = (T, p = "/api/ingest/wait") => T.api(`http://127.0.0.1:${serve.port}`, CODE, p, {}).then(() => "", e => e.message);

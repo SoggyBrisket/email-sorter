@@ -68,7 +68,8 @@ More detail: **[docs/USER-GUIDE.md](docs/USER-GUIDE.md)**. Live sync from Better
 
 - Everything runs locally. The rule sorter never touches the network.
 - The optional **Claude API** step sends sender addresses, a few subjects and short previews to Anthropic. It is off until you pick it. **Ollama** keeps the AI step on your computer.
-- Nothing is deleted from a mailbox, nothing is filtered outside the app and no mail is sent without you pressing Send and confirming who gets it.
+- Your mailbox is only read, unless you switch on **changes in your mailbox** (Settings > Betterbird, off by default). Then the app can mark as read, archive, move and delete email through Betterbird when you press the button for it, with Undo. Delete means "move to Trash": nothing is ever deleted for good.
+- Nothing is filtered outside the app and no mail is sent without you pressing Send and confirming who gets it.
 - Every removal and every unsubscribe asks "Are you sure?".
 - Security issues: see [SECURITY.md](.github/SECURITY.md).
 

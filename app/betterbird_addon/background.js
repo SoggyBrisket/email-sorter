@@ -8,7 +8,7 @@ let syncing = false, lastAutoSync = 0, newMailTimer = null, appBase = null, auto
 const sk = (id, type) => id + (type === "inbox" ? "|i" : "|o");   // an inbox copy and a sent copy of one message (mail to yourself) are different
 const seen = new Set(), diag = { events: 0, last_event: 0, last_check: 0, last_new: 0, checks: 0, folder_ev: 0, moved_ev: 0, sent_ev: 0, watch_ev: 0, watch_n: 0, last_signal: 0 };   // seen: mail already sent this session, so a quick check can skip the app when nothing is new
 const pendingNew = new Map();   // headerMessageId -> {m, folder}: mail Betterbird just told us about
-const CAPS = ["send-v1"];   // tells the app this add-on can send a finished message
+const CAPS = ["send-v1", CHANGES.CAP];   // tells the app what this add-on can do: send a finished message, and make changes you asked for (changes.js)
 
 const store = {
   get: async keys => messenger.storage.local.get(keys),
@@ -299,6 +299,9 @@ function processSend(base, token, list) {
   return sending;
 }
 
+// Changes in the mailbox (changes.js). The app sends none unless you switched that on there.
+const processChanges = (base, token, m) => CHANGES.process((path, body) => api(appBase || base, token, path, body), m);
+
 // Long poll: the app holds this request until a message is queued (or ~20 s pass), so an email you send is picked up at once.
 // Older apps without the wait call are polled every 2 seconds instead (they do not hand this add-on anything to send: see CAPS).
 let pollRunning = false, pollFails = 0, noWait = false;
@@ -314,7 +317,7 @@ async function pollLoop() {
         const p = noWait ? await api(appBase, token, "/api/ingest/ping") : await api(appBase, token, "/api/ingest/wait", { seconds: 20, ver: messenger.runtime.getManifest().version, caps: CAPS, ids: await identities(), ev: diag });
         pollFails = 0;
         if (typeof p.auto_sync === "boolean") autoSyncOn = p.auto_sync;
-        processSend(appBase, token, p.send);
+        processSend(appBase, token, p.send); processChanges(appBase, token, p.mailbox);
         if (p.want_sync && !syncing) syncAll("app asked");
         if (noWait) await sleep(2000);
       } catch (e) {
@@ -359,7 +362,7 @@ async function tick() {
   try {
     const p = await api(base, token, "/api/ingest/wait", { seconds: 0, ver: messenger.runtime.getManifest().version, caps: CAPS, ids: await identities(), ev: diag });
     if (typeof p.auto_sync === "boolean") autoSyncOn = p.auto_sync;
-    processSend(base, token, p.send);
+    processSend(base, token, p.send); processChanges(base, token, p.mailbox);
     if (p.want_sync) { await syncAll("app asked"); return; }
     if (!p.auto_sync || syncing) return;
     const { fullSync } = await store.get("fullSync");

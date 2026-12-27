@@ -2,7 +2,7 @@
 
 Makes a throw-away Betterbird profile (one account, one message) whose outgoing server is a small one in this script, pairs the add-on and sends from the
 app: a new message with Cc, Bcc, a picture and attachments, a reply, a forward, and one the server refuses. Checks what arrived at the server, who it was
-for, the copy in Sent, and that no window opened in Betterbird. Nothing leaves this computer.
+for, the copy in Sent, and that no window opened in Betterbird. Then it deletes, archives and marks an email there, and undoes that. Nothing leaves this computer.
 """
 import base64
 import ctypes
@@ -236,6 +236,30 @@ def main():
     check(not any(x.startswith("CREATED") for x in LOG) and set(windows()) <= before, f"no window opened in Betterbird ({[x for x in LOG if x.startswith('CREATED')]}, {set(windows()) - before})")
     s, m = send("refused", kind="new", **{"from": "me@example.com"}, to=[{"addr": "nobody@refused.example"}], subject="No", html="x")
     check(s.get("state") == "failed" and "could not send" in s.get("message", "") and not m["data"], f"a message the server refuses is reported as not sent ({s})")
+
+    # ----- changes in the mailbox -----
+    def change(path, **body):
+        cid, t0, s = call(path, body)["id"], time.time(), {}
+        while time.time() - t0 < 60 and s.get("state") not in ("done", "partly", "failed", "unknown"):
+            time.sleep(0.25)
+            s = call("mailbox/status?id=" + cid)
+        print(f"  {path} {body}: {s['state']} {s['message']} after {time.time() - t0:.1f} s", flush=True)
+        return s
+    if lunch:
+        where = lambda: next(r["folder"] for r in call(f"messages?account={pid[0]}&all=1&limit=50")["rows"] if r["id"] == lunch)
+        kept = lambda name: "Subject: Lunch on Friday" in ((mail / name).read_text(errors="replace") if (mail / name).exists() else "")
+        check(call("mailbox")["on"] is False and not kept("Trash"), "changes in the mailbox are off by default")
+        call("mailbox/option", {"on": True, "confirmed": True})
+        s = change("mailbox/change", action="trash", ids=[lunch], confirmed=True)
+        check(s["state"] == "done" and where() == "trash" and kept("Trash"), "delete moves the email to Betterbird's Trash")
+        s = change("mailbox/undo", id=s["id"])
+        check(s["state"] == "done" and s["changed"] == 1 and where() == "inbox", "undo brings it back")
+        s = change("mailbox/change", action="archive", ids=[lunch])
+        check(s["state"] == "done" and where() == "archive", "archive")
+        s = change("mailbox/undo", id=s["id"])
+        check(s["state"] == "done" and s["changed"] == 1 and where() == "inbox", "undo of archive")
+        s = change("mailbox/change", action="read", ids=[lunch])
+        check(s["state"] == "done" and s["changed"] == 1, "mark as read")
     bb.kill()
     app.kill()
     print(f"{len(FAILS)} check(s) FAILED" if FAILS else "Betterbird checks: all good")
