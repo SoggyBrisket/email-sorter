@@ -2,6 +2,12 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.27.1
+The add-on is unchanged (1.15.0).
+- **Sign-in codes and links pop up.** When a one-time code, a "confirm your account" link or a "yes, sign me in" link arrives, a small window shows it over whatever you are doing: press Copy for the code, or open the link. It leaves the keyboard with the program you are typing in.
+- Only unread mail that your mail server received in the last 30 minutes counts, less when the mail says its code ends sooner. Old mail in a first or late sync opens nothing.
+- It always shows the sender's real address and the site the link goes to, and warns about signs of a fake. Nothing opens without your click. Settings > App has the switch and an example.
+
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).
 - **Fixed: the freeze when you click through emails quickly.** The app opens the last one you clicked and skips the ones in between. An older email can no longer replace the one you selected. This covers Mail, Urgent and Data breach notices.

@@ -15,6 +15,7 @@ import time
 
 import common
 import security
+import signin
 from common import connect, ingest_dir, kv_get, kv_set, load_settings, profile_ids, save_settings
 
 STATE = {"want_sync": True, "syncing": False, "last_seen": 0, "recent": {}, "heavy_at": {}}  # True at start: sync when the app runs
@@ -198,7 +199,7 @@ def push(pid, messages):
     d.mkdir(parents=True, exist_ok=True)
     conn = connect()
     new = bad = 0
-    fresh = []
+    fresh, arrived = [], []
     for m in messages:
         try:
             raw = base64.b64decode(m["raw"])
@@ -219,11 +220,13 @@ def push(pid, messages):
             new += cur.rowcount
             if cur.rowcount:
                 fresh.append(f"{pid}:{name}")
+                arrived.append((raw, row, bool(m.get("read", True))))
         except Exception:
             bad += 1
     conn.commit()
     conn.close()
     STATE["recent"].setdefault(pid, []).extend(fresh)
+    signin.offer(arrived)   # a one-time code or a "confirm" link gets its own small window
     return {"new": new, "failed": bad}
 
 

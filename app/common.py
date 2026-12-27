@@ -34,6 +34,7 @@ DEFAULT_SETTINGS = {
     "window": {"app_mode": True, "quit_on_close": True, "show_console": False, "engine": "auto", "ui_scale": 0},           # open in its own window (Edge/Chrome/Chromium/Brave app mode) instead of a browser tab
     "betterbird": {"token": "", "auto_sync": True, "sync_minutes": 1, "auto_create_profiles": True, "app_name": "betterbird", "exe_path": "",
                    "hide_mode": "hidden", "auto_open": False, "banner": True},
+    "signin": {"window": True},             # a small window with the code or link of a sign-in mail that just arrived
     "db_path": "data/sorter.db",
     "output_dir": "output",
     "ai": {
