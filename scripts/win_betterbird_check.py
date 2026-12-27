@@ -117,7 +117,7 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     smtp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Smtp)
     threading.Thread(target=smtp.serve_forever, daemon=True).start()
-    app = subprocess.Popen([sys.executable, "-u", "-c", "import server; server.main(open_browser=False)"], cwd=work / "app", stdout=subprocess.PIPE, text=True,
+    app = subprocess.Popen([sys.executable, "-u", "-c", "import faulthandler; faulthandler.dump_traceback_later(12, repeat=True); import server; server.main(open_browser=False)"], cwd=work / "app", stdout=subprocess.PIPE, text=True,
                            env=dict(os.environ, SORTER_NO_BROWSER="1"))
     m = None
     while not m:

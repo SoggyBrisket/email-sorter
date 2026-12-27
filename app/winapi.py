@@ -164,14 +164,20 @@ def no_taskbar_button(hwnd):
     u.SetWindowLongW(hwnd, -20, (style & ~0x40000) | 0x80 | 0x08000000)   # not WS_EX_APPWINDOW; WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE
 
 
-def show_quietly(hwnd):
-    """Show a window without making it the active one: the keyboard stays with the program you are typing in. Where Windows lets it through
-    all the same (it goes by its own rules for a program that has just started), the keyboard is given back at once."""
-    u = user32()
-    before = u.GetForegroundWindow()
-    u.ShowWindow(hwnd, 4)   # SW_SHOWNOACTIVATE
-    if before and before != hwnd and u.GetForegroundWindow() == hwnd:
-        u.SetForegroundWindow(before)
+def leave_keyboard(until):
+    """Until until() is true, give the keyboard back to the program you were typing in whenever a window of this process gets it. Windows hands
+    it to the first window of a program that has just started, even to one that asks not to be activated."""
+    u, me, last = user32(), os.getpid(), None
+    pid = wintypes.DWORD()
+    while not until():
+        h = u.GetForegroundWindow()
+        if h:
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if pid.value != me:
+                last = h
+            elif last:
+                u.SetForegroundWindow(last)
+        time.sleep(0.003)
 
 
 def allow_foreground():

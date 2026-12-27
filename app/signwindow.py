@@ -78,7 +78,6 @@ def before_show():
     hwnd = find_hwnd()
     if hwnd:
         winapi.no_taskbar_button(hwnd)
-        winapi.show_quietly(hwnd)   # first, so that pywebview's own way, which activates it, finds it shown already
 
 
 def main(url):
@@ -95,6 +94,7 @@ def main(url):
             print("the sign-in window did not load", flush=True)
             os._exit(1)   # the app then uses a browser window
     threading.Thread(target=give_up, daemon=True).start()
+    threading.Thread(target=winapi.leave_keyboard, args=(lambda: api._shown,), daemon=True).start()   # it is outside the screen all that time
     store = ROOT / "data" / "webview-signin"
     store.mkdir(parents=True, exist_ok=True)
     code = 1
