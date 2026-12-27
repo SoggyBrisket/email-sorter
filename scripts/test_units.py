@@ -127,7 +127,7 @@ def mailbox_checks():
     clock, real = [time.time()], time.time
     raw = lambda n: (f"From: Friend <friend@example.org>\r\nTo: me@example.com\r\nSubject: Mail {n}\r\nMessage-ID: <m{n}@example.org>\r\n\r\nx\r\n").encode()
     give = lambda n, t="inbox", p="/INBOX": ingest.push("me", [{"id": f"m{n}@example.org", "raw": base64.b64encode(raw(n)).decode(), "read": False, "folder_type": t, "folder_path": p}])
-    common.save_settings({"profiles": [{"id": "me", "name": "Me", "kind": "imap", "source": "", "addresses": ["me@pm.me"]}]})
+    common.save_settings({"profiles": [{"id": "me", "name": "Me", "kind": "imap", "source": "", "addresses": ["example@pm.me"]}]})
     for n in range(1, 7):
         give(n)
 
@@ -174,7 +174,7 @@ def mailbox_checks():
     c = post("mailbox/change", action="trash", ids=[ids[1]], confirmed=True)["id"]
     check(hello()["mailbox"]["changes"] == [{"id": c, "look": False}] and hello()["mailbox"]["changes"] == [], "mailbox: the add-on is told once, not in a circle")
     o, go = play(c, [{"i": 0, "from": I, "to": T, "read": False}], [{"i": 0, "here": False, "there": T, "acted": True}])
-    check(o["do"] == "trash" and o["items"][0]["mid"] == "m1@example.org" and "me@proton.me" in o["addresses"] and go["go"] == [0], "mailbox: the order names the email, the folder and the account")
+    check(o["do"] == "trash" and o["items"][0]["mid"] == "m1@example.org" and "example@proton.me" in o["addresses"] and go["go"] == [0], "mailbox: the order names the email, the folder and the account")
     check(folder(1) == "trash" and changes.status(c)["state"] == "done" and post("ingest/mailbox-claim", id=c) == {"ok": False}, "mailbox: done, the app's list follows, and it is not given out twice")
     check(ingest.missing("me", ["m1@example.org"], {"m1@example.org": "trash"}) == [], "mailbox: the moved email is not taken for a new one")
     check(raises(lambda: post("mailbox/change", action="trash", ids=[ids[1]], confirmed=True), "never deletes for good"), "mailbox: delete in Trash is refused")
@@ -232,7 +232,7 @@ def mailbox_checks():
     hello()
     n = post("mailbox/preview", account="me", sender="friend@example.org")["count"] or post("mailbox/preview", account="me", sender="example.org")["count"]
     check(n == 5 and raises(lambda: post("mailbox/change", action="trash", account="me", sender=q("SELECT group_key FROM emails WHERE id=?", ids[2])[0][0], expect=2, confirmed=True), "number changed"), f"mailbox: a whole sender only with the number you saw ({n})")
-    post("ingest/mailbox-folders", accounts=[{"identities": ["me@proton.me"], "folders": [I, T, {"a": "a1", "p": "/Drafts", "t": "drafts"}]}, {"identities": ["other@example.com"], "folders": [{"a": "a2", "p": "/INBOX", "t": "inbox"}]}])
+    post("ingest/mailbox-folders", accounts=[{"identities": ["example@proton.me"], "folders": [I, T, {"a": "a1", "p": "/Drafts", "t": "drafts"}]}, {"identities": ["other@example.com"], "folders": [{"a": "a2", "p": "/INBOX", "t": "inbox"}]}])
     check(changes.folders_of("me") == [I, T] and raises(lambda: post("mailbox/change", action="move", ids=[ids[2]], target={"a": "a2", "p": "/INBOX"}), "Pick another"), "mailbox: move only to folders of the same account")
     import shutil as sh
     import sqlite3
