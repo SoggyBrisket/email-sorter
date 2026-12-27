@@ -31,7 +31,7 @@ def raises(fn, text=None):
     return False
 
 
-def calendar_checks(work):
+def calendar_checks():
     """Events and reminders: dates, what is due, what Windows is given, and (on Windows) that Windows really takes it."""
     import sqlite3
     import time
@@ -115,6 +115,8 @@ def main():
     import mailparse
     import server
     import threads
+
+    calendar_checks()   # first: checks below replace subprocess and time.sleep
 
     # ----- conversation keys -----
     def key(headers, msgid=""):
@@ -354,8 +356,6 @@ def main():
     started.clear()
     r = updater.download_and_run("2099.1.1.10")
     check(started and "/UPDATE=1" in started[0] and r["version"] == "2099.1.1.10", "update: a matching installer is started in update mode")
-
-    calendar_checks(work)
 
     # ----- installing a newer zip over an installed copy keeps your data and own rules -----
     import install
