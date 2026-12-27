@@ -21,17 +21,94 @@ VOID = {"br", "hr", "img", "col"}
 GLOBAL_ATTRS = {"style", "class", "dir", "lang", "title", "align", "valign", "bgcolor", "width", "height",
                 "border", "cellpadding", "cellspacing", "colspan", "rowspan", "color", "face", "size", "nowrap"}
 PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
-_CSS_BAD = re.compile(r"url\s*\([^)]*(?:\)|$)|@import[^;]*;?|expression\s*\(|behavior\s*:|-moz-binding[^;]*", re.I)
+# What a style may not hold: functions that can load something, old ways to run code, and rules that fetch other styles or fonts.
+_CSS_BAD = re.compile(r"(?:url|src|image|image-set|cross-fade|element|expression)\s*\(|(?<!scroll-)(?<!transition-)behavior\s*:|-moz-binding|alphaimageloader"
+                      r"|@(?:-\w+-)?(?:import|namespace|document|font-face|color-profile)|/\*|<", re.I)
+_CSS_TOKEN = re.compile(r"""(/\*[\s\S]*?(?:\*/|\Z))|"(?:[^"\\\n\r\f]|\\[\s\S])*"?|'(?:[^'\\\n\r\f]|\\[\s\S])*'?|\\[\s\S]?|[^"'/\\(){};]+|[\s\S]""")
+_CSS_ESCAPE = re.compile(r"\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([\s\S]))", re.I)
+_CSS_CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
+_GAP = "\x00 "   # stands for a comment; the text itself holds no \x00
+_CSS_MARKS = re.compile(r"\s*(?:(?:<!--|-->)\s*)+")   # old mail puts these around a style sheet
+
+
+def _unescape(m):
+    if m[1]:
+        n = int(m[1], 16)
+        return chr(n) if 0 < n < 0xD800 or 0xDFFF < n < 0x110000 else "\ufffd"
+    return "" if m[2] in "\r\n\f" else m[2]
+
+
+def _css_bad(css):
+    """Also looks behind escapes (u\\72l is url), and behind escaped escapes for mail programs that undo them more than once."""
+    for _ in range(4):
+        if _CSS_BAD.search(css):
+            return True
+        plain = _CSS_ESCAPE.sub(_unescape, css) if "\\" in css else css
+        if plain == css:
+            return False
+        css = plain
+    return True   # nobody needs this many layers
 
 
 def clean_css(css):
-    return _CSS_BAD.sub("", css)
+    """Leaves out every declaration or rule that could load something, and all comments. The rest stays as it was written."""
+    css = _CSS_CONTROL.sub("", css)
+    out, cur, comment, paren, skip = [], [], False, 0, 0   # skip: how many { deep we are inside a rule that is left out
+
+    def take(end):
+        """The piece before `end` goes to the result, if it is harmless."""
+        nonlocal comment
+        text = "".join(" " if t == _GAP else t for t in cur) if comment else "".join(cur)
+        # With a comment in the middle, programs disagree on whether it splits the word, so both readings must be harmless.
+        bad = comment and _css_bad("".join(t for t in cur if t != _GAP))
+        cur.clear()
+        comment = False
+        marks = _CSS_MARKS.match(text)
+        if marks:
+            text = text[marks.end():]
+        if bad or _css_bad(text):
+            return False
+        out.append(text + end)
+        return True
+
+    for m in _CSS_TOKEN.finditer(css):
+        t = m[0]
+        if m[1]:
+            comment = True
+            cur.append(_GAP)
+        elif t == "{":
+            paren = 0
+            if skip:
+                skip += 1
+            elif not take("{"):
+                skip = 1
+        elif t == "}":
+            paren = 0
+            if skip:
+                skip -= 1
+                cur.clear()
+                comment = False
+            elif not take("}"):
+                out.append("}")
+        elif t == ";" and not paren:   # inside brackets it belongs to the value, as in url(data:image/png;base64,...)
+            if skip:   # part of a rule that is left out
+                cur.clear()
+                comment = False
+            else:
+                take(";")
+        else:
+            paren = paren + 1 if t == "(" else max(0, paren - 1) if t == ")" else paren
+            cur.append(t)
+    if not skip:
+        take("")
+    css = "".join(out)
+    return "" if _css_bad(css) else css
 
 
 class _Cleaner(HTMLParser):
     def __init__(self, allow_remote, cid_map, keep_address=False):
         super().__init__(convert_charrefs=True)
-        self.out, self.skip, self.in_style = [], 0, False
+        self.out, self.skip, self.style = [], 0, None   # style: the pieces of the style sheet we are in
         self.allow_remote, self.cid_map, self.blocked, self.keep_address = allow_remote, cid_map or {}, 0, keep_address
 
     def handle_starttag(self, tag, attrs):
@@ -42,8 +119,7 @@ class _Cleaner(HTMLParser):
         if self.skip or tag not in SAFE_TAGS or tag in ("html", "body"):
             return
         if tag == "style":
-            self.in_style = True
-            self.out.append("<style>")
+            self.style = []
             return
         parts = []
         for k, v in attrs:
@@ -81,13 +157,22 @@ class _Cleaner(HTMLParser):
         if self.skip or tag not in SAFE_TAGS or tag in VOID or tag in ("html", "body"):
             return
         if tag == "style":
-            self.in_style = False
+            self.end_style()
+            return
         self.out.append(f"</{tag}>")
 
     def handle_data(self, data):
         if self.skip:
             return
-        self.out.append(clean_css(data) if self.in_style else html.escape(data))
+        if self.style is not None:
+            self.style.append(data)   # it can come in pieces, and only the whole can be checked
+        else:
+            self.out.append(html.escape(data))
+
+    def end_style(self):
+        if self.style is not None:
+            css, self.style = clean_css("".join(self.style)), None
+            self.out.append(f"<style>{css}</style>")
 
 
 def sanitize_html(markup, allow_remote=False, cid_map=None, keep_address=False):
@@ -98,6 +183,7 @@ def sanitize_html(markup, allow_remote=False, cid_map=None, keep_address=False):
         c.close()
     except Exception:
         pass
+    c.end_style()   # one that is never closed
     return "".join(c.out), c.blocked
 
 
