@@ -192,6 +192,9 @@ def main():
     disk = b"".join(p.read_bytes() for p in (app / "data").rglob("*") if p.is_file() and p.suffix not in (".eml", ".enc") and "sorter.db" not in p.name)
     check(b"333444" not in disk, "nothing about it is written to disk besides the mail itself")
 
+    x = look(mail("Your code", "<!--[if mso]><p>Your code is 111222</p><![endif]--><!--[if !mso]><!--><p>Your verification code is 555666</p><!--<![endif]--><!-- your code is 999000", html=True))
+    check(x and x["code"] == "555666", "what a mail hides in comments is not taken for the code")
+
     # ----- hostile mail must not hold anything up -----
     t = time.time()
     for bad in ("<a href='https://x.example/'>" * 60000, "<" * 300000, "your " * 60000 + "code", "1 " * 150000, "confirm " * 40000, "<!--" * 70000, "valid 1" * 40000, "A-" * 150000,
