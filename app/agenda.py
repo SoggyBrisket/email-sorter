@@ -341,7 +341,7 @@ def sync_now():
             if not r["tags"]:
                 common.kv_set("calendar:in_windows", False)
             STATE.update(setting=r["setting"], held=len(r["tags"] or []), synced=int(time.time()),
-                         error=f"Windows refused {r['failed']} reminder(s): {r['why']}" if r["failed"] else "")
+                         error=f"Windows refused {r['failed']} reminder(s): {r['why']}" if r["failed"] else "" if r["setting"] else "Windows does not accept notifications from Email Sorter on this computer.")
         except vault.Locked:
             pass   # locked in between; unlocking calls kick()
         except sqlite3.Error:
