@@ -405,6 +405,13 @@ CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, kind TEXT, ref_id INTEGER, sender TEXT,
     to_addr TEXT, cc TEXT, bcc TEXT, subject TEXT, html TEXT, body TEXT, files TEXT, opts TEXT, updated INTEGER
 );
+CREATE TABLE IF NOT EXISTS calendar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE NOT NULL, kind TEXT, title TEXT, notes TEXT, start TEXT, ends TEXT, all_day INTEGER DEFAULT 0,
+    repeat TEXT DEFAULT '', until TEXT DEFAULT '', remind INTEGER, since INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS calendar_marks (
+    uid TEXT, occ TEXT, done INTEGER DEFAULT 0, skip INTEGER DEFAULT 0, ack INTEGER DEFAULT 0, snooze INTEGER DEFAULT 0, PRIMARY KEY (uid, occ)
+);
 CREATE TABLE IF NOT EXISTS links (
     id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT, other TEXT, address TEXT, email_id INTEGER, found_in TEXT, ts INTEGER
 );

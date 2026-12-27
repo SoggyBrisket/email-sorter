@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+import agenda
 import aliases
 import appctl
 import common
@@ -132,7 +133,8 @@ def state():
             "meta_keys": {p["id"]: common.kv_get(f"{p['id']}:meta_keys", {}) for p in s["profiles"]},
             "rule_errors": _rule_errors(), "root": str(ROOT),
             "security": security_status(),
-            "betterbird": dict(ingest.status(), addon_bundled=addon_version()), "app": appctl.info()}
+            "betterbird": dict(ingest.status(), addon_bundled=addon_version()), "app": appctl.info(),
+            "reminders": agenda.due()}
 
 
 _rules_cache = {"stamp": None, "v": []}
@@ -1285,6 +1287,20 @@ def route(method, path, q, b, req=None):
         return send_mail(b)
     if g and path == "send/status":
         return ingest.send_status(str(q.get("id", "")))
+    # ----- calendar -----
+    if g and path == "calendar":
+        return agenda.listing(q.get("from", ""), q.get("to", ""))
+    if method == "POST" and path == "calendar/save":
+        return agenda.save(b)
+    if method == "POST" and path == "calendar/mark":
+        return agenda.mark(b.get("id"), b.get("occ"), str(b.get("action") or ""), b.get("minutes"))
+    if method == "DELETE" and path.startswith("calendar/"):
+        return agenda.delete(path[9:])
+    if method == "POST" and path == "calendar/test":
+        import toasts
+        if not toasts.available():
+            raise ApiError("On this system reminders are shown inside the app only.")
+        return toasts.show("This is a test", "Reminders from the Email Sorter calendar look like this.")
     # ----- drafts and address suggestions -----
     if g and path == "contacts":
         return contacts_for(q)
@@ -1536,6 +1552,7 @@ def auth_route(method, path, b, req):
         except vault.BadPin as exc:
             raise ApiError(str(exc))
         auth.drop_all()
+        agenda.kick()   # takes the words of your reminders back out of Windows
         req._cookies.append(cookie(auth.new_session()))
         invalidate()
         return {"ok": True}
@@ -1556,6 +1573,7 @@ def auth_route(method, path, b, req):
             raise ApiError(f"Wait for {jobs.running()} to finish first.", 409)
         auth.try_pin(str(b.get("pin") or ""))
         security.disable(str(b.get("pin") or ""))
+        agenda.kick()
         auth.drop_all()
         ingest.drop_sessions()
         req._cookies.append(cookie(auth.new_session()))
@@ -1576,6 +1594,7 @@ def _after_unlock():
     conn.execute("UPDATE jobs SET status='stopped', message='Interrupted (the app was closed)' WHERE status IN ('running','stopping')")
     conn.commit(); conn.close()
     invalidate()
+    agenda.kick()
     threads.kick()   # conversation keys for mail imported before threads existed
 
 
@@ -1606,6 +1625,10 @@ def shutdown(code=0):
         try:
             import window
             window.clear_instance()
+            try:
+                agenda.flush()
+            except Exception as e:
+                print("calendar:", e, flush=True)
             if vault.enabled():
                 security.lock()
             window.close_own()   # an open window would only show a page that no longer works, and would keep an update waiting
@@ -1664,6 +1687,7 @@ def main(open_browser=True):
         if _auto_open_wanted():
             threading.Timer(4.0, lambda: appctl.open_betterbird() if not appctl.running() else None).start()
     auth.start_watchdog()
+    agenda.start()
 
     def _sched():
         while True:

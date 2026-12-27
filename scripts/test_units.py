@@ -31,6 +31,79 @@ def raises(fn, text=None):
     return False
 
 
+def calendar_checks(work):
+    """Events and reminders: dates, what is due, what Windows is given, and (on Windows) that Windows really takes it."""
+    import sqlite3
+    import time
+    from datetime import datetime, timedelta
+    import agenda
+    import common
+    import toasts
+    ts = lambda s: int(datetime.strptime(s, agenda.FMT).timestamp())
+    one = lambda **k: dict(agenda.clean(dict({"kind": "event", "title": "x", "start": "2026-01-31T09:00"}, **k)), id=1, uid="a" * 16, since=0)
+    dates = lambda it, a, b: [d.strftime("%m-%d") for d in agenda.starts(it, datetime.strptime(a, "%Y-%m-%d"), datetime.strptime(b, "%Y-%m-%d"))]
+    check(dates(one(repeat="monthly"), "2026-01-01", "2026-06-01") == ["01-31", "02-28", "03-31", "04-30", "05-31"], "calendar: the 31st of every month is the last day of shorter months")
+    check(dates(one(repeat="yearly", start="2024-02-29T09:00"), "2025-01-01", "2029-01-01") == ["02-28", "02-28", "02-28", "02-29"], "calendar: 29 February repeats every year")
+    check(dates(one(repeat="weekdays", start="2026-01-30T09:00"), "2026-01-30", "2026-02-04") == ["01-30", "02-02", "02-03"], "calendar: weekdays skip the weekend")
+    check(dates(one(repeat="weekly", until="2026-02-14"), "2026-02-01", "2027-01-01") == ["02-07", "02-14"], "calendar: the last date of a repeat counts")
+    for rep in agenda.REPEATS[1:]:   # jumping ahead gives the same dates as counting from the start
+        it = one(repeat=rep, start="2020-01-31T09:00")
+        far = [d for d in agenda.starts(it, datetime(2020, 1, 1), datetime(2033, 1, 1)) if d >= datetime(2031, 3, 5)]
+        check(far == list(agenda.starts(it, datetime(2031, 3, 5), datetime(2033, 1, 1))), f"calendar: {rep} dates far ahead are right")
+    for bad, why in (({"title": " "}, "title"), ({"start": "soon"}, "date"), ({"ends": "2026-01-30T09:00"}, "ends before"), ({"repeat": "hourly"}, "repeat"), ({"start": "1900-01-01T00:00"}, "year"), ({"remind": 99999}, "4 weeks")):
+        check(raises(lambda b=bad: one(**b), why), f"calendar: refused: {bad}")
+
+    def due(it, now, marks=()):
+        hits, plan = agenda.compute(ts(now), [it], {("a" * 16, k): v for k, v in dict(marks).items()})
+        return [d.strftime(agenda.FMT) for _, d, _ in hits], [datetime.fromtimestamp(p[0]).strftime(agenda.FMT) for p in plan]
+    it = one(remind=10)
+    check(due(it, "2026-01-31T08:49") == ([], ["2026-01-31T08:50"]) and due(it, "2026-01-31T08:50") == (["2026-01-31T09:00"], []), "calendar: a reminder comes when it should")
+    check(due(it, "2026-04-20T12:00")[0] == ["2026-01-31T09:00"], "calendar: one missed while the computer was off is shown later")
+    check(due(it, "2026-04-20T12:00", {"2026-01-31T09:00": {"ack": 1}})[0] == [], "calendar: a dismissed one stays away")
+    check(due(it, "2026-01-31T08:55", {"2026-01-31T09:00": {"snooze": ts("2026-01-31T09:05")}}) == ([], ["2026-01-31T09:05"]), "calendar: snoozing moves it")
+    check(due(dict(it, since=ts("2026-01-31T08:55")), "2026-01-31T08:55")[0] and not due(dict(it, since=ts("2026-02-01T00:00")), "2026-02-01T00:00")[0], "calendar: entered late it reminds at once, entered afterwards not at all")
+    daily = one(repeat="daily", remind=0)
+    check(due(daily, "2026-02-10T10:00")[0] == ["2026-02-10T09:00"] and len(due(daily, "2026-02-10T10:00")[1]) == agenda.PER_ITEM, "calendar: missed days of a daily one are not piled up")
+    check(due(daily, "2026-02-10T10:00", {"2026-02-10T09:00": {"ack": 1}})[0] == [], "calendar: dismissing the newest does not bring up older ones")
+    check(due(one(repeat="daily", until="2026-02-01", remind=0), "2026-05-01T10:00")[0] == ["2026-02-01T09:00"], "calendar: the last one of a finished repeat can still be missed and shown")
+    check(due(one(all_day=True, remind=1440), "2026-01-30T08:00")[1] == ["2026-01-30T09:00"], "calendar: all-day entries remind at 9:00")
+
+    now = int(time.time())
+    add, _ = agenda.toast_plan(now, [one(title="Secret plan", notes="hush", start=(datetime.now() + timedelta(days=1)).strftime(agenda.FMT), remind=0)], {}, True)
+    check(len(add) == 1 and "Secret" not in str(add) and "hush" not in str(add), "calendar: with a PIN the words of a reminder are not given to Windows")
+
+    # the database: save, change, remove one date, restore from a backup
+    soon = datetime.now().replace(second=0, microsecond=0) + timedelta(days=2)
+    iid = agenda.save({"kind": "reminder", "title": "Water <plants> & \"herbs\"", "start": soon.strftime(agenda.FMT), "repeat": "daily"})["id"]
+    span = lambda: [x["occ"] for x in agenda.listing(soon.strftime("%Y-%m-%d"), (soon + timedelta(days=2)).strftime("%Y-%m-%d"))["items"]]
+    check(len(span()) == 3, "calendar: a daily reminder is listed on every day")
+    agenda.mark(iid, soon.strftime(agenda.FMT), "skip")
+    check(len(span()) == 2, "calendar: one date can be removed")
+    check(raises(lambda: agenda.mark(iid, (soon + timedelta(minutes=1)).strftime(agenda.FMT), "done"), "another time"), "calendar: a date it does not have is refused")
+    conn = common.connect(check=False)
+    copy = sqlite3.connect(":memory:")
+    copy.row_factory = sqlite3.Row
+    conn.backup(copy)
+    copy.execute("INSERT INTO calendar(uid, title, start) VALUES ('../../x', 'bad', '2026-01-01T00:00')")
+    copy.execute("INSERT INTO calendar(uid, title, start) VALUES ('0123456789abcdef', 'no date', 'x')")
+    check(agenda.restore(copy, conn) == 0, "calendar: restoring adds nothing that is there, and no broken entries")
+    conn.rollback()
+    agenda.delete(iid)
+    check(span() == [] and agenda.restore(copy, conn) == 1, "calendar: restoring brings a deleted entry back")
+    conn.commit()
+    conn.close()
+    check(len(span()) == 2, "calendar: with the date that was removed still removed")
+
+    if toasts.available():
+        items, marks = agenda._read()
+        add, keep = agenda.toast_plan(now, items, marks, False)
+        r = toasts.sync(add[:5], keep)
+        check(not r["failed"] and sorted(r["tags"]) == sorted(a["tag"] for a in add[:5]), f"calendar: Windows holds the reminders ({r['setting']}, {len(r['tags'])}) {r['why']}")
+        r = toasts.sync(add[1:3])
+        check(sorted(r["tags"]) == sorted(a["tag"] for a in add[1:3]), "calendar: Windows gives back the ones that are not wanted any more")
+        check(toasts.sync([])["tags"] == [], "calendar: and all of them")
+
+
 def main():
     work = Path(tempfile.mkdtemp(prefix="es-units-"))
     app = work / "app"
@@ -281,6 +354,8 @@ def main():
     started.clear()
     r = updater.download_and_run("2099.1.1.10")
     check(started and "/UPDATE=1" in started[0] and r["version"] == "2099.1.1.10", "update: a matching installer is started in update mode")
+
+    calendar_checks(work)
 
     # ----- installing a newer zip over an installed copy keeps your data and own rules -----
     import install

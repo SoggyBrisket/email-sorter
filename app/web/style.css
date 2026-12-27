@@ -343,3 +343,43 @@ button.side-caret:hover{background:var(--panel2);color:var(--ink)}
 @media(max-width:700px){.modal.write{width:100vw;height:100vh;max-height:100vh;border-radius:0}}
 .mail .pane-head{flex-wrap:wrap}.mail .pane-head .cnt{white-space:nowrap}
 .aliaspill{order:9;border:0;cursor:pointer;max-width:100%;display:inline-flex;gap:4px;background:var(--accent-soft);color:var(--accent)}.aliaspill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* calendar */
+.cal{display:flex;flex-direction:column;gap:12px;min-height:100%}
+.cal-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.cal-head h2{min-width:170px}
+.cal-move,.cal-mode{display:inline-flex}.cal-move button,.cal-mode button{border-radius:0;margin-left:-1px}
+.cal-move button:first-child,.cal-mode button:first-child{border-radius:6px 0 0 6px;margin-left:0}.cal-move button:last-child,.cal-mode button:last-child{border-radius:0 6px 6px 0}
+.cal-mode button.on{background:var(--accent-soft);color:var(--accent);font-weight:650}
+.cal-note{padding:8px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--panel2);font-size:13px;overflow-wrap:anywhere}
+.cal-note.warn{border-color:var(--warn)}
+.cal-body{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:14px;align-items:stretch}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--rule);gap:1px;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.cal-wd{background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;padding:5px 8px}
+.cal-day{border:0;border-radius:0;padding:4px 5px;display:flex;flex-direction:column;align-items:stretch;gap:2px;text-align:left;background:var(--panel);min-width:0;overflow:hidden}
+.cal-day.out{background:var(--panel2)}.cal-day.out .cal-n{color:var(--muted)}
+.cal-day.on{box-shadow:inset 0 0 0 2px var(--accent)}.cal-day:focus-visible{outline-offset:-3px}
+.cal-n{font-size:12.5px;min-width:22px;height:22px;line-height:22px;align-self:flex-start;text-align:center;border-radius:11px;padding:0 4px}
+.cal-day.today .cal-n{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.cal-it{display:flex;gap:5px;font-size:12px;line-height:18px;padding:0 5px;border-radius:4px;white-space:nowrap;overflow:hidden;color:var(--ink);background:var(--accent-soft)}
+.cal-it.allday{background:var(--accent);color:var(--accent-ink)}
+.cal-it.reminder{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule)}
+.cal-it.late .t{color:var(--bad)}.cal-it.done{text-decoration:line-through;color:var(--muted)}
+.cal-it .t{flex:none;font-variant-numeric:tabular-nums}.cal-it .x{overflow:hidden;text-overflow:ellipsis}
+.cal-more{font-size:12px;color:var(--muted);padding:0 5px}
+.cal-side{display:flex;flex-direction:column;gap:8px;align-self:start}.cal-side p{margin:0}
+.cal-row{display:flex;gap:9px;align-items:flex-start}.cal-row input{margin:7px 0 0}
+.cal-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--accent);margin:9px 2px 0}
+.cal-open{flex:1;min-width:0;display:flex;flex-direction:column;text-align:left;border:0;background:none;padding:3px 6px}
+.cal-open b{overflow-wrap:anywhere}.cal-row.done b{text-decoration:line-through;color:var(--muted);font-weight:500}
+.cal-notes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:80px;overflow:hidden}
+.cal-list{display:flex;flex-direction:column;gap:10px;max-width:760px}.cal-list .card+.card{margin-top:0}.cal-list h3{margin-bottom:6px}
+.cal-form .field[hidden],.cal-form input[hidden]{display:none}.cal-form>.cal-mode{align-self:flex-start}
+.cal-when{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=date],input[type=time]{border:1px solid var(--rule);border-radius:6px;padding:6px 9px;background:var(--panel)}
+[data-mode=dark] input[type=date],[data-mode=dark] input[type=time]{color-scheme:dark}
+@media(max-width:1000px){.cal-body{grid-template-columns:1fr}.cal-it .t{display:none}}
+/* reminders whose time has come */
+#reminders{position:fixed;bottom:16px;right:16px;z-index:45;width:290px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 140px);overflow:auto}
+#reminders[hidden]{display:none}
+.rem-card{background:var(--panel);border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:8px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;flex-direction:column;gap:5px}
+.rem-t{font-weight:650;overflow-wrap:anywhere}.rem-notes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:72px;overflow:hidden}
+.rem-card select{width:auto;padding:2px 6px;font-size:12px}

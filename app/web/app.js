@@ -144,6 +144,7 @@ const NAV = [
   { id: 'linked', label: 'Linked to another profile', group: 'smart', filter: { linked: '1' }, def: 'more' },
   { id: 'categories', label: 'Categories', group: 'smart', menu: 'cat', def: 'side', side: 1, help: 'The sorting categories, in the side bar. Pick which ones show under Settings > Menu' },
   { id: 'addresses', label: 'Addresses', group: 'smart', menu: 'addr', def: 'more', help: 'Only shown when the selected profile has more than one address' },
+  { id: 'calendar', label: 'Calendar', group: 'tools', tab: 'calendar', def: 'bar', help: 'Your events and reminders' },
   { id: 'profiles', label: 'Import and profiles', group: 'tools', tab: 'profiles', def: 'more' },
   { id: 'rules', label: 'Rules', group: 'tools', tab: 'rules', def: 'bar' },
   { id: 'reports', label: 'Reports', group: 'tools', tab: 'reports', def: 'bar' },
@@ -335,7 +336,7 @@ async function refresh(redraw = true) {
   line.className = S.st.running ? 'live' : '';
   const n = (S.st.running_all || []).length;
   line.textContent = n > 1 ? `${n} jobs running (${S.st.running_all.join(', ')})` : S.st.running ? `${S.st.running}: ${sub?.message || ''}` : '';
-  drawBanner(); applyScale();
+  drawBanner(); drawReminders(); applyScale();
   if (redraw && VIEWS[S.tab + ':live']) VIEWS[S.tab + ':live']();
 }
 /* The add-on in Betterbird cannot send mail for this app: why, in words, and what to do. */

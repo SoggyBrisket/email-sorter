@@ -234,6 +234,8 @@ def _db_copy(mode):
         # raw = the imported emails only: no categories, no rules applied, no filters
         out.execute("UPDATE emails SET category=NULL, subcategory=NULL, source=NULL, rule_id=NULL, confidence=NULL, ai_checked=0")
         out.execute("DELETE FROM kv WHERE k LIKE '%:services'")
+        out.execute("DELETE FROM calendar")
+        out.execute("DELETE FROM calendar_marks")
     out.commit()
     out.execute("VACUUM")
     out.close()
@@ -345,10 +347,13 @@ def restore_backup(blob, passphrase, confirm, replace_rules=True):
         for k, v in src.execute("SELECT k, v FROM kv"):
             if k not in ("sendlog", "betterbird:last"):
                 conn.execute("INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)", (k, v))
+        import agenda
+        entries = agenda.restore(src, conn)
         conn.commit(); conn.close(); src.close()
+        agenda.kick()
         import threads
         threads.kick()
-        done = {"emails": n, "skipped_unknown_profile": skipped, "rules": False, "settings": False, "reports": 0}
+        done = {"emails": n, "skipped_unknown_profile": skipped, "rules": False, "settings": False, "reports": 0, "calendar": entries}
         if replace_rules and man.get("mode") == "full":
             for name in ("rules_user.json", "replies_user.json"):
                 if "config/" + name in z.namelist():

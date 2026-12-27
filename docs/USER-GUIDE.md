@@ -45,6 +45,7 @@ The app opens on **Mail**. The top bar holds the folders and tools, and the side
 | Not sorted, Linked to another profile | mail no rule matched; mail that links two profiles |
 | Side bar: Categories | your sorted mail by category with counts, always visible on the left. Click a name to read that mail; click the arrow beside it to see its subcategories (they start closed). **Choose...** opens Settings > Menu to pick which ones show. In a narrow window the side bar folds into **More** |
 | Addresses | the main address and its aliases (only when a profile has more than one) |
+| Calendar | your events and reminders (see "Calendar and reminders" below) |
 | Import and profiles, Rules, Reports, Links, Tools | **Import and profiles** (choose each export, run each step with progress), **Rules** (yours, the built-in ones with hit counts, senders nothing matched, a tester), **Reports** (the markdown files with copy and download), **Links**, **Tools** |
 | More | the items you tucked away (by default Archive, Spam, Trash, All mail, Not sorted, Linked, Addresses, Import and profiles, Links) |
 | Settings (the gear, always there) | General, **Menu**, Writing mail, Betterbird, AI, Security, App, Performance, Themes, Config files, Update. Nothing was removed, only moved out of the way |
@@ -53,6 +54,23 @@ The app opens on **Mail**. The top bar holds the folders and tools, and the side
 ### Choosing what the menu shows (Settings > Menu)
 
 Every item has a choice: **Shown in the bar**, **Under More** or **Hidden**, and the ▲ ▼ buttons move it up or down (the order here is the order in the bar). The change shows at once. The profile picker, New message, More and Settings are always there, and hidden items are only hidden from the menu: nothing is deleted, and you can show them again here. **Urgent** and **Categories** can be shown in the side bar or hidden (hide both and the side bar goes away). Under *Categories in the side bar* you can also untick single categories and sub-categories: they leave the list only; their mail stays sorted and is still found by search, All mail and Reports. **Back to the standard menu** undoes all of it.
+
+## Calendar and reminders
+
+**Calendar** in the top bar shows a month (or a **List** of the next three months). **New event** and **New reminder** add an entry; double-click a day to add an event on it, click an entry to change or delete it. An event has a start and an end or is all day; a reminder is one moment that you can tick off. Both can repeat (daily, weekdays, weekly, monthly, yearly; the 31st means the last day of shorter months). Changes to a repeating entry apply to all its dates; Delete offers only this date or every date. It is a calendar of this app only: nothing is synced with Google, Proton or Outlook, and nothing leaves your computer.
+
+When a reminder appears:
+
+| | |
+|---|---|
+| The app is open | a Windows notification, and a card in the app that stays until you press Done, Dismiss or Snooze |
+| The app is closed | the Windows notification. Email Sorter hands reminders to Windows ahead of time, so it does not have to run |
+| The computer is off or asleep at that moment | Windows shows it if the computer is back within 5 minutes and drops it after that. The app shows it the next time you open it |
+| The app is locked with a PIN, or closed with a PIN set | the notification only says "You have a reminder", because its words would otherwise leave the encrypted store |
+| Windows' Do not disturb is on, or notifications are off | Windows decides: it may only go to the notification centre, or nowhere. The calendar page says so when notifications are off |
+| macOS and Linux | only the card in the app, while it is open |
+
+**Show a test notification** (in the calendar, under the chosen day) shows one now. Snooze and Dismiss on the Windows notification are Windows' own: the card in the app stays until you deal with it there too, and clicking the notification does not open the app. Windows holds up to 60 dates of each repeating entry and 500 in all, topped up while the app is open; so a daily reminder keeps coming for two months if you never open the app. Entries are part of a backup *with rules and filters*; restoring one adds the entries you no longer have and leaves the others as they are.
 
 ## Tools (cleaning up, backups, checks)
 - **Digest**: what is new since you last pressed "Mark as seen": new emails, urgent ones, open bills, new categories. Turn on automatic import in Settings > Performance and it stays current while the app is open (it never runs the AI step and never sends anything).
