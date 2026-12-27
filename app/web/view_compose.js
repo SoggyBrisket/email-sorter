@@ -215,12 +215,13 @@ const sigOf = acct => { const r = S.st.settings.reply || {}, x = (r.signatures |
 const sigHtml = s => (s ? `<div data-sig="1"><br>${esc(s).replace(/\n/g, '<br>')}</div>` : '');
 const parsePeople = s => String(s || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x => x.trim()).filter(Boolean).map(x => { const m = x.match(/^"?([^"<]*?)"?\s*<([^>]+)>$/); return m ? { addr: m[2].trim(), name: m[1].trim() } : { addr: x, name: '' }; });
 
-/* o: { kind: 'new'|'reply'|'replyAll'|'forward', m: the message being answered (not for 'new'), draft: a saved draft to continue, to: addresses to start with } */
+/* o: { kind: 'new'|'reply'|'replyAll'|'forward', m: the message being answered (not for 'new'), draft: a saved draft to continue, to, from, subject, text: what to start with,
+   answer: 'accepted' | 'tentative' | 'declined', the answer to the invitation in m, onSent: called once it was sent } */
 async function composer(o = {}) {
   const kind = o.kind || 'new', m = o.m || null, dr = o.draft || null, refId = m?.id || dr?.ref_id || 0;
   const account = dr?.account || m?.account || curProfile() || firstProfile() || '';
   const start = await api('write/start?' + new URLSearchParams(kind === 'new' || dr ? { kind: 'new', account, alias: dr ? '' : curAlias() } : { kind, id: m.id }));
-  const opts = { reply_to: '', plain: false, receipt: false, dsn: false, priority: '', ...(dr?.opts || {}) };
+  const opts = { reply_to: '', plain: false, receipt: false, dsn: false, priority: '', answer: o.answer || '', ...(dr?.opts || {}) };
   let draftId = dr?.id || 0, saved = null, finished = false, sending = false, M = null, maybeSent = false;
   let files = (dr?.files || []).map(f => ({ name: f.name, type: f.type || 'application/octet-stream', size: f.size, b64: f.b64 || '' })).concat(dr ? [] : start.files.map(f => ({ name: f.name, type: f.type, size: f.size, original: f.index })));
 
@@ -230,14 +231,14 @@ async function composer(o = {}) {
   const fillFrom = (list, want) => { senders = list; from.innerHTML = ''; list.forEach(x => from.append(h('option', { value: x.email }, x.name ? `${x.name} <${x.email}>` : x.email))); if (!list.length) from.append(h('option', { value: '' }, 'Betterbird is not connected yet')); if (list.some(x => x.email === want)) from.value = want; };
   let lastFrom = ''; try { lastFrom = localStorage.getItem('writeFrom') || ''; } catch (e) {}
   const profileOf = email => senders.find(x => x.email === email)?.profile || account;
-  fillFrom(start.senders, dr?.from || (kind === 'new' && !curProfile() && start.senders.some(x => x.email === lastFrom) ? lastFrom : start.from));
+  fillFrom(start.senders, dr?.from || start.senders.find(x => x.email === (o.from || '').toLowerCase())?.email || (kind === 'new' && !curProfile() && start.senders.some(x => x.email === lastFrom) ? lastFrom : start.from));
   const ins = {}, rows = {};
   for (const [k, label] of [['to', 'To'], ['cc', 'Cc'], ['bcc', 'Bcc'], ['reply_to', 'Reply-To']]) { ins[k] = addrInput(() => '', () => touch(), label); rows[k] = h('div', { class: 'cmp-row', hidden: k !== 'to' }, h('label', {}, label), ins[k].el); }
   ins.to.set(dr ? parsePeople(dr.to) : o.to || start.to); ins.cc.set(dr ? parsePeople(dr.cc) : start.cc); ins.bcc.set(dr ? parsePeople(dr.bcc) : []); ins.reply_to.set(parsePeople(opts.reply_to));
   const links = h('div', { class: 'cmp-links' });
   const drawLinks = () => { links.innerHTML = ''; [['cc', 'Cc'], ['bcc', 'Bcc'], ['reply_to', 'Reply-To']].forEach(([k, l]) => { if (rows[k].hidden) links.append(h('a', { href: '#', onclick: e => { e.preventDefault(); rows[k].hidden = false; drawLinks(); ins[k].focus(); } }, l)); }); };
   ['cc', 'bcc', 'reply_to'].forEach(k => { if (ins[k].peek()) rows[k].hidden = false; }); drawLinks();
-  const subj = h('input', { type: 'text', value: dr ? dr.subject : start.subject, maxlength: 900, 'aria-label': 'Subject' });
+  const subj = h('input', { type: 'text', value: dr ? dr.subject : o.subject || start.subject, maxlength: 900, 'aria-label': 'Subject' });
   subj.addEventListener('input', () => touch());
 
   // ----- text -----
@@ -318,7 +319,7 @@ async function composer(o = {}) {
     if (!from.value) throw new Error('Choose who it is from.');
     if (rt.length > 1) throw new Error('Only one Reply-To address, please.');
     // exactly what is shown in the question is what is sent
-    const body = { kind, ref_id: refId, from: from.value, ...who, reply_to: rt, subject: subj.value.trim(), html: ed.html, plain: opts.plain, receipt: opts.receipt, dsn: opts.dsn, priority: opts.priority,
+    const body = { kind, ref_id: refId, from: from.value, ...who, reply_to: rt, subject: subj.value.trim(), html: ed.html, plain: opts.plain, receipt: opts.receipt, dsn: opts.dsn, priority: opts.priority, answer: opts.answer,
       attachments: files.filter(f => f.original === undefined).map(f => ({ name: f.name, type: f.type, b64: f.b64 })), original_files: files.filter(f => f.original !== undefined).map(f => f.original), confirmed: true };
     const show = l => l.map(x => (x.name ? `${x.name} <${x.addr}>` : x.addr)).join(', '), row = (k, v) => (v ? [h('dt', {}, k), h('dd', {}, v)] : []);
     const warn = [];
@@ -327,7 +328,7 @@ async function composer(o = {}) {
     if (!ed.hasText() && !files.length) warn.push('The message is empty.');
     if (!files.length && /\b(attach(ed|ment|ing)?|enclosed|anbei|anhang|angehängt|adjunt[oa]|ci-joint|pièce jointe|in bijlage|bijgevoegd|allegat[oi])\b/i.test(subj.value + ' ' + ed.ownText)) warn.push('You mention an attachment, but there is none.');
     const extra = [opts.priority && opts.priority + ' priority', opts.receipt && 'asks for a read receipt', opts.dsn && 'asks for a delivery notice', opts.plain && 'plain text only'].filter(Boolean).join(', ');
-    modal('Send this?', h('div', { class: 'col' }, h('dl', { class: 'w-sum' }, ...row('From', from.selectedOptions[0].textContent), ...row('To', show(who.to)), ...row('Cc', show(who.cc)), ...row('Bcc', show(who.bcc)), ...row('Reply-To', show(rt)), ...row('Subject', body.subject || '(no subject)'),
+    modal('Send this?', h('div', { class: 'col' }, h('dl', { class: 'w-sum' }, ...row('From', from.selectedOptions[0].textContent), ...row('To', show(who.to)), ...row('Cc', show(who.cc)), ...row('Bcc', show(who.bcc)), ...row('Reply-To', show(rt)), ...row('Subject', body.subject || '(no subject)'), ...row('Invitation', opts.answer && `your answer is: ${ANSWER[opts.answer][1].toLowerCase()}`),
       ...row('Attached', files.map(f => `${f.name} (${fileSize(f.size)})`).join(', ')), ...row('Options', extra)),
       warn.map(w => h('div', { class: 'banner' }, w)), h('div', { class: 'small muted' }, 'It is sent through Betterbird right away. A sent email cannot be taken back.')),
       [{ label: 'Keep writing' }, { label: 'Send', cls: 'primary w-send-yes', run: () => deliver(body) }], false, { stack: true, sticky: true });
@@ -347,7 +348,7 @@ async function composer(o = {}) {
       if (st.state === 'done') {
         try { localStorage.setItem('writeFrom', body.from); } catch (e) {}
         finished = true; const n = body.to.length + body.cc.length + body.bcc.length, first = (body.to[0] || body.cc[0] || body.bcc[0]);
-        toast(`Sent to ${first.name || first.addr}${n > 1 ? ` and ${n - 1} more` : ''}`); refreshDrafts(); M.close(); return;
+        toast(`Sent to ${first.name || first.addr}${n > 1 ? ` and ${n - 1} more` : ''}`); refreshDrafts(); M.close(); o.onSent?.(); return;
       }
       maybeSent = st.state === 'unknown'; status.textContent = maybeSent ? 'Not sure if it was sent' : 'Not sent'; say(st.message); toast(st.message, true);
     } catch (e) { status.textContent = 'Not sent'; say(e.message); toast(e.message, true); } finally { sending = false; }
@@ -387,7 +388,7 @@ async function composer(o = {}) {
   M = modal(COMPOSE_LABEL[kind] + (subj.value ? ` · ${subj.value.slice(0, 70)}` : ''), box, [], true, { sticky: true, guardClose, onclose: () => { clearInterval(timer); closePop(); } });
   M.box.classList.add('write');
   await ed.loaded;
-  ed.html = dr ? dr.html || '<p><br></p>' : '<p><br></p>' + sigHtml(sigNow) + (start.quote || '');
+  ed.html = dr ? dr.html || '<p><br></p>' : o.text ? `<p>${esc(o.text)}</p>` + sigHtml(sigNow) : '<p><br></p>' + sigHtml(sigNow) + (start.quote || '');
   ed.bar.classList.toggle('off', opts.plain); drawFiles();
   if (!dr && start.from_note) say(start.from_note);
   const p = problem(); if (p) say(...p);
@@ -417,5 +418,5 @@ async function composeDraft(d) {
     try { const m = await api(`message?id=${d.ref_id}&remote=0`); return composer({ kind: d.kind, m, draft: d }); }
     catch (e) { toast('The message this draft answers is no longer here. Opening it as a new message.', true); }
   }
-  return composer({ kind: 'new', draft: { ...d, ref_id: 0 } });
+  return composer({ kind: 'new', draft: { ...d, ref_id: 0, opts: { ...d.opts, answer: '' } } });   // without the invitation there is nothing to answer
 }

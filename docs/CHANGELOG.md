@@ -11,6 +11,8 @@ The add-on is unchanged (1.15.0).
 - **An Advanced tab, and a shorter bar.** The bar now has the everyday things: Inbox, Sent, Drafts, Calendar, and the other folders under More. Import and profiles, Rules, Reports, Links, Tools, Not sorted, Linked to another profile and Addresses are together under **Advanced**, each with a line on what it is for.
 - Import and profiles stays in the bar until the first mail is imported.
 - **A menu you arranged yourself stays as it was.** Settings > Menu can put any item under Advanced, and has a button that moves all of the deeper features there in one go.
+- **Meeting invitations.** An email with an invitation shows what, when and where, and can be accepted, answered with maybe or declined. The answer goes through the write window and "Send this?". A button adds the meeting to the calendar; later changes and cancellations are recognised and are one click too. Nothing is added, changed or answered by itself. Tested with made-up invitations only.
+- Test lab: the fake Betterbird can receive an invitation, a change to it and its cancellation.
 
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).

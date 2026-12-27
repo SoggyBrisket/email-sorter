@@ -236,6 +236,7 @@ def _db_copy(mode):
         out.execute("DELETE FROM kv WHERE k LIKE '%:services'")
         out.execute("DELETE FROM calendar")
         out.execute("DELETE FROM calendar_marks")
+        out.execute("DELETE FROM invites")
     out.commit()
     out.execute("VACUUM")
     out.close()
