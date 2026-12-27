@@ -13,6 +13,7 @@ import re
 import secrets
 import time
 
+import changes
 import common
 import security
 from common import connect, ingest_dir, kv_get, kv_set, load_settings, profile_ids, save_settings
@@ -176,10 +177,18 @@ def _stored_name(conn, pid, msgid, ftype):
     (Sent and Inbox): if the Sent copy is already stored, the Inbox copy gets its own name so it shows up as received mail."""
     base = file_id(msgid) + ".eml"
     if str(ftype or "").lower() == "inbox":
-        r = conn.execute("SELECT folder FROM emails WHERE uid=?", (f"{pid}:{base}",)).fetchone()
-        if r and r[0] != "inbox":
+        r = conn.execute("SELECT folder, extra FROM emails WHERE uid=?", (f"{pid}:{base}",)).fetchone()
+        if r and r[0] != "inbox" and not _was_inbox(r[1]):
             return file_id(msgid + "#in") + ".eml"
     return base
+
+
+def _was_inbox(extra):
+    """An Inbox email that this app moved (changes.py). Seen in the Inbox again, it is the same email and not a second copy."""
+    try:
+        return bool(extra) and json.loads(extra).get("was") == "inbox"
+    except (ValueError, AttributeError):
+        return False
 
 
 def missing(pid, ids, kinds=None):
@@ -408,7 +417,11 @@ def request_sync():
     wake()
 
 
-def _has_queued():
+def _has_queued(sends, mailbox):
+    if mailbox and changes.waiting():
+        return True
+    if not sends:
+        return False
     now = time.time()
     with _ctl:
         return any(_needs_offer(v, now) for v in OUT.values())
@@ -437,13 +450,15 @@ def identities():
 def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
     """Long poll: answer at once if something is waiting, else hold the request up to `seconds` until something is."""
     seconds = max(0, min(float(seconds or 0), 25))
-    capable = isinstance(caps, list) and SEND_CAP in caps
+    capable, mailbox = (isinstance(caps, list) and c in caps for c in (SEND_CAP, changes.CAP))
     STATE["last_seen"] = time.time()
     STATE["wait_at"] = time.time()
     if ver:
         STATE["addon"] = str(ver)[:20]
     if capable:
         STATE["caps_at"] = time.time()
+    if mailbox:
+        STATE["mailbox_caps_at"] = time.time()
     if isinstance(ids, list) and _identities(ids) != identities():
         STATE["identities"] = _identities(ids)
         common.notify()
@@ -452,7 +467,7 @@ def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
     with WAKE:
         start = _gen["n"]
         end = time.time() + seconds
-        while not (capable and _has_queued()) and _gen["n"] == start:
+        while not _has_queued(capable, mailbox) and _gen["n"] == start:
             left = end - time.time()
             if left <= 0:
                 break
@@ -460,7 +475,9 @@ def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
             STATE["last_seen"] = time.time()
             if capable:
                 STATE["caps_at"] = time.time()
-    return ping(capable)
+            if mailbox:
+                STATE["mailbox_caps_at"] = time.time()
+    return dict(ping(capable), **({"mailbox": changes.offer()} if mailbox else {}))
 
 
 def ping(capable=False):
@@ -474,4 +491,5 @@ def ping(capable=False):
 def status():
     return {"connected": time.time() - STATE["last_seen"] < 90, "last_seen": STATE["last_seen"], "want_sync": STATE["want_sync"],
             "last_sync": kv_get("betterbird:last", None), "token": common.betterbird_token(), "addon": STATE.get("addon", ""), "addon_ev": STATE.get("addon_ev", {}),
-            "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities()}
+            "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities(),
+            "mailbox_ready": changes.ready(), "mailbox_addon_needed": changes.ADDON_NEEDED}

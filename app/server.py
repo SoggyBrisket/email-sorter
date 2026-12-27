@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, quote, urlparse
 import agenda
 import aliases
 import appctl
+import changes
 import common
 import services
 import updater
@@ -585,7 +586,7 @@ def message_detail(mid, remote):
             "risk_types": json.loads(row["risk_types"] or "[]"), "risk_reasons": row["risk_reasons"], "risk_ack": row["risk_ack"],
             "auth": row["auth"], "has_unsub": row["has_unsub"], "list_id": row["list_id"],
             "frame": mailview.frame_document(view["body_html"], allow), "blocked_images": view["blocked_images"],
-            "attachments": view["attachments"], "headers": view["headers"],
+            "attachments": view["attachments"], "headers": view["headers"], "unread": row["unread"], "mailbox": changes.for_message(row),
             "proton_meta": json.loads(row["extra"]) if row["extra"] else None}
 
 
@@ -745,6 +746,8 @@ def save_config(name, text):
         validate_config(name, data)
     except ValueError as exc:
         raise ApiError(str(exc))
+    if name == "settings.json" and isinstance(data, dict) and (data.get("betterbird") or {}).get("mailbox_changes") and not changes.on():
+        raise ApiError("Switch on changes in your mailbox under Settings > Betterbird, where it says what that means.")
     path = CONFIG_DIR / name
     old = common.read_text(path)
     common.write_text(path, text if text.endswith("\n") else text + "\n")
@@ -796,7 +799,7 @@ def addon_package():
     try:   # never hand out a broken add-on: every file must be present and the manifest must parse
         man = json.loads((folder / "manifest.json").read_text("utf-8"))
         assert man.get("version") and man.get("manifest_version") == 2
-        for name in ("background.js", "sign.js", "send_api.js", "send_schema.json", "options.js", "options.html", "icon.svg"):
+        for name in ("background.js", "sign.js", "changes.js", "send_api.js", "send_schema.json", "options.js", "options.html", "icon.svg"):
             assert (folder / name).stat().st_size > 0, name
     except Exception as e:
         raise ApiError("The add-on files in this install are damaged (" + str(e)[:80] + "). Install the newest version again.")
@@ -858,6 +861,7 @@ def profile_delete(pid):
     conn.execute("DELETE FROM emails WHERE account=?", (pid,))
     conn.execute("DELETE FROM links WHERE profile=? OR other=?", (pid, pid))
     conn.execute("DELETE FROM jobs WHERE key LIKE ?", (pid + ":%",))
+    changes.forget(conn, pid)
     conn.commit(); conn.close()
     common.save_settings({"profiles": [x for x in old if x["id"] != pid]})
     if load_settings()["profile"] == pid:
@@ -1098,7 +1102,7 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r"[A-Za-z0-9_\-]+(?:[./][A-Za-z0-9_\-]+)*", name):   # no backslash, colon or "..": on Windows those could name another drive or computer
             return self._send(404, b"not found", "text/plain")
         f = (WEB / name).resolve()
-        if name in ("addon-files/sign.js", "addon-files/background.js"):   # the test lab runs the real add-on code unchanged
+        if name in ("addon-files/sign.js", "addon-files/changes.js", "addon-files/background.js"):   # the test lab runs the real add-on code unchanged
             f = (ROOT / "betterbird_addon" / name.split("/")[1]).resolve()
         elif not inside(f, WEB) or not f.is_file():
             return self._send(404, b"not found", "text/plain")
@@ -1174,6 +1178,8 @@ def route(method, path, q, b, req=None):
         return {"stopped": jobs.stop(b.get("account"))}
     if method == "POST" and path == "settings":
         old = load_settings()
+        if isinstance(b.get("betterbird"), dict):   # changes in the mailbox are switched on in one place only, with the notice: mailbox/option
+            b = dict(b, betterbird={k: v for k, v in b["betterbird"].items() if k != "mailbox_changes"})
         if "profile" in b:   # choosing a mailbox means all of it, unless one of its addresses is named too
             b = dict(b, alias=str(b.get("alias") or "").strip().lower()[:200] if b["profile"] else "")
         common.save_settings(b)
@@ -1288,6 +1294,21 @@ def route(method, path, q, b, req=None):
         return send_mail(b)
     if g and path == "send/status":
         return ingest.send_status(str(q.get("id", "")))
+    # ----- changes in the mailbox, through Betterbird (off unless you switched it on) -----
+    if g and path == "mailbox":
+        return changes.listing()
+    if g and path == "mailbox/status":
+        return changes.status(str(q.get("id", "")))
+    if method == "POST" and path == "mailbox/option":
+        return changes.set_on(b.get("on") is True, b.get("confirmed"))
+    if method == "POST" and path == "mailbox/folders":
+        return changes.folders(_pid(b.get("account")))
+    if method == "POST" and path == "mailbox/preview":
+        return changes.preview(_pid(b.get("account")), str(b.get("sender") or ""))
+    if method == "POST" and path == "mailbox/change":
+        return changes.request(b)
+    if method == "POST" and path == "mailbox/undo":
+        return changes.undo(str(b.get("id") or ""))
     # ----- calendar -----
     if g and path == "calendar":
         return agenda.listing(q.get("from", ""), q.get("to", ""))
@@ -1459,6 +1480,14 @@ def route(method, path, q, b, req=None):
         if did:
             draft_delete(did)
         return {"ok": True}
+    if method == "POST" and path == "ingest/mailbox-claim":
+        return changes.look(b.get("id")) if b.get("look") is True else changes.claim(b.get("id"))
+    if method == "POST" and path == "ingest/mailbox-plan":
+        return changes.plan(b)
+    if method == "POST" and path == "ingest/mailbox-result":
+        return changes.result(b)
+    if method == "POST" and path == "ingest/mailbox-folders":
+        return changes.set_folders(b)
     if method == "POST" and path == "ingest/ack":
         ingest.STATE["want_sync"] = False
         return {"ok": True}

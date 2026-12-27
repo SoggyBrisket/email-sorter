@@ -19,7 +19,7 @@ function world(opts = {}) {
   };
   const ctx = vm.createContext({ messenger, __SORTER_TEST__: true, console, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 5)), clearTimeout, TextEncoder, crypto: globalThis.crypto, fetch: async () => { throw new Error("no app"); }, atob, btoa, URL, AbortController });
   vm.runInContext(fs.readFileSync(path.join(ADDON, "sign.js"), "utf8"), ctx);
-  vm.runInContext(fs.readFileSync(path.join(ADDON, "background.js"), "utf8") + "\n;globalThis.T = { processSend, identities };", ctx);
+  vm.runInContext(fs.readFileSync(path.join(ADDON, "changes.js"), "utf8") + fs.readFileSync(path.join(ADDON, "background.js"), "utf8") + "\n;globalThis.T = { processSend, identities };", ctx);
   let lost = opts.loseResults || 0;
   vm.runInContext("SIGN", ctx).call = async (base, code, p, body) => {      // the app
     calls.push(p.split("/").pop());

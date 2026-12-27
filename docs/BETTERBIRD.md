@@ -2,7 +2,7 @@
 
 The add-on reads your mail folders in Betterbird and hands new mail to Email Sorter as it arrives, so you do not need to export anything. It works for any account Betterbird has: Gmail, Outlook, Proton (through Proton Bridge, a paid-plan feature), any IMAP account.
 
-It is **signed** between the add-on and the app with a pairing code that is never sent over the connection, it only talks to `127.0.0.1`, and it sends nothing anywhere else. It never deletes or moves mail. It sends only the emails you write in the app, each one after you confirmed it there.
+It is **signed** between the add-on and the app with a pairing code that is never sent over the connection, it only talks to `127.0.0.1`, and it sends nothing anywhere else. By default it only reads your mailbox: it does not move, mark or delete anything there. You can allow some changes yourself, see "Changes in your mailbox" below. It sends only the emails you write in the app, each one after you confirmed it there.
 
 ## Steps
 
@@ -18,6 +18,16 @@ It is **signed** between the add-on and the app with a pairing code that is neve
 When you press Send in the app and confirm, the add-on gives the finished email to Betterbird's own mail sender, which uses your account and puts the copy in Sent. No window opens. Details are in the user guide under "Sending".
 
 This needs **add-on 1.15 or newer**. When you install it, Betterbird says that it has **full, unrestricted access**. It shows that for every add-on that uses something internal, and sending without a window is internal (`send_api.js`, one function). Restart Betterbird after installing.
+
+## Changes in your mailbox (off by default)
+
+**Settings > Betterbird > Changes in your mailbox** lets the app mark as read, archive, move and delete email in Betterbird, so in your real mailbox, when you press the button for it. It shows what that means first. Details are in the user guide under "Changes in your mailbox".
+
+- This needs **add-on 1.16 or newer**. Restart Betterbird after installing it.
+- While it is off, the app tells the add-on nothing about changes, so nothing can be moved or marked.
+- The add-on asks Betterbird for permission to move and mark messages, and not for the one to delete them. "Delete" is a move to Trash.
+- Archive is Betterbird's own Archive. Where it goes is set in Betterbird: Account Settings > Copies & Folders > Message Archives.
+- The code is one short file, `changes.js`.
 
 ## Day to day
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Email Sorter sync",
-  "version": "1.15.0",
-  "description": "Sends your mail to the Email Sorter app running on this computer (127.0.0.1) so it can sort it, and sends the emails you write in the app through your Betterbird accounts, after you confirmed each one. It talks to nothing else.",
+  "version": "1.16.0",
+  "description": "Sends your mail to the Email Sorter app running on this computer (127.0.0.1) so it can sort it, and sends the emails you write in the app through your Betterbird accounts, after you confirmed each one. If you switch it on in the app, it also marks mail as read, archives it, or moves it to a folder or to Trash when you ask for that there; it never deletes for good. It talks to nothing else.",
   "browser_specific_settings": {
     "gecko": {
       "id": "email-sorter-sync@localhost",
@@ -12,6 +12,8 @@
   "permissions": [
     "accountsRead",
     "messagesRead",
+    "messagesMove",
+    "messagesUpdate",
     "storage",
     "alarms",
     "notifications",
@@ -20,6 +22,7 @@
   "background": {
     "scripts": [
       "sign.js",
+      "changes.js",
       "background.js"
     ]
   },

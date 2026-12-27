@@ -68,6 +68,8 @@ jobs:
           for f in app/web/*.js app/betterbird_addon/*.js; do node --check "$f"; done
       - name: Add-on sending safety (pretend Betterbird)
         run: node scripts/test_addon.js
+      - name: Changes in the mailbox (pretend Betterbird)
+        run: node scripts/test_changes.js
       - name: Add-on refuses a program that took over the app's port
         run: node scripts/test_addon_link.js
       - name: Clicking through mail quickly opens the last one

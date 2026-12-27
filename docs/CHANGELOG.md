@@ -2,6 +2,10 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## Next version
+Needs add-on 1.16.0 for the new part. Everything else keeps working with 1.15.0.
+- **Changes in your mailbox, off by default.** Switch it on in Settings > Betterbird and the app can mark as read, archive, move to a folder and delete email in your real mailbox, through Betterbird. It says first what that means and what Undo cannot bring back. Delete is always a move to Trash and asks first. Undo is offered after each change and in Tools > Mailbox changes. While it is off, the app only reads your mailbox, as before.
+
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).
 - **Fixed: the freeze when you click through emails quickly.** The app opens the last one you clicked and skips the ones in between. An older email can no longer replace the one you selected. This covers Mail, Urgent and Data breach notices.
