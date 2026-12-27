@@ -11,6 +11,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import ssl
 import subprocess
 import sys
 import threading
@@ -20,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+import addonlink
 import agenda
 import aliases
 import appctl
@@ -799,7 +801,7 @@ def addon_package():
     try:   # never hand out a broken add-on: every file must be present and the manifest must parse
         man = json.loads((folder / "manifest.json").read_text("utf-8"))
         assert man.get("version") and man.get("manifest_version") == 2
-        for name in ("background.js", "sign.js", "changes.js", "send_api.js", "send_schema.json", "options.js", "options.html", "icon.svg"):
+        for name in ("background.js", "sign.js", "changes.js", "send_api.js", "send_schema.json", "link_api.js", "link_schema.json", "options.js", "options.html", "icon.svg"):
             assert (folder / name).stat().st_size > 0, name
     except Exception as e:
         raise ApiError("The add-on files in this install are damaged (" + str(e)[:80] + "). Install the newest version again.")
@@ -941,6 +943,23 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 
 
+class Server(ThreadingHTTPServer):
+    """One port for both: plain HTTP for the app's own window, HTTPS for the Betterbird add-on (addonlink.py). A TLS connection starts with byte 0x16."""
+    daemon_threads = True
+
+    def finish_request(self, request, client_address):   # runs in the connection's own thread
+        request.settimeout(Handler.timeout)
+        if request.recv(1, socket.MSG_PEEK) != b"\x16":
+            return super().finish_request(request, client_address)
+        ctx = addonlink.context()
+        if ctx:
+            with ctx.wrap_socket(request, server_side=True) as tls:
+                super().finish_request(tls, client_address)
+
+    def handle_error(self, request, client_address):
+        pass   # a browser or the add-on closing a connection half-way is not an error
+
+
 class Handler(BaseHTTPRequestHandler):
     _cookies = ()
     _signer = None       # (session key, counter) of the signed add-on request being answered
@@ -981,7 +1000,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.end_headers()
             self.wfile.write(body)
-        except ConnectionError:   # the window or the add-on went away before it got its answer
+        except (ConnectionError, ssl.SSLError):   # the window or the add-on went away before it got its answer
             self.close_connection = True
 
     def _host_ok(self):
@@ -996,6 +1015,16 @@ class Handler(BaseHTTPRequestHandler):
         jar = SimpleCookie(self.headers.get("Cookie") or "")
         m = jar.get(auth.cookie_name(self._port()))
         return auth.valid(m.value if m else None)
+
+    def _link_binding(self):
+        """What ties the pairing to this connection: the fingerprint of the certificate it uses. None = not HTTPS, so no add-on may use it.
+        The test edition's fake Betterbird is a page in a browser, which cannot accept the certificate. It is let in without HTTPS, but only from
+        a window that is signed in to the app like the app's own."""
+        if isinstance(self.connection, ssl.SSLSocket):
+            return addonlink.fingerprint()
+        if (ROOT / "testlab.py").exists() and self._session_ok():
+            return "test-lab"
+        return None
 
     def _origin_ok(self, ingest_path):
         """Writes must come from this very page (or, for the Betterbird add-on, from the add-on)."""
@@ -1022,11 +1051,18 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if not url.path.startswith("/api/"):
+            if isinstance(self.connection, ssl.SSLSocket):
+                return self._send(404, {"error": "only the add-on uses this"})
             return self._static(url.path) if method == "GET" else self._send(405, {"error": "no"})
         api = url.path[5:]
         is_ingest = api.startswith("ingest/")
         if not self._origin_ok(is_ingest):
             return self._send(403, {"error": "cross-site request refused"})
+        if is_ingest and api != "ingest/hello" and not self._link_binding():
+            ingest.STATE["no_https_at"] = time.time()
+            return self._send(426, {"error": "This add-on is too old: it does not use HTTPS. Install the one from Settings > Betterbird in the app."}, extra={"Upgrade": "TLS/1.2"})
+        if not is_ingest and isinstance(self.connection, ssl.SSLSocket):
+            return self._send(404, {"error": "only the add-on uses this"})
         # Who is asking is settled before a body is read, so a program that is not signed in cannot make the app hold a large upload.
         public = api in auth.PUBLIC
         if is_ingest:
@@ -1462,11 +1498,11 @@ def route(method, path, q, b, req=None):
             appctl.event_open(-1)
         return {"gen": n, "changed": n != int(since)}
     if g and path == "ingest/hello":
-        return {"app": "email-sorter", "version": 2, "locked": vault.enabled() and not vault.unlocked()}
+        return {"app": "email-sorter", "version": 3, "https": True, "locked": vault.enabled() and not vault.unlocked()}
     if method == "POST" and path == "ingest/challenge":
-        return ingest.challenge(b.get("cn"))
+        return ingest.challenge(b.get("cn"), req._link_binding())
     if method == "POST" and path == "ingest/session":
-        return ingest.open_session(b.get("cn"), b.get("sn"), b.get("proof"))
+        return ingest.open_session(b.get("cn"), b.get("sn"), b.get("proof"), req._link_binding())
     if g and path == "ingest/ping":
         return ingest.ping()
     if method == "POST" and path == "ingest/wait":
@@ -1696,9 +1732,8 @@ def main(open_browser=True):
     if not vault.enabled():
         _after_unlock()
     port = int(os.environ.get("SORTER_PORT") or free_port())
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.daemon_threads = True
-    srv.handle_error = lambda request, addr: None   # a browser closing a connection mid-reply is not an error
+    srv = Server(("127.0.0.1", port), Handler)
+    addonlink.prepare()
     url = f"http://127.0.0.1:{port}/?k={auth.LAUNCH}"
     print(f"Email Sorter is running. Open this address (it works for this run only):\n  {url}\n"
           "Close this window, or use Quit in the app, to stop it.", flush=True)

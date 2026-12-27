@@ -1,4 +1,4 @@
-"""Receives mail from the Betterbird add-on. The add-on runs inside Betterbird, talks only to 127.0.0.1,
+"""Receives mail from the Betterbird add-on. The add-on runs inside Betterbird, talks only to 127.0.0.1 over HTTPS (addonlink.py),
 and proves itself with the token shown in Settings > Betterbird.
 
 Flow: ping (is the app up, does it want a sync?) -> have (which message ids are new?) -> push (raw messages) -> done.
@@ -13,6 +13,7 @@ import re
 import secrets
 import time
 
+import addonlink
 import changes
 import common
 import security
@@ -25,13 +26,15 @@ MAX_BYTES = 40_000_000
 
 
 # ---- pairing: the pairing code (settings.betterbird.token) never travels. Both sides prove they know it. ----
-# 1. add-on sends a random nonce cn          -> app answers with its nonce sn and HMAC(code, "srv|cn|sn")
+# All of it runs over HTTPS (addonlink.py). fp is the SHA-256 fingerprint of the app's certificate, as each side sees it on its own end of the
+# connection. It is part of every proof, so a program in between, which has to show another certificate, cannot pass the proofs on.
+# 1. add-on sends a random nonce cn          -> app answers with its nonce sn and HMAC(code, "srv2|cn|sn|fp")
 #    (the add-on checks this first, so it never sends mail to an impostor on the port)
-# 2. add-on sends HMAC(code, "cli|cn|sn")    -> app answers with a session id; both derive key = HMAC(code, "sk|cn|sn")
+# 2. add-on sends HMAC(code, "cli2|cn|sn|fp")    -> app answers with a session id; both derive key = HMAC(code, "sk2|cn|sn|fp")
 # 3. every request carries a counter and HMAC(key, "seq|METHOD|path|sha256(body)"); the counter must go up,
 #    so a captured request cannot be replayed.
 # 4. every answer to those carries HMAC(key, "res|seq|status|sha256(body)"); the add-on uses nothing from an answer without it.
-NONCES = {}      # sn -> (cn, time)
+NONCES = {}      # sn -> (cn, time, fp)
 _SEQ_LOCK = threading.Lock()
 ISESSIONS = {}   # sid -> {key, seq, t0}
 FAILS = {"n": 0, "until": 0.0}
@@ -58,8 +61,10 @@ def _fail():
         FAILS["until"] = time.time() + min(120, 2 ** (FAILS["n"] - 4))
 
 
-def challenge(cn):
+def challenge(cn, fp):
     _throttle()
+    if not fp:
+        raise PermissionError("no HTTPS")
     if not isinstance(cn, str) or not (8 <= len(cn) <= 128):
         raise ValueError("bad nonce")
     secret = common.betterbird_token()   # raises Locked when the app is locked
@@ -69,15 +74,15 @@ def challenge(cn):
     if len(NONCES) > 200:
         raise PermissionError("Busy")
     sn = secrets.token_hex(16)
-    NONCES[sn] = (cn, now)
-    return {"sn": sn, "proof": _mac(secret, f"srv|{cn}|{sn}")}
+    NONCES[sn] = (cn, now, fp)
+    return {"sn": sn, "proof": _mac(secret, f"srv2|{cn}|{sn}|{fp}")}
 
 
-def open_session(cn, sn, proof):
+def open_session(cn, sn, proof, fp):
     _throttle()
     entry = NONCES.pop(sn, None)
     secret = common.betterbird_token()
-    if not entry or entry[0] != cn or time.time() - entry[1] > 30 or not hmac.compare_digest(str(proof), _mac(secret, f"cli|{cn}|{sn}")):
+    if not fp or not entry or entry[0] != cn or entry[2] != fp or time.time() - entry[1] > 30 or not hmac.compare_digest(str(proof), _mac(secret, f"cli2|{cn}|{sn}|{fp}")):
         _fail()
         raise PermissionError("Pairing code does not match. Copy it again from Settings > Betterbird.")
     FAILS["n"] = 0
@@ -85,7 +90,7 @@ def open_session(cn, sn, proof):
     for k in [k for k, v in list(ISESSIONS.items()) if now - v["t0"] > SESSION_TTL]:
         ISESSIONS.pop(k, None)
     sid = secrets.token_urlsafe(18)
-    ISESSIONS[sid] = {"key": _mac(secret, f"sk|{cn}|{sn}"), "seq": 0, "t0": now}
+    ISESSIONS[sid] = {"key": _mac(secret, f"sk2|{cn}|{sn}|{fp}"), "seq": 0, "t0": now}
     return {"sid": sid, "ttl": SESSION_TTL}
 
 
@@ -301,6 +306,7 @@ PICKUP = 60         # seconds to be claimed in. After that it is not sent any mo
 ANSWER = 180        # seconds Betterbird gets to answer before the page says to look in Sent
 PART = 3_000_000
 SEND_CAP = "send-v1"
+HTTPS_ADDON = "1.17.0"      # older ones know only plain HTTP and are turned away (server.Handler._link_binding)
 ADDON_NEEDED = "1.15.0"   # older ones could open a write window at most; some very old ones could pick the wrong recipient. They are told nothing
 MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL = 30, 14_500_000, 14_500_000   # attachments on one message (see outgoing.MAX_MESSAGE)
 MAX_PER_10_MIN = 30
@@ -492,4 +498,5 @@ def status():
     return {"connected": time.time() - STATE["last_seen"] < 90, "last_seen": STATE["last_seen"], "want_sync": STATE["want_sync"],
             "last_sync": kv_get("betterbird:last", None), "token": common.betterbird_token(), "addon": STATE.get("addon", ""), "addon_ev": STATE.get("addon_ev", {}),
             "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities(),
-            "mailbox_ready": changes.ready(), "mailbox_addon_needed": changes.ADDON_NEEDED}
+            "mailbox_ready": changes.ready(), "mailbox_addon_needed": changes.ADDON_NEEDED,
+            "https": addonlink.info(), "https_addon_needed": HTTPS_ADDON, "no_https": time.time() - STATE.get("no_https_at", 0) < 120}

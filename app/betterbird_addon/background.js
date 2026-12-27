@@ -1,5 +1,5 @@
 /* Email Sorter sync: sends mail from Betterbird/Thunderbird to the Email Sorter app on this computer.
-   It only talks to 127.0.0.1. Flow per account: hello -> have (which ids are new) -> push (raw mail) -> done. */
+   It only talks to 127.0.0.1, over HTTPS. Flow per account: hello -> have (which ids are new) -> push (raw mail) -> done. */
 const PORTS = Array.from({ length: 40 }, (_, i) => 8765 + i);
 const SKIP_FOLDERS = new Set(["templates", "outbox"]);
 const PRIORITY = { inbox: 0, sent: 1, drafts: 2, junk: 3, trash: 4 };
@@ -16,19 +16,63 @@ const store = {
 };
 
 // Every call is signed (see sign.js); the pairing code stays in this add-on and is never sent.
-const api = (base, code, path, body) => SIGN.call(base, code, path, body);
-
-async function findApp() {
-  const { lastBase } = await store.get("lastBase");
-  const candidates = [...(/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(lastBase || "") ? [lastBase] : []), ...PORTS.map(p => `http://127.0.0.1:${p}`)];
-  for (const base of candidates) {
-    try {
-      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 700);
-      const r = await fetch(base + "/api/ingest/hello", { signal: ctl.signal }); clearTimeout(t);
-      const j = await r.json();
-      if (j.app === "email-sorter") { await store.set({ lastBase: base }); appBase = base; return base; }
-    } catch (e) { /* not this port */ }
+async function api(base, code, path, body) {
+  try { return await SIGN.call(base, code, path, body); }
+  catch (e) {
+    if (e.stranger) { appBase = null; await messenger.sorterLink.forget(portOf(base)).catch(() => {}); }   // not our app: Betterbird stops accepting its certificate
+    throw e;
   }
+}
+
+// ---- Finding the app and its certificate. The app makes a new certificate at every start; link_api.js tells Betterbird to accept that one.
+// "Trust the app's certificate without asking" (options, on by default). Off: the options page opens and asks, once per certificate.
+const portOf = base => Number(base.split(":").pop());
+const NOT_RUNNING = "Email Sorter is not running. It will sync when the app starts.";
+const ASKING = "Email Sorter has a new certificate and waits for your yes: see the add-on options.";
+let noApp = NOT_RUNNING;   // why findApp found nothing, in words
+
+async function mayAccept(port, fp) {
+  const { trustCert, certOk, certAsk } = await store.get(["trustCert", "certOk", "certAsk"]);
+  if (trustCert !== false || certOk === fp) return true;
+  if (!certAsk || certAsk.fp !== fp) {
+    await store.set({ certAsk: { port, fp }, status: { text: ASKING, at: new Date().toISOString(), error: true } });
+    try { await messenger.runtime.openOptionsPage(); } catch (e) {}
+  }
+  return false;
+}
+
+async function trustChanged(trustCert) {
+  await store.set({ trustCert, certOk: null, certAsk: null });
+  if (!trustCert && appBase) { await messenger.sorterLink.forget(portOf(appBase)); SIGN.forget(); appBase = null; }   // from now on it needs your yes
+  await findApp();
+}
+
+async function connect(port, found) {
+  if (!found || !found.fp) return null;
+  if (!(await mayAccept(port, found.fp))) { noApp = ASKING; return null; }
+  if (!(await messenger.sorterLink.accept(port, found.fp))) return null;
+  const base = `https://127.0.0.1:${port}`, ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 3000);
+  try {
+    const j = await (await fetch(base + "/api/ingest/hello", { signal: ctl.signal })).json();
+    if (j.app !== "email-sorter") return null;
+  } catch (e) { return null; } finally { clearTimeout(t); }
+  SIGN.use(base, found.fp);
+  await store.set({ lastBase: base }); appBase = base;
+  return base;
+}
+
+// quick: only the port where the app was last. Otherwise all ports it can have.
+async function findApp(quick) {
+  if (!messenger.sorterLink) { noApp = "The add-on was updated. Restart Betterbird to finish that."; return null; }
+  const look = port => messenger.sorterLink.look(port).catch(() => null);
+  noApp = NOT_RUNNING;
+  const { lastBase } = await store.get("lastBase"), last = /^https?:\/\/127\.0\.0\.1:\d{4,5}$/.test(lastBase || "") ? portOf(lastBase) : 0;
+  const base = last ? await connect(last, await look(last)) : null;
+  if (base || quick) return base;
+  const ports = PORTS.filter(p => p !== last), found = await Promise.all(ports.map(look));
+  for (let i = 0; i < ports.length; i++) { const b = await connect(ports[i], found[i]); if (b) return b; }
+  if (noApp === NOT_RUNNING && (found.some(x => x && x.old) || ((last && await look(last)) || {}).old))
+    noApp = "This Email Sorter app is too old: it cannot use HTTPS, so nothing is sent to it. Update the app (Settings > Update).";
   return null;
 }
 
@@ -142,7 +186,7 @@ async function syncAll(reason, recent) {
     const { token } = await store.get("token");
     if (!token) { await status("Add the pairing code in the add-on options first.", { error: true }); return { error: "no token" }; }
     const base = await findApp();
-    if (!base) { await status("Email Sorter is not running. It will sync when the app starts.", { error: true }); return { error: "app not running" }; }
+    if (!base) { await status(noApp, { error: true }); return { error: "app not running" }; }
     await api(base, token, "/api/ingest/ack", {});
     if (!recent) await status("Syncing…", { badge: "…" });
     const startedAt = Date.now();
@@ -322,6 +366,8 @@ async function pollLoop() {
         if (noWait) await sleep(2000);
       } catch (e) {
         if (!noWait && /App error 404/.test(e.message || "")) { noWait = true; continue; }
+        // The app was restarted, or closed: its certificate is another one now. Look at the same port at once; the one-minute tick looks everywhere.
+        if (e instanceof TypeError && appBase) { appBase = await findApp(true); if (appBase) { pollFails = 0; continue; } await sleep(2000); continue; }
         if (++pollFails >= 3) { appBase = null; pollFails = 0; } /* the one-minute tick looks for the app again */
         await sleep(2000);
       }
@@ -388,7 +434,10 @@ if (typeof messenger !== "undefined" && !globalThis.__SORTER_TEST__) {
     try { if (messenger.messages.onMoved) messenger.messages.onMoved.addListener(() => kick("moved_ev")); if (messenger.messages.onCopied) messenger.messages.onCopied.addListener(() => kick("moved_ev")); } catch (e) {}
   } else { /* very old Betterbird without the event: keep the scheduled full sync */ store.set({ fullSync: null }); }
   messenger.runtime.onMessage.addListener(msg => msg === "sync-now" ? syncAll("button") : msg === "find-app" ? findApp()
-    : msg === "test" ? (async () => { try { const { token } = await store.get("token"); const base = await findApp(); if (!base) return { error: "Email Sorter is not running on this computer." };
+    : msg && typeof msg.trust === "boolean" ? trustChanged(msg.trust)
+    : msg && msg.cert ? (async () => { const { certAsk } = await store.get("certAsk"); if (!certAsk || certAsk.fp !== msg.cert) return { error: "The app has another certificate by now. Press Test connection." };
+        await store.set({ certOk: msg.cert, certAsk: null }); tick(); return { ok: true }; })()
+    : msg === "test" ? (async () => { try { const { token } = await store.get("token"); const base = await findApp(); if (!base) return { error: noApp };
         SIGN.forget(); await api(base, token, "/api/ingest/ping"); return { ok: true, base }; } catch (e) { return { error: e.message }; } })() : undefined);
   pollLoop();
   setTimeout(tick, 3000); // at startup
