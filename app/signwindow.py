@@ -100,11 +100,11 @@ def quiet():
 def before_show():
     """In the window's own thread, just before it appears for the first time."""
     dbg('before_show', threading.get_ident())
-    winapi.never_activate()
-    dbg('hook', winapi._hooks[-1][1])
     hwnd = find_hwnd()
     if hwnd:
         winapi.no_taskbar_button(hwnd)
+        winapi.show_quietly(hwnd)   # first, so that pywebview's own way, which activates it, finds it shown already
+        dbg('shown quietly')
 
 
 def main(url):
