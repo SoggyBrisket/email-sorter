@@ -142,7 +142,7 @@ stays on 127.0.0.1 and is signed, not encrypted. Press "New code" to cut off a c
 Proton lets many addresses (the main one, aliases, a custom domain, SimpleLogin/Pass aliases) deliver to one mailbox, and Gmail has "+tag" addresses. The app works out which address each email was sent to and lists them nested under the main address:
 
 - **Import and profiles > Aliases card**: the main address, then each alias with its mail count, last mail, the categories and senders it mostly gets, a note, and an Open button. "Add alias" and "Not an alias" fix anything it got wrong; "Make main address" changes what the others are nested under.
-- **Mail**: the account list at the top left has the aliases under their profile (there is also an "Addresses" list under More). The one you choose stays chosen for folders, categories, search, Urgent and Drafts, and the side bar shows only its categories and counts. The × on the address above the list goes back to the whole mailbox. Rules, Reports and Tools always work on the whole mailbox. Messages show which alias they arrived at.
+- **Mail**: the account list at the top left has the aliases under their profile (there is also an "Addresses" list under Advanced). The one you choose stays chosen for folders, categories, search, Urgent and Drafts, and the side bar shows only its categories and counts. The × on the address above the list goes back to the whole mailbox. Rules, Reports and Tools always work on the whole mailbox. Messages show which alias they arrived at.
 - **Reports**: `ALIASES-<profile>.md` lists the aliases, the ones that serve a single sender, the ones quiet for over a year, and (for Proton) a Sieve filter per busy alias that files its mail by recipient.
 
 How it decides: sent mail uses the From address; received mail uses the envelope headers (`X-Original-To`, `Delivered-To`...), then To and Cc. An address counts as yours if you listed it, it is named in an envelope header, it is on your own domain, it is a +tag form of one of yours, or it was the only recipient of 3+ received emails. Older imported mail is re-read (headers only) the next time you run the rules. Mailing-list mail and BCC copies with no envelope header cannot always be traced and are shown as "could not be tied to an address".
@@ -161,7 +161,7 @@ Import and profiles has an "Accounts linked to this email" card: the online serv
 If an address that belongs to one profile appears in another profile's mail (as sender, recipient, in the subject or at the
 start of the body), the two are linked and the message that shows it is recorded. This is how you can see where a service was
 moved from email 1 to email 2. Addresses come from the profile (add old ones by hand) and from the address most mail was sent to.
-"Linked to another profile" (under More) lists those messages. Press Refresh links after changing addresses.
+"Linked to another profile" (under Advanced) lists those messages. Press Refresh links after changing addresses.
 
 ## PIN and encryption
 

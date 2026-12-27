@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import agenda
+from aliases import mailbox
 from mailparse import parse_bytes
 
 MAX_ICS = 1_000_000          # bytes of one calendar file
@@ -544,15 +545,15 @@ def _later(conn, row, item, read_raw):
 
 
 def _me(ev, mine, prefer=()):
-    """Which of your addresses was invited."""
-    invited = [g["addr"] for g in ev["guests"] if g["addr"].lower() in mine]
+    """Which of your addresses was invited, as the guest list spells it. `mine` = your mailboxes (aliases.mailbox)."""
+    invited = [g["addr"] for g in ev["guests"] if mailbox(g["addr"]) in mine]
     return next((a for p in prefer for a in invited if a.lower() == str(p or "").lower()), invited[0] if invited else "")
 
 
 def show(conn, row, raw, mine, read_raw):
     """Everything the page needs to show the invitations in an email. Changes nothing."""
     m = read(raw)
-    mine, out = {a.lower() for a in mine}, []
+    mine, out = {mailbox(a) for a in mine}, []
     one = len({i["uid"] for i in m["items"]}) == 1
     for n, item in enumerate(m["items"][:MAX_ITEMS]):
         ev, known = item["ev"], _known(conn, item["uid"])
@@ -581,7 +582,7 @@ def show(conn, row, raw, mine, read_raw):
         x["at"] = saved["start"] if saved and saved["entry"] and not saved["dates"] else x["start"]   # where the calendar has it, which can differ from this email
         kind = "cancelled" if m["method"] == "CANCEL" or ev["cancelled"] else {"REPLY": "reply", "COUNTER": "counter", "REQUEST": "invite", "PUBLISH": "event"}.get(m["method"], "other")
         x["kind"] = kind
-        own = org["addr"].lower() in mine
+        own = mailbox(org["addr"]) in mine
         x["own"] = own
         if kind == "reply":
             g = ev["guests"][0] if ev["guests"] else {"addr": "", "name": "", "answer": ""}
@@ -736,8 +737,8 @@ def reply(raw, answer, sender, name, mine, prefer=()):
     to = items[0]["ev"]["organizer"]["addr"]
     if not to:
         raise ValueError("The invitation does not say who organizes the meeting, so it cannot be answered.")
-    mine = {a.lower() for a in mine}
-    if to.lower() in mine:
+    mine = {mailbox(a) for a in mine}
+    if mailbox(to) in mine:
         raise ValueError("You organize this meeting yourself.")
     lines = ["BEGIN:VCALENDAR", "PRODID:-//Email Sorter//Calendar//EN", "VERSION:2.0", "CALSCALE:GREGORIAN", "METHOD:REPLY"]
     for i in items:
