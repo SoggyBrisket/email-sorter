@@ -50,6 +50,18 @@ async function api(path, opts = {}) {
 }
 function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', err ? 5000 : 2600); }
 const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
+/* Opening mail: the newest click wins. At most two messages load at once; while they do, only the last one clicked waits, and the ones
+   clicked past are never asked for. An answer that comes after a newer click is dropped, so the reader never shows another message than the one selected. */
+function newestOnly() {
+  let latest = 0, busy = 0, next = null;
+  const run = async job => {
+    busy++;
+    try { const r = await job.load(); if (job.n === latest) job.show(r); }
+    catch (e) { if (job.n === latest) toast(e.message, true); }
+    finally { busy--; if (next) { const j = next; next = null; run(j); } }
+  };
+  return (load, show) => { const job = { n: ++latest, load, show }; if (busy < 2) run(job); else next = job; };
+}
 
 function chipHue(s) { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) % 360; return x; }
 const chip = (cat, sub) => h('span', { class: 'chip', style: `--h:${chipHue(cat)}` }, sub && sub !== 'General' ? `${cat} / ${sub}` : cat);
@@ -398,6 +410,9 @@ if (!NO_ALIVE) {
   alive(); setInterval(alive, 5000);
   addEventListener('pagehide', () => { try { fetch('/api/app/alive?closing=1', { keepalive: true }); } catch (e) {} });
 }
+/* The browser shows sandboxed mail in a process of its own, and ends that process with the last such frame. One empty frame that always stays
+   keeps it running; without it every opened message starts a new process, which is slow on Windows. The sandbox is the same as the reader's. */
+if (!NO_ALIVE) { const f = h('iframe', { id: 'framekeeper', hidden: true, sandbox: 'allow-popups allow-popups-to-escape-sandbox', 'aria-hidden': 'true', tabindex: '-1' }); f.srcdoc = '<!doctype html>'; document.body.append(f); }
 let lastRunning = null;
 async function poll() {
   try {
