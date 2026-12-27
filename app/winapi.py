@@ -6,6 +6,7 @@ nothing else in the process (pywebview, for one) can change these declarations o
 """
 import ctypes
 import os
+import time
 from ctypes import wintypes
 from pathlib import Path
 
@@ -34,6 +35,7 @@ def user32():
         "IsZoomed": ([H], B),
         "ShowWindow": ([H, I], B),
         "SetForegroundWindow": ([H], B),
+        "GetForegroundWindow": ([], H),
         "ShowWindowAsync": ([H, I], B),
         "AllowSetForegroundWindow": ([wintypes.DWORD], B),
         "GetWindowRect": ([H, ctypes.POINTER(wintypes.RECT)], B),
@@ -47,6 +49,12 @@ def user32():
         "SendMessageW": ([H, U, wintypes.WPARAM, wintypes.LPARAM], wintypes.LPARAM),
         "PostMessageW": ([H, U, wintypes.WPARAM, wintypes.LPARAM], B),
         "GetSystemMetrics": ([I], I),
+        "GetWindowLongW": ([H, I], wintypes.LONG),
+        "SetWindowLongW": ([H, I, wintypes.LONG], wintypes.LONG),
+        "OpenClipboard": ([H], B),
+        "EmptyClipboard": ([], B),
+        "SetClipboardData": ([U, wintypes.HANDLE], wintypes.HANDLE),
+        "CloseClipboard": ([], B),
     }
     for name, (args, res) in sigs.items():
         f = getattr(u, name)
@@ -118,6 +126,58 @@ def close_app_windows(program):
         return bool(runs) and os.path.samefile(runs, program)
     for hwnd in windows_of(ours):
         u.PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE
+
+
+def copy_text(text, hwnd):
+    """Put text on the clipboard. True if it is there."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GlobalAlloc.argtypes, k.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], wintypes.HGLOBAL
+    k.GlobalLock.argtypes, k.GlobalLock.restype = [wintypes.HGLOBAL], ctypes.c_void_p
+    k.GlobalUnlock.argtypes = k.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    k.GlobalFree.restype = wintypes.HGLOBAL
+    u, data = user32(), (text + "\0").encode("utf-16-le")
+    for _ in range(10):   # another program may be using it at this moment
+        if u.OpenClipboard(hwnd):
+            break
+        time.sleep(0.05)
+    else:
+        return False
+    try:
+        mem = k.GlobalAlloc(0x0002, len(data))   # GMEM_MOVEABLE
+        at = k.GlobalLock(mem) if mem else None
+        if not at:
+            return False
+        ctypes.memmove(at, data, len(data))
+        k.GlobalUnlock(mem)
+        u.EmptyClipboard()
+        if u.SetClipboardData(13, mem):   # CF_UNICODETEXT; the memory now belongs to Windows
+            return True
+        k.GlobalFree(mem)
+        return False
+    finally:
+        u.CloseClipboard()
+
+
+def no_taskbar_button(hwnd):
+    u = user32()
+    style = u.GetWindowLongW(hwnd, -20)
+    u.SetWindowLongW(hwnd, -20, (style & ~0x40000) | 0x80 | 0x08000000)   # not WS_EX_APPWINDOW; WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE
+
+
+def leave_keyboard(until):
+    """Until until() is true, give the keyboard back to the program you were typing in whenever a window of this process gets it. Windows hands
+    it to the first window of a program that has just started, even to one that asks not to be activated."""
+    u, me, last = user32(), os.getpid(), None
+    pid = wintypes.DWORD()
+    while not until():
+        h = u.GetForegroundWindow()
+        if h:
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if pid.value != me:
+                last = h
+            elif last:
+                u.SetForegroundWindow(last)
+        time.sleep(0.003)
 
 
 def allow_foreground():

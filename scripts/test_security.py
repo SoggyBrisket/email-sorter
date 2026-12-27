@@ -440,7 +440,7 @@ def main():
         shutil.copytree(REPO / "app", work / n, ignore=SKIP)
     try:
         web_server(work / "web")
-        for m in ("server", "common", "auth", "vault", "security", "ingest", "updater", "tools", "replies", "jobs", "links", "agenda", "invites", "toasts", "sorting", "engine", "aliases", "services", "threads",
+        for m in ("server", "common", "auth", "vault", "security", "ingest", "updater", "tools", "replies", "jobs", "links", "agenda", "invites", "toasts", "signin", "changes", "sorting", "engine", "aliases", "services", "threads",
                   "appctl", "mailparse", "mailview", "report"):
             sys.modules.pop(m, None)
         sys.path.insert(0, str(work / "app"))
