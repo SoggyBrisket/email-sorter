@@ -217,14 +217,47 @@ def _check_pass(p):
         raise ValueError("Use a backup passphrase of at least 8 characters. It is separate from your PIN; keep it safe, there is no recovery.")
 
 
+def _private_dir(prefix, need):
+    """A private folder for an unencrypted copy of the database. With a PIN set, in the same kind of place as the working copy."""
+    if vault.enabled():
+        import security
+        return str(security.private_dir(prefix, need))
+    return tempfile.mkdtemp(prefix=prefix)
+
+
+def _drop_dir(d):
+    if vault.enabled():
+        import security
+        security.wipe(d)
+    else:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _db_copy(mode):
     """A consistent copy of the database in a private temp file."""
-    tmpdir = tempfile.mkdtemp(prefix="sorter-bk-")
-    dst = os.path.join(tmpdir, "sorter.db")
+    db = str(common.db_path())
+    tmpdir = _private_dir("sorter-bk-", 3 * sum(os.path.getsize(p) for p in (db, db + "-wal") if os.path.exists(p)))
+    try:
+        dst = os.path.join(tmpdir, "sorter.db")
+        out = sqlite3.connect(dst)
+        try:
+            out.execute("PRAGMA temp_store=MEMORY")   # or VACUUM puts another unencrypted copy into the system's temporary folder
+            _fill_copy(out, mode)
+        finally:
+            out.close()
+        return tmpdir, dst
+    except BaseException:
+        _drop_dir(tmpdir)
+        raise
+
+
+def _fill_copy(out, mode):
     src = connect(check=False)
-    out = sqlite3.connect(dst)
-    src.backup(out)
-    src.close()
+    try:
+        src.backup(out)
+    finally:
+        src.close()
+    out.execute("PRAGMA journal_mode=MEMORY")   # the copy starts out as WAL: SQLite would write it all to a -wal file and delete that without overwriting it
     for trig in ("emails_ai", "emails_ad", "emails_au"):
         out.execute(f"DROP TRIGGER IF EXISTS {trig}")
     out.execute("DROP TABLE IF EXISTS emails_fts")
@@ -240,8 +273,6 @@ def _db_copy(mode):
         out.execute("DELETE FROM invites")
     out.commit()
     out.execute("VACUUM")
-    out.close()
-    return tmpdir, dst
 
 
 def make_backup(mode, passphrase):
@@ -277,7 +308,7 @@ def make_backup(mode, passphrase):
         blob = MAGIC + salt + nonce + _aes(passphrase, salt).encrypt(nonce, buf.getvalue(), MAGIC)
         return blob, mode
     finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        _drop_dir(tmpdir)
 
 
 def _open_backup(blob, passphrase):
@@ -318,14 +349,15 @@ def restore_backup(blob, passphrase, confirm, replace_rules=True):
     bdir = ROOT / "backups"
     bdir.mkdir(exist_ok=True)
     (bdir / f"before-restore-{time.strftime('%Y%m%d-%H%M%S')}.esbk").write_bytes(pre)
-    tmpdir = tempfile.mkdtemp(prefix="sorter-rs-")
+    tmpdir = _private_dir("sorter-rs-", 2 * z.getinfo("data/sorter.db").file_size)
+    src = conn = None
     try:
         dbfile = os.path.join(tmpdir, "in.db")
         Path(dbfile).write_bytes(z.read("data/sorter.db"))
         src = sqlite3.connect(dbfile)
+        src.execute("PRAGMA temp_store=MEMORY")
         src.execute("PRAGMA trusted_schema=OFF")   # a database from a file: nothing stored in it may run functions
         if src.execute("PRAGMA quick_check").fetchone()[0] != "ok" or src.execute("SELECT type FROM sqlite_master WHERE name='emails'").fetchone() != ("table",):
-            src.close()
             raise ValueError("The database in this backup is damaged, so nothing was changed.")
         src.row_factory = sqlite3.Row
         have = {r[1] for r in src.execute("PRAGMA table_info(emails)")}
@@ -384,7 +416,10 @@ def restore_backup(blob, passphrase, confirm, replace_rules=True):
         common.bump(); common.clear_caches()
         return done
     finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        for c in (conn, src):   # closed before the files are overwritten (Windows does not delete an open file)
+            if c:
+                c.close()
+        _drop_dir(tmpdir)
 
 
 # ---------- scheduled sync ----------
