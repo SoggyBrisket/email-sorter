@@ -2,7 +2,9 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
-## Not released yet
+## 2026.12.26.1
+The add-on is unchanged (1.15.0).
+- **Fixed: the freeze when you click through emails quickly.** The app opens the last one you clicked and skips the ones in between. An older email can no longer replace the one you selected. This covers Mail, Urgent and Data breach notices.
 - **Calendar.** Events and reminders in the app, with repeats, a month and a list. Reminders are Windows notifications and come up even when the app is closed; ones missed because the computer was off are shown when you open the app. Everything stays on your computer. The user guide lists what happens when (Calendar and reminders).
 
 ## 2026.12.21.13
