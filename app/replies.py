@@ -93,7 +93,7 @@ def _loopback(url):
 def _plain_text(raw):
     import mailparse
     import mailview
-    v = mailview.render_message(raw)
+    v = mailview.render_message(raw, pictures=False)
     text = v["text"] or mailparse.strip_html(v["body_html"] or "")
     lines = [ln for ln in text.splitlines() if not ln.strip().startswith(">")]   # leave out quoted history
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()[:4000]

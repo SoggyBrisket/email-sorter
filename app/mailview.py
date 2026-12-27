@@ -21,6 +21,11 @@ VOID = {"br", "hr", "img", "col"}
 GLOBAL_ATTRS = {"style", "class", "dir", "lang", "title", "align", "valign", "bgcolor", "width", "height",
                 "border", "cellpadding", "cellspacing", "colspan", "rowspan", "color", "face", "size", "nowrap"}
 PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
+MAX_PICTURES = 30_000_000       # picture data put into one page: a picture inside the email is copied to every place that shows it
+MAX_REPEATS = 50                # copies of one picture. Small ones (spacers) only count towards the total
+SMALL_PICTURE = 10_000
+MAX_PAGE = 60_000_000           # the finished HTML, pictures included
+MAX_PLAIN = 5_000_000           # a plain-text email: links take up to ten times their room in HTML
 # What a style may not hold: functions that can load something, old ways to run code, and rules that fetch other styles or fonts.
 _CSS_BAD = re.compile(r"(?:url|src|image|image-set|cross-fade|element|expression)\s*\(|(?<!scroll-)(?<!transition-)behavior\s*:|-moz-binding|alphaimageloader"
                       r"|@(?:-\w+-)?(?:import|namespace|document|font-face|color-profile)|/\*|<", re.I)
@@ -105,11 +110,37 @@ def clean_css(css):
     return "" if _css_bad(css) else css
 
 
+class TooLong(Exception):
+    pass
+
+
+def _note(text):
+    return f'<p style="color:#555;background:#fff;font:13px sans-serif">[{text}]</p>'
+
+
 class _Cleaner(HTMLParser):
     def __init__(self, allow_remote, cid_map, keep_address=False):
         super().__init__(convert_charrefs=True)
         self.out, self.skip, self.style = [], 0, None   # style: the pieces of the style sheet we are in
+        self.size, self.pictures, self.copies, self.left_out, self.full = 0, 0, {}, 0, False
         self.allow_remote, self.cid_map, self.blocked, self.keep_address = allow_remote, cid_map or {}, 0, keep_address
+
+    def add(self, piece):
+        if self.size + len(piece) > MAX_PAGE:
+            self.full = True
+            raise TooLong   # ends the reading; what came before is shown
+        self.size += len(piece)
+        self.out.append(piece)
+
+    def picture(self, cid):
+        """The data of a picture inside the email, or a blank one when it was copied too often."""
+        data, n = self.cid_map[cid], self.copies.get(cid, 0)
+        if self.pictures + len(data) > MAX_PICTURES or (n >= MAX_REPEATS and len(data) > SMALL_PICTURE):
+            self.left_out += 1
+            return PIXEL
+        self.pictures += len(data)
+        self.copies[cid] = n + 1
+        return data
 
     def handle_starttag(self, tag, attrs):
         if tag in DROP_CONTENT:
@@ -136,7 +167,7 @@ class _Cleaner(HTMLParser):
                 if v.lower().startswith("data:image/"):
                     parts.append(f' src="{html.escape(v, quote=True)}"')
                 elif v.lower().startswith("cid:") and v[4:].strip("<>") in self.cid_map:
-                    parts.append(f' src="{self.cid_map[v[4:].strip("<>")]}"')
+                    parts.append(f' src="{self.picture(v[4:].strip("<>"))}"')
                 elif re.match(r"https?:", v, re.I):
                     if self.allow_remote:
                         parts.append(f' src="{html.escape(v, quote=True)}"')
@@ -147,7 +178,7 @@ class _Cleaner(HTMLParser):
                 parts.append(f' {k}="{html.escape(v, quote=True)}"')
         if tag == "a":
             parts.append(' target="_blank" rel="noopener noreferrer"')
-        self.out.append(f"<{tag}{''.join(parts)}>")
+        self.add(f"<{tag}{''.join(parts)}>")
 
     def handle_endtag(self, tag):
         if tag in DROP_CONTENT:
@@ -159,7 +190,7 @@ class _Cleaner(HTMLParser):
         if tag == "style":
             self.end_style()
             return
-        self.out.append(f"</{tag}>")
+        self.add(f"</{tag}>")
 
     def handle_data(self, data):
         if self.skip:
@@ -167,12 +198,15 @@ class _Cleaner(HTMLParser):
         if self.style is not None:
             self.style.append(data)   # it can come in pieces, and only the whole can be checked
         else:
-            self.out.append(html.escape(data))
+            text, room = html.escape(data), MAX_PAGE - self.size
+            if len(text) > room:
+                self.out.append(html.escape(data[:room // 6]))   # show what fits; one letter takes up to six in HTML
+            self.add(text)
 
     def end_style(self):
         if self.style is not None:
             css, self.style = clean_css("".join(self.style)), None
-            self.out.append(f"<style>{css}</style>")
+            self.add(f"<style>{css}</style>")
 
 
 def sanitize_html(markup, allow_remote=False, cid_map=None, keep_address=False):
@@ -181,9 +215,13 @@ def sanitize_html(markup, allow_remote=False, cid_map=None, keep_address=False):
     try:
         c.feed(markup)
         c.close()
+        c.end_style()   # one that is never closed
     except Exception:
         pass
-    c.end_style()   # one that is never closed
+    if c.left_out:
+        c.out.insert(0, _note("Some pictures are left out, because this email shows them too often or they are too large together."))
+    if c.full:
+        c.out.insert(0, _note("This email is too long to show. The end is missing here."))
     return "".join(c.out), c.blocked
 
 
@@ -191,13 +229,14 @@ _URL = re.compile(r"(https?://[^\s<>\"']+)")
 
 
 def text_to_html(plain):
-    esc = html.escape(plain)
+    note = _note("This email is too long to show. The end is missing here.") if len(plain) > MAX_PLAIN else ""
+    esc = html.escape(plain[:MAX_PLAIN])
     esc = _URL.sub(r'<a href="\1" target="_blank" rel="noopener noreferrer">\1</a>', esc)
-    return f'<pre style="white-space:pre-wrap;font-family:inherit;margin:0">{esc}</pre>'
+    return note + f'<pre style="white-space:pre-wrap;font-family:inherit;margin:0">{esc}</pre>'
 
 
-def render_message(raw, allow_remote=False, keep_address=False):
-    """Parse raw bytes into everything the reader pane needs."""
+def render_message(raw, allow_remote=False, keep_address=False, pictures=True):
+    """Parse raw bytes into everything the reader pane needs. pictures=False: only the text is wanted, so the pictures inside the email stay out."""
     msg = parse_bytes(raw)
     plain, markup, attachments, cids = "", "", [], {}
     for idx, part in enumerate(msg.walk()):
@@ -206,7 +245,7 @@ def render_message(raw, allow_remote=False, keep_address=False):
         ctype, disp = part.get_content_type(), part.get_content_disposition()
         fname = part.get_filename()
         cid = (part.get("Content-ID") or "").strip("<> \r\n")
-        if ctype.startswith("image/") and cid and len(cids) < 40:
+        if pictures and ctype.startswith("image/") and cid and len(cids) < 40:
             data = part.get_payload(decode=True) or b""
             if len(data) < 1_500_000:
                 kind = ctype if re.fullmatch(r"image/[a-z0-9.+-]{1,40}", ctype) else "image/png"
