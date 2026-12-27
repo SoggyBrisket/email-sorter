@@ -3,7 +3,7 @@
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
 ## Unreleased
-The add-on is unchanged (1.15.0).
+Needs add-on 1.16.0 for the new part. Everything else keeps working with 1.15.0.
 - **Fixed: Reply and Reply all could go to the wrong people.** The app works out which addresses are your aliases, and sometimes takes somebody else's for yours. A reply to that person then started with your own address in To, and Reply all could leave people out. Replies now rely only on addresses that are certainly yours: listed on a profile, added by you, or ones Betterbird can send from. The guesses are still used for sorting and the alias list.
 - If one of your own aliases now appears in a Reply all, add it once with **Add alias** (Import and profiles > Aliases).
 - A reply to a contact form that writes in your name goes to the visitor (its Reply-To), not to you.
@@ -13,6 +13,7 @@ The add-on is unchanged (1.15.0).
 - **A menu you arranged yourself stays as it was.** Settings > Menu can put any item under Advanced, and has a button that moves all of the deeper features there in one go.
 - **Meeting invitations.** An email with an invitation shows what, when and where, and can be accepted, answered with maybe or declined. The answer goes through the write window and "Send this?". A button adds the meeting to the calendar; later changes and cancellations are recognised and are one click too. Nothing is added, changed or answered by itself. Tested with made-up invitations only.
 - Test lab: the fake Betterbird can receive an invitation, a change to it and its cancellation.
+- **Changes in your mailbox, off by default.** Switch it on in Settings > Betterbird and the app can mark as read, archive, move to a folder and delete email in your real mailbox, through Betterbird. It says first what that means and what Undo cannot bring back. Delete is always a move to Trash and asks first. Undo is offered after each change and in Tools > Mailbox changes. While it is off, the app only reads your mailbox, as before.
 
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).

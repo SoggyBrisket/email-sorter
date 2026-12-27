@@ -84,7 +84,8 @@ What it does not do: if a time zone or a way of repeating cannot be worked out, 
 
 ## Tools (cleaning up, backups, checks)
 - **Digest**: what is new since you last pressed "Mark as seen": new emails, urgent ones, open bills, new categories. Turn on automatic import in Settings > Performance and it stays current while the app is open (it never runs the AI step and never sends anything).
-- **Bulk clean**: your noisiest senders. *Remove from app* only hides their emails inside this app (nothing is deleted from your mailbox or export; Restore brings them back, and a re-import does not resurrect them). *Unsubscribe* only shows the sender's own unsubscribe link or address; you open it yourself. Both ask "Are you sure?" with a tick box first. Filters are never applied outside the app.
+- **Bulk clean**: your noisiest senders. *Remove from app* only hides their emails inside this app (nothing is deleted from your mailbox or export; Restore brings them back, and a re-import does not resurrect them). *Unsubscribe* only shows the sender's own unsubscribe link or address; you open it yourself. Both ask "Are you sure?" with a tick box first. Filters are never applied outside the app. With changes in your mailbox switched on there is also *Delete in mailbox* (see "Changes in your mailbox").
+- **Mailbox changes** (only when that is switched on): what was changed in your real mailbox, with Undo.
 - **Duplicates & attachments**: reports only.
 - **Backup**: an encrypted `.esbk` file (your own passphrase). Two kinds: *with rules and filters* (index with sorting results, your rules, settings, reply templates, generated reports/filters) or *raw database only* (no categories, no rules, no filters). The pairing code and PIN are never included. Restoring saves a safety copy first.
 - **Self-check**: tests the database, export folders, Betterbird add-on, instant pickup and Ollama.
@@ -98,7 +99,7 @@ When you move one email to another category in Mail, the app offers a rule for t
 ## Betterbird sync (also works with Thunderbird)
 
 Settings > Betterbird has the add-on download, the pairing code and the steps. The add-on runs inside Betterbird, reads mail
-(it never changes anything there) and sends it to this app on 127.0.0.1. It syncs when you press its toolbar button, when
+(it changes nothing there unless you allow it, see "Changes in your mailbox" below) and sends it to this app on 127.0.0.1. It syncs when you press its toolbar button, when
 you press Sync now in the app, when the app starts, when new mail arrives, and on a schedule. Each Betterbird account becomes
 a profile, matched by its email address. Only new mail is sent each time. Pushed mail is kept under `data/ingest/` (encrypted when a PIN is set).
 
@@ -110,6 +111,26 @@ a profile, matched by its email address. Only new mail is sent each time. Pushed
 - **From** lists the addresses Betterbird can send from. To send from an alias, add it in Betterbird: Account Settings > Manage Identities.
 - At most 50 recipients per email, 20 MB per email (about 14.5 MB of attachments) and 30 emails in 10 minutes.
 - **Why Betterbird warns about full access when you install the add-on:** its normal add-on tools can only send by opening a write window. Sending without one needs Betterbird's internal mail sender, and Betterbird shows the same general warning for every add-on that uses something internal. That part is one short file (`betterbird_addon/send_api.js`) with one function. The add-on still talks to this computer only.
+
+**Changes in your mailbox (off by default; add-on 1.16 or newer).** Normally the app only reads your mailbox. In Settings > Betterbird you can let it change email there too. It first says what that means, and you tick that you understand. After that:
+
+| Where | What it does in your real mailbox |
+|---|---|
+| Reading pane: **Mark as read / unread** | the same mark in Betterbird, on your phone and on the web |
+| **Archive** | Betterbird's own Archive, to the folder set in Betterbird (Account Settings > Copies & Folders) |
+| **Move to folder...** | to a folder of that account that you pick |
+| **Delete...** | moves the email to Trash, after "Are you sure?" |
+| Tools > Bulk clean: **Delete in mailbox...** (with one mailbox selected) | moves up to 500 emails of a sender to Trash, after "Are you sure?" and a tick box |
+
+- **Undo** is offered at the bottom of the window as soon as a change is made, and later in **Tools > Mailbox changes**, also after a restart.
+- **What Undo cannot bring back:** email that is no longer in Trash (mail services empty it by themselves, Gmail after 30 days), and email that was moved again since, by you, a filter or another device. The app then leaves it where it is and says so.
+- **Never for good.** The app cannot delete an email permanently. Empty Trash in Betterbird if you want that.
+- **Betterbird has to be open.** If it is closed, or does not pick the change up within a minute, nothing is changed and nothing is saved up for later.
+- **Interrupted halfway** (Betterbird closed or crashed, connection lost): the app does not try again by itself. When Betterbird is back it looks where those emails are, corrects its own list and shows the outcome in Tools > Mailbox changes. Emails that were moved can still be undone.
+- **Mail from an export** has no live mailbox, so it has none of these buttons. Export folders are only read, always.
+- **Only your presses count.** Rules, sorting, categories, "Move..." (to a category) and "Remove from app" never change your mailbox.
+- The other way round there is no such link: what you move or mark in Betterbird itself does not change emails the app already has.
+- Switching it off takes the buttons away again and stops anything that has not started. Undo needs it on.
 
 **Pairing.** The pairing code never travels. The add-on and the app each prove they know it (the add-on checks the app first, so
 it never sends mail to something else listening on the port), then every request is signed with a session key and a rising counter,
@@ -171,7 +192,7 @@ a random master key is wrapped by it, so changing the PIN is instant). The app a
 - **Drafts** are saved in this app only: with *Save* (Ctrl+S), and about every 15 seconds while you type (not while files are attached). A draft is removed once its message was sent. Find drafts under **Drafts** in the top bar.
 - **Keys:** Ctrl+Enter sends (after the question), Ctrl+S saves, Ctrl+K adds a link, Ctrl+Shift+V pastes without formatting.
 - Not here: encryption and signing (OpenPGP, S/MIME), sending later and newsgroups. Write those emails in Betterbird itself.
-- The app cannot star, mark read, move or delete mail in Betterbird or your mailbox, so a message you answered here does not get Betterbird's "replied" arrow.
+- The app cannot star mail or set the "replied" mark in Betterbird, so a message you answered here does not get Betterbird's "replied" arrow.
 
 **Conversations.** The mail list shows each conversation once, with the number of messages in it (turn it off with the *Conversations* box above the list). Messages are grouped only by the real `References` / `In-Reply-To` headers, so two statements with the same subject are never merged. Opening a message shows the whole conversation, including your own replies from Sent, as a strip above the text; click one to read it. Mail imported before conversations existed gets them filled in quietly in the background.
 

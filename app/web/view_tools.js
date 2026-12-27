@@ -1,5 +1,5 @@
 /* Tools tab: digest, bulk clean (unsubscribe / remove from the app), duplicates and big attachments, backup, self-check.
-   Nothing here changes your mailbox or export folders. Every unsubscribe and every removal asks "are you sure" first. */
+   Nothing here changes your export folders, nor your mailbox unless you switched that on (view_changes.js). Every unsubscribe and every removal asks "are you sure" first. */
 const TL = { sub: 'digest', clean: { q: '', min: 3, only_unsub: false } };
 const bytesFmt = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : (n || 0) + ' B';
 const acctQ = () => curProfile() ? 'account=' + encodeURIComponent(curProfile()) : '';
@@ -7,10 +7,10 @@ const acctQ = () => curProfile() ? 'account=' + encodeURIComponent(curProfile())
 VIEWS.tools = async function () {
   const v = view(); v.innerHTML = '';
   const page = h('div', { class: 'col' });
-  v.append(h('h1', {}, 'Tools'), h('div', { class: 'subtabs' }, [['digest', 'Digest'], ['clean', 'Bulk clean'], ['dupes', 'Duplicates & attachments'], ['backup', 'Backup'], ['check', 'Self-check'], ...(S.st?.app?.edition === 'test' ? [['testlab', 'Test lab']] : [])].map(([id, l]) =>
+  v.append(h('h1', {}, 'Tools'), h('div', { class: 'subtabs' }, [['digest', 'Digest'], ['clean', 'Bulk clean'], ['dupes', 'Duplicates & attachments'], ['backup', 'Backup'], ['check', 'Self-check'], ...(mailboxOn() || TL.sub === 'changes' ? [['changes', 'Mailbox changes']] : []), ...(S.st?.app?.edition === 'test' ? [['testlab', 'Test lab']] : [])].map(([id, l]) =>
     h('button', { class: TL.sub === id ? 'on' : '', onclick: () => { TL.sub = id; VIEWS.tools(); } }, l))), page);
   if (TL.sub === 'testlab' && !window.toolTestlab) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'view_testlab.js'; sc.onload = ok; sc.onerror = () => no(new Error('The test lab is not part of this edition.')); document.head.append(sc); });
-  await ({ digest: toolDigest, clean: toolClean, dupes: toolDupes, backup: toolBackup, check: toolCheck, testlab: window.toolTestlab }[TL.sub])(page);
+  await ({ digest: toolDigest, clean: toolClean, dupes: toolDupes, backup: toolBackup, check: toolCheck, changes: toolChanges, testlab: window.toolTestlab }[TL.sub])(page);
 };
 
 /* ---------- digest ---------- */
@@ -54,7 +54,8 @@ async function toolClean(page) {
     h('td', { style: 'white-space:nowrap' },
       r.unsub ? h('button', { class: 'small', onclick: guard(() => unsubFlow(r)) }, 'Unsubscribe…') : null, ' ',
       h('button', { class: 'small', onclick: () => { go('mail', { account: curProfile(), filter: { sender: r.group_key } }); } }, 'View'), ' ',
-      h('button', { class: 'small', onclick: guard(() => removeFlow(r)) }, 'Remove from app…')))));
+      h('button', { class: 'small', onclick: guard(() => removeFlow(r)) }, 'Remove from app…'),
+      mailboxOn() && curProfile() ? [' ', h('button', { class: 'small', title: 'Moves this sender\'s emails to Trash in your real mailbox', onclick: guard(() => trashSender(r)) }, 'Delete in mailbox…')] : null))));
   page.append(d.rows.length ? h('div', { class: 'card', style: 'overflow:auto' }, t) : h('div', { class: 'empty' }, 'No senders match.'));
   const rm = await api('tools/removed?' + acctQ());
   if (rm.rows.length) {

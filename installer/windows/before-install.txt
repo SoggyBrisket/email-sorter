@@ -2,7 +2,7 @@ Before you install
 
 Email Sorter runs entirely on this computer. It listens only on 127.0.0.1, so nothing on your network can reach it.
 
-It never changes your mail exports, never deletes anything from a mailbox and never applies filters outside the app. It only sends an email when you turn sending on in two places and press Send.
+It never changes your mail exports. It only reads your mailbox, unless you switch on changes in your mailbox in Settings > Betterbird; even then it only does what you press, and delete means "move to Trash". It never applies filters outside the app. It only sends an email when you turn sending on in two places and press Send.
 
 The optional Claude API step sends sender addresses, subjects and short previews to Anthropic. It is off until you choose it in Settings > AI. Ollama keeps everything on this computer.
 
