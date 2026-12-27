@@ -14,7 +14,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit
 
-from mailparse import FREEMAIL, _decode, parse_bytes, reg_domain
+from mailparse import FREEMAIL, _decode, parse_bytes, reg_domain, sender_checks
 
 LIFE = 1800            # seconds after the mail server received it. Older mail opens no window, and an open one drops its card then
 MAX_CARDS = 5
@@ -308,11 +308,11 @@ def look(raw, row, brands=None):
     warn, danger = [], False
     addr, dom = row["from_addr"] or "", row["reg_domain"] or ""
     name = row["from_name"] or ""
-    auth = " ".join(str(h) for h in msg.get_all("Authentication-Results") or []).lower()
-    if re.search(r"\bdmarc=fail", auth):
+    checks, dmarc_failed = sender_checks(msg)
+    if dmarc_failed:
         danger = True
         warn.append("Your mail server says this did not come from the address it shows.")
-    elif row["auth"] == "fail" and "dmarc=pass" not in auth:
+    elif checks == "fail":
         warn.append("A sender check failed, so the address may be made up.")
     other = re.search(r"@([\w.-]+\.\w+)", name)
     if other and reg_domain(other.group(1)) != dom:

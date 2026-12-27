@@ -117,18 +117,85 @@ def snippet_of(msg, limit=800):
     return _WS.sub(" ", body).strip()[:limit]
 
 
+_AUTH_MARKS = re.compile(r'"((?:[^"\\]|\\.)*)("?)|\\.|[()]', re.S)
+_AUTH_METHOD = re.compile(r"(?:^|;)\s*(dmarc|spf|dkim)\s*(?:/\s*\d+\s*)?=\s*([a-z]+)(?=[\s;]|$)")
+_AUTH_BAD = {"fail", "softfail", "permerror"}
+_AUTH_FAIL = re.compile(r"(?<![\w.-])(dmarc|spf|dkim)\s*=\s*(fail|softfail|permerror)\b")   # bad news counts also where a server forgot the ";"
+_ICLOUD = {f"{x}.icloud.com" for x in ("bimi", "arc", "dmarc", "dkim-verifier", "spf")}   # one server that signs each check with its own name
+
+
+def _auth_plain(value):
+    """(an Authentication-Results value without comments and quotes, what follows a comment or quote that is never closed).
+    Both can hold words the sender chose, so what looks like a result in there must not read as one. Quotes count inside comments too:
+    servers repeat the sender's address there, and "a)b"@example.com must not end the comment."""
+    out, pos, depth, start = [], 0, 0, 0
+    for m in _AUTH_MARKS.finditer(value):
+        c = m.group()
+        if c[0] == '"':
+            if not m.group(2):   # never closed
+                return "".join(out) + ("" if depth else value[pos:m.start()]), value[start if depth else m.start(1):]
+            if not depth:
+                out += [value[pos:m.start()], re.sub(r"[;=\s]", "_", m.group(1))]
+                pos = m.end()
+        elif c == "(":
+            if not depth:
+                out += [value[pos:m.start()], " "]
+                start = m.end()
+            depth += 1
+        elif c == ")" and depth:
+            depth -= 1
+            pos = m.end()
+    return ("".join(out), value[start:]) if depth else ("".join(out) + value[pos:], "")
+
+
+def sender_checks(msg):
+    """(pass / fail / none, True when DMARC failed): what the receiving server says about the sender.
+
+    Anybody can write an Authentication-Results header into a mail. Servers put theirs on top, so only headers with the same server name
+    as the topmost one count (RFC 8601: the name comes first). A server may write several, one per check. Outlook leaves the name out and
+    writes one header, so without a name only the topmost counts.
+    A fail wins. Only an SPF softfail ("probably not", common for forwarded mail) is outweighed by the same server's dmarc=pass.
+    What stays unprovable: with a server that adds no header of its own, the topmost one is the sender's. And a sender who copies the real
+    server's name is caught only by the server, which should remove such a header; here it cannot undo a fail, except a softfail from a
+    server that says nothing about DMARC."""
+    server, received, seen = None, "", {"dmarc": set(), "spf": set(), "dkim": set()}
+    for name, value in msg.raw_items():   # raw: decoding =?...?= words could turn the sender's text into a result
+        name, value = name.lower(), str(value).lower()
+        if name == "received-spf" and server is None and not received:   # below the first result it may be anybody's
+            received = value.strip() or "none"
+        if name != "authentication-results":
+            continue
+        plain, tail = _auth_plain(value)
+        who = (plain.partition(";")[0].split() or [""])[0]
+        if "=" in who:
+            who, rest = "", plain
+        else:
+            rest = plain.lstrip()[len(who):]
+            who = who.rstrip(".")
+        who = "icloud.com" if who in _ICLOUD else who
+        if server is None or who and who == server:
+            server = who
+            for method, result in _AUTH_METHOD.findall(rest) + _AUTH_FAIL.findall(rest):
+                seen[method].add(result)
+            for method, result in _AUTH_METHOD.findall(tail):   # out of a broken header only bad news is believed
+                if result in _AUTH_BAD:
+                    seen[method].add(result)
+    if received.startswith("fail"):   # some servers write only this one
+        seen["spf"].add("fail")
+    elif server is None and received.startswith("pass"):
+        seen["spf"].add("pass")
+    if seen["dmarc"] == {"pass"}:
+        seen["spf"].discard("softfail")
+    results = set().union(*seen.values())
+    return ("fail" if results & _AUTH_BAD else "pass" if "pass" in results else "none"), "fail" in seen["dmarc"]
+
+
 def auth_result(msg):
-    """pass / fail / none from the Authentication-Results and Received-SPF headers."""
+    """pass / fail / none, as the database stores it."""
     try:
-        joined = " ".join(str(h) for h in msg.get_all("Authentication-Results", []) or []).lower()
-        joined += " " + str(msg.get("Received-SPF", "") or "").lower()[:40]
+        return sender_checks(msg)[0]
     except Exception:
         return "none"
-    if re.search(r"\b(dmarc|spf|dkim)=(fail|softfail|permerror)", joined) or joined.strip().startswith("fail"):
-        return "fail"
-    if re.search(r"\b(dmarc|dkim|spf)=pass", joined) or joined.strip().startswith("pass"):
-        return "pass"
-    return "none"
 
 
 def to_ts(date_header, fallback=None):
