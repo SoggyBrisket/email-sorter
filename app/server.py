@@ -1605,7 +1605,11 @@ def route(method, path, q, b, req=None):
         pid = ingest.resolve_profile(b.get("account") or {})
         if not pid:
             return {"profile": None, "missing": [], "message": "No profile for this account. Add its address to a profile."}
-        return {"profile": pid, "missing": ingest.missing(pid, [str(i) for i in b.get("ids", [])], {str(k): str(v) for k, v in (b.get("kinds") or {}).items()})}
+        ids = [str(i) for i in b.get("ids", [])]
+        prints = ingest.clean_prints(ids, b.get("prints"))
+        if prints is None:   # an older add-on
+            return {"profile": pid, "missing": ingest.missing(pid, ids, {str(k): str(v) for k, v in (b.get("kinds") or {}).items()})}
+        return {"profile": pid, "missing_at": ingest.missing(pid, ids, prints=prints, fresh=b.get("fresh") is True)}
     if method == "POST" and path == "ingest/push":
         pid = b.get("profile")
         if pid not in profile_ids():

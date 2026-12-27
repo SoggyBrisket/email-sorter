@@ -8,6 +8,7 @@ import json
 import os
 import re
 
+import samemail
 from common import connect, set_job, should_stop, source_of
 from mailparse import parse_bytes, summarize
 from parse_gmail import iter_mbox
@@ -73,6 +74,7 @@ def run(job_key=None, pid="imap"):
         seen += len(rows)
         conn.commit()
         set_job(job_key, done=min(seen, len(files)), message=f"{seen:,} of {len(emls):,} .eml files, {new:,} new messages")
+    paths, cache = {p for p, _r in mboxes}, {}
     for i, (path, rel) in enumerate(mboxes, 1):
         if should_stop(job_key):
             break
@@ -80,9 +82,13 @@ def run(job_key=None, pid="imap"):
             for off, length, raw in iter_mbox(path):
                 msgid = str(parse_bytes(raw, headers_only=True).get("Message-ID", "") or "").strip("<> ")
                 uid = f"{pid}:" + hashlib.sha1((msgid or f"{path}|{off}").encode("utf-8", "replace")).hexdigest()[:20]
+                row = None
+                if uid in known and msgid and not conn.execute("SELECT 1 FROM emails WHERE uid=? AND src=? AND off=? AND len=?", (uid, path, off, length)).fetchone():
+                    row = dict(row_from(raw, uid, pid, path, off, length, rel), msgid=msgid)
+                    row["uid"] = uid = samemail.place(conn, uid, row, paths, cache)   # another email can carry the same ID
                 if uid in known:
                     continue
-                conn.execute(INSERT, row_from(raw, uid, pid, path, off, length, rel))
+                conn.execute(INSERT, row or row_from(raw, uid, pid, path, off, length, rel))
                 known.add(uid)
                 new += 1
         except Exception:

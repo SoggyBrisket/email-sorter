@@ -12,12 +12,16 @@ import json
 import re
 import secrets
 import time
+from email.utils import parseaddr
 
 import addonlink
 import changes
 import common
+import mailparse
+import samemail
 import security
 import signin
+import vault
 from common import connect, ingest_dir, kv_get, kv_set, load_settings, profile_ids, save_settings
 
 STATE = {"want_sync": True, "syncing": False, "last_seen": 0, "recent": {}, "heavy_at": {}}  # True at start: sync when the app runs
@@ -197,13 +201,116 @@ def _was_inbox(extra):
         return False
 
 
-def missing(pid, ids, kinds=None):
+# ---- several emails with one Message-ID ----
+# The sender chooses the Message-ID, so a second, different email can carry one that is taken. The add-on therefore sends a "print" with each id:
+#   {"kind": folder type, "from", "date" (seconds), "subject", "size", "copy": "2/3" when one folder holds several that look the same,
+#    "several": true when this id was found with more than one print}
+# An unknown print of a known id only means "look": the app asks for the mail, compares what it shows (samemail.py), and keeps it as an email of
+# its own if it differs. Either way the print is remembered, so nothing is asked for twice.
+PRINTS = "CREATE TABLE IF NOT EXISTS mail_prints (account TEXT, id TEXT, print TEXT, uid TEXT, PRIMARY KEY (account, id, print)) WITHOUT ROWID"
+OWN = samemail.OWN   # a draft changes with every save, and that is not another email
+
+
+def _digest(p):
+    return hashlib.sha256(json.dumps([p.get(k) for k in ("from", "date", "subject", "size", "copy")]).encode()).hexdigest()[:32]
+
+
+def _remember(conn, pid, msgid, p, uid):
+    conn.execute("INSERT OR REPLACE INTO mail_prints(account, id, print, uid) VALUES (?, ?, ?, ?)", (pid, file_id(msgid), _digest(p) if p else uid, uid))
+
+
+def _known_print(conn, pid, msgid, p):
+    return conn.execute("SELECT 1 FROM mail_prints p JOIN emails e ON e.uid = p.uid WHERE p.account=? AND p.id=? AND p.print=?", (pid, file_id(msgid), _digest(p))).fetchone()
+
+
+def _wanted(conn, pid, msgid, kind, p, fresh):
+    row = conn.execute("SELECT * FROM emails WHERE uid=?", (f"{pid}:{_stored_name(conn, pid, msgid, kind)}",)).fetchone()
+    if not row:   # new, unless it could only be kept under a name of its own (see _place)
+        own = conn.execute("SELECT p.print FROM mail_prints p JOIN emails e ON e.uid = p.uid WHERE p.account=? AND p.id=? AND substr(p.uid, 1, ?) = ?",
+                           (pid, file_id(msgid), len(pid) + 2, pid + ":v")).fetchall()
+        return _digest(p) not in [r[0] for r in own] if p else not own
+    if not p or str(kind or "").lower() in OWN:
+        return False
+    if fresh:   # it arrived just now, so it is no old acquaintance in another folder
+        return True
+    if _known_print(conn, pid, msgid, p):
+        return False
+    if not p.get("several") and not conn.execute("SELECT 1 FROM mail_prints WHERE account=? AND id=? AND uid=?", (pid, file_id(msgid), row["uid"])).fetchone() \
+            and samemail.fits(row, p.get("from"), p.get("date"), p.get("subject")):
+        _remember(conn, pid, msgid, p, row["uid"])   # stored before there were prints. The size is not compared: mail servers may report a rough one
+        return False
+    return True
+
+
+def missing(pid, ids, kinds=None, prints=None, fresh=False):
+    """Which of these the app wants: ids, or places in the list when the add-on sent prints. An older add-on sends none and is asked for unknown ids only."""
     kinds = kinds or {}
     conn = connect(check=False)
-    known = {r[0] for r in conn.execute("SELECT uid FROM emails WHERE account=?", (pid,))}
-    out = [i for i in ids if f"{pid}:{_stored_name(conn, pid, i, kinds.get(i))}" not in known]
-    conn.close()
+    try:
+        conn.execute(PRINTS)
+        if prints is None:
+            return [i for i in ids if _wanted(conn, pid, i, kinds.get(i), None, False)]
+        out = [n for n, (i, p) in enumerate(zip(ids, prints)) if _wanted(conn, pid, i, p["kind"], p, fresh)]
+        conn.commit()
+        return out
+    finally:
+        conn.close()
+
+
+def clean_prints(ids, prints):
+    """The prints as the add-on sent them, one per id, or None."""
+    if not isinstance(prints, list) or len(prints) != len(ids):
+        return None
+    out = []
+    for p in prints:
+        p = p if isinstance(p, dict) else {}
+        num = lambda k: int(p[k]) if isinstance(p.get(k), (int, float)) and abs(p[k]) < 1e15 else None
+        out.append({"kind": str(p.get("kind") or ""), "from": str(p.get("from") or "")[:1000], "date": num("date"), "subject": str(p.get("subject") or "")[:1000],
+                    "size": num("size"), "copy": str(p.get("copy") or "")[:20], "several": p.get("several") is True})
     return out
+
+
+def _stored(d, name):
+    """The app's own copy of a stored email, or None if it is gone or damaged."""
+    for p in ([d / (name + ".enc")] if vault.enabled() else []) + [d / name]:
+        try:
+            return security.load_file(p)
+        except (OSError, vault.Corrupt) as exc:
+            if not vault.damaged(exc):   # only held by another program, say: try again at the next sync
+                raise
+    return None
+
+
+def _place(conn, pid, d, m, raw):
+    """(name, is it new) for a message that came in. One with an ID that is taken is compared with the email that has it."""
+    msgid, kind = m["id"], str(m.get("folder_type") or "").lower()
+    name = _stored_name(conn, pid, msgid, kind)
+    row = conn.execute("SELECT * FROM emails WHERE uid=?", (f"{pid}:{name}",)).fetchone()
+    if row and samemail.own_copy(row, parseaddr(_shown(raw)[0])[1].strip().lower(), kind):
+        return name, False
+    if not row:   # a file without a row (its email was erased from the list): never take a different file for this email
+        left = _stored(d, name)
+        return (name if left is None or left == raw or samemail.alike(samemail.content(left), samemail.content(raw)) else samemail.other_id(msgid, samemail.content(raw)) + ".eml"), True
+    what = samemail.content(raw)
+    other = samemail.other_id(msgid, what) + ".eml"
+    if conn.execute("SELECT 1 FROM emails WHERE uid=?", (f"{pid}:{other}",)).fetchone():
+        return other, False
+    for n in dict.fromkeys((name, file_id(msgid) + ".eml", file_id(msgid + "#in") + ".eml")):
+        r = row if n == name else conn.execute("SELECT * FROM emails WHERE uid=?", (f"{pid}:{n}",)).fetchone()
+        if not r:
+            continue
+        have = _stored(d, n)
+        if have is not None and (have == raw or samemail.alike(samemail.content(have), what)):
+            return n, False
+        if have is None and samemail.fits(r, *_shown(raw)):
+            security.store_eml(d, n, raw)   # its file was lost: here it is again
+            return n, False
+    return other, True
+
+
+def _shown(raw):
+    msg = mailparse.parse_bytes(raw, headers_only=True)
+    return str(msg.get("From", "")), mailparse.to_ts(msg.get("Date")), str(msg.get("Subject", ""))
 
 
 def push(pid, messages):
@@ -212,6 +319,7 @@ def push(pid, messages):
     d = ingest_dir(pid)
     d.mkdir(parents=True, exist_ok=True)
     conn = connect()
+    conn.execute(PRINTS)
     new = bad = 0
     fresh, arrived = [], []
     for m in messages:
@@ -220,10 +328,15 @@ def push(pid, messages):
             if len(raw) > MAX_BYTES:
                 bad += 1
                 continue
-            name = _stored_name(conn, pid, m["id"], m.get("folder_type"))
+            name, is_new = _place(conn, pid, d, m, raw)
+            uid, seen = f"{pid}:{name}", clean_prints([m["id"]], [m.get("print")]) if m.get("print") else None
+            if not is_new:
+                if seen:
+                    _remember(conn, pid, m["id"], seen[0], uid)
+                continue
             path = security.store_eml(d, name, raw)
             folder_path = str(m.get("folder_path") or "")
-            row = row_from(raw, f"{pid}:{name}", pid, str(path), None, None, name,
+            row = row_from(raw, uid, pid, str(path), None, None, name,
                            folder=FOLDER_TYPES.get(str(m.get("folder_type") or "").lower()) or None)
             if row["folder"] == "inbox" and not m.get("folder_type"):
                 row["folder"] = "archive"
@@ -231,9 +344,11 @@ def push(pid, messages):
             row.update(labels=json.dumps(([folder_path] if folder_path else []) + tags), unread=int(not m.get("read", True)),
                        starred=int(bool(m.get("flagged"))), extra=json.dumps({"betterbird_folder": folder_path})[:500])
             cur = conn.execute(INSERT, row)
+            if seen or name.startswith("v"):
+                _remember(conn, pid, m["id"], seen and seen[0], uid)
             new += cur.rowcount
             if cur.rowcount:
-                fresh.append(f"{pid}:{name}")
+                fresh.append(uid)
                 arrived.append((raw, row, bool(m.get("read", True))))
         except Exception:
             bad += 1
@@ -281,6 +396,9 @@ def finish(pid):
         return {"sorted": False, "message": f"{busy} is running; press Run rules when it finishes."}
     conn = connect(check=False)
     n = conn.execute("SELECT COUNT(*) FROM emails WHERE account=?", (pid,)).fetchone()[0]
+    conn.execute(PRINTS)
+    conn.execute("DELETE FROM mail_prints WHERE uid NOT IN (SELECT uid FROM emails)")   # of emails that were erased from the list
+    conn.commit()
     conn.close()
     if n > 20000:
         jobs.start(pid, "rules")

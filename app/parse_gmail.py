@@ -2,7 +2,7 @@
 
 Point the app at the Takeout folder (or one .mbox file). Takeout labels live in
 each message's X-Gmail-Labels header, which is used for folders and rules.
-The same message in two .mbox files is stored once with its labels merged.
+The same message in two .mbox files is stored once with its labels merged. Another message with the same Message-ID gets its own entry.
 The export is only ever read.
 """
 import csv
@@ -11,6 +11,7 @@ import json
 import os
 import re
 
+import samemail
 from common import connect, set_job, should_stop, source_of
 from parse_proton import INSERT
 
@@ -85,6 +86,7 @@ def run(job_key=None, pid="gmail"):
     set_job(job_key, total=total_bytes, done=0, message=f"{len(files)} mailbox file(s), {total_bytes / 1e6:,.0f} MB")
     stopped = False
     first = not known
+    paths, cache = set(files), {}
     import pool
     from parse_worker import gmail_batch
     for path in files:
@@ -101,6 +103,8 @@ def run(job_key=None, pid="gmail"):
                 if uid is None:
                     errors += 1
                     continue
+                if uid in known and row["msgid"]:
+                    row["uid"] = uid = samemail.place(conn, uid, row, paths, cache)
                 if uid in known:
                     old = json.loads(known[uid] or "[]")
                     union = old + [x for x in labels if x not in old]

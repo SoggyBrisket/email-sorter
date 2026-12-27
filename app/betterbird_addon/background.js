@@ -7,7 +7,7 @@ const BATCH_BYTES = 3_000_000, BATCH_COUNT = 25, HAVE_CHUNK = 1500;
 let syncing = false, lastAutoSync = 0, newMailTimer = null, appBase = null, autoSyncOn = true, startupChecked = false;
 const sk = (id, type) => id + (type === "inbox" ? "|i" : "|o");   // an inbox copy and a sent copy of one message (mail to yourself) are different
 const seen = new Set(), diag = { events: 0, last_event: 0, last_check: 0, last_new: 0, checks: 0, folder_ev: 0, moved_ev: 0, sent_ev: 0, watch_ev: 0, watch_n: 0, last_signal: 0 };   // seen: mail already sent this session, so a quick check can skip the app when nothing is new
-const pendingNew = new Map();   // headerMessageId -> {m, folder}: mail Betterbird just told us about
+const pendingNew = new Map();   // Betterbird's own number for the message -> {m, folder}: mail Betterbird just told us about
 const CAPS = ["send-v1", CHANGES.CAP];   // tells the app what this add-on can do: send a finished message, and make changes you asked for (changes.js)
 
 const store = {
@@ -101,46 +101,67 @@ async function foldersOf(account) {
   return flat;
 }
 
-async function listHeaders(account) {
-  const found = new Map();
-  for (const folder of await foldersOf(account)) {
-    const type = (folder.type || "").toLowerCase();
-    if (SKIP_FOLDERS.has(type)) continue;
-    let page = await messenger.messages.list(folder);
-    while (true) {
-      for (const m of page.messages) {
-        const id = m.headerMessageId; if (!id) continue;
-        const prio = PRIORITY[type] ?? 5, have = found.get(id);
-        if (!have || prio < have.prio) found.set(id, { prio, id, localId: m.id, read: m.read, flagged: m.flagged, tags: m.tags || [], folder_type: type, folder_path: folder.path || folder.name || "" });
-      }
-      if (!page.id) break;
-      page = await messenger.messages.continueList(page.id);
-      if (!page.messages.length && !page.id) break;
-    }
-  }
-  return [...found.values()];
+// ---- One entry per email. The sender chooses the Message-ID, so different emails can carry the same one: what else the list shows of a
+// message (sender, date, subject, size) goes along as its print, and the app asks for a message whose print it does not know.
+const OWN = new Set(["sent", "drafts"]);   // only you put mail there, so another copy there is never a stranger's email
+function entryOf(m, folder) {
+  const date = m.date ? Math.floor(new Date(m.date).getTime() / 1000) : null, cut = s => String(s || "").slice(0, 1000);
+  const print = { from: cut(m.author), date: Number.isFinite(date) ? date : null, subject: cut(m.subject), size: typeof m.size === "number" ? m.size : null };
+  const type = (folder.type || "").toLowerCase();
+  return { id: m.headerMessageId, localId: m.id, prio: PRIORITY[type] ?? 5, look: JSON.stringify(Object.values(print)), print, read: m.read, flagged: m.flagged, tags: m.tags || [], folder_type: type, folder_path: folder.path || folder.name || "" };
 }
 
-// Cheap listing for the scheduled check: only mail dated after `sinceMs` in each folder (no walk through the whole mailbox).
-async function listRecent(account, sinceMs) {
+// list: every copy of one Message-ID. Copies that look the same are one email, and the one in the most important folder stands for them.
+// But when one folder holds several that look the same, each of them is named ("1/2", "2/2"): the app then compares the messages themselves.
+function distinct(list) {
+  if (list.length === 1) return list;
+  const sorted = list.slice().sort((a, b) => a.prio - b.prio), groups = new Map();
+  for (const e of sorted) { const k = e.folder_path + "\n" + e.look; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+  const out = [], have = new Set();
+  for (const g of groups.values()) {
+    if (out.length && OWN.has(g[0].folder_type)) continue;
+    const n = OWN.has(g[0].folder_type) ? 1 : g.length, k = n + "\n" + g[0].look;
+    if (have.has(k) || (n === 1 && out.some(e => e.look === g[0].look))) continue;
+    have.add(k);
+    if (n === 1) out.push(g[0]); else g.forEach((e, i) => out.push({ ...e, copy: `${i + 1}/${n}` }));
+  }
+  return out.length > 1 ? out.map(e => ({ ...e, several: true })) : out;
+}
+const wire = e => ({ kind: e.folder_type, ...e.print, ...(e.copy ? { copy: e.copy } : {}), ...(e.several ? { several: true } : {}) });
+const seenKey = e => sk(e.id, e.folder_type) + "|" + e.look + "|" + (e.copy || "");
+const markSeen = list => { for (const e of list) { seen.add(seenKey(e)); seen.add("#" + e.localId); } };
+
+async function collect(account, open) {
   const found = new Map();
   for (const folder of await foldersOf(account)) {
-    const type = (folder.type || "").toLowerCase();
-    if (SKIP_FOLDERS.has(type)) continue;
-    let page = await messenger.messages.query({ folder, fromDate: new Date(sinceMs) });
+    if (SKIP_FOLDERS.has((folder.type || "").toLowerCase())) continue;
+    let page = await open(folder);
     while (true) {
       for (const m of page.messages) {
         const id = m.headerMessageId; if (!id) continue;
-        const prio = PRIORITY[type] ?? 5, have = found.get(id);
-        if (!have || prio < have.prio) found.set(id, { prio, id, localId: m.id, read: m.read, flagged: m.flagged, tags: m.tags || [], folder_type: type, folder_path: folder.path || folder.name || "" });
+        if (found.has(id)) found.get(id).push(entryOf(m, folder)); else found.set(id, [entryOf(m, folder)]);
       }
       if (!page.id) break;
       page = await messenger.messages.continueList(page.id);
       if (!page.messages.length && !page.id) break;
     }
   }
-  return [...found.values()];
+  return [...found.values()].flatMap(distinct);
 }
+const listHeaders = account => collect(account, folder => messenger.messages.list(folder));
+// Cheap listing for the scheduled check: only mail dated after `sinceMs` in each folder (no walk through the whole mailbox).
+const listRecent = (account, sinceMs) => collect(account, folder => messenger.messages.query({ folder, fromDate: new Date(sinceMs) }));
+
+// Which of these the app wants. An app from before prints answers with ids; it gets the first message of each.
+async function askApp(base, token, account, list, fresh) {
+  const ids = list.map(e => e.id), kinds = {};
+  for (const e of list) if (!(e.id in kinds)) kinds[e.id] = e.folder_type;
+  const r = await api(base, token, "/api/ingest/have", { account, ids, kinds, prints: list.map(wire), ...(fresh ? { fresh: true } : {}) });
+  if (!r.profile) return { message: r.message };
+  const want = r.missing_at ? r.missing_at.map(n => list[n]).filter(Boolean) : [...new Set(r.missing)].map(id => list.find(e => e.id === id)).filter(Boolean);
+  return { profile: r.profile, want };
+}
+const parcel = (e, raw) => ({ id: e.id, raw: toBase64(raw), read: e.read, flagged: e.flagged, tags: e.tags, folder_type: e.folder_type, folder_path: e.folder_path, print: wire(e) });
 
 async function syncAccount(base, token, account, progress, sinceMs) {
   const idents = (account.identities || []).map(i => i.email).filter(Boolean);
@@ -148,34 +169,30 @@ async function syncAccount(base, token, account, progress, sinceMs) {
   let headers;
   if (sinceMs) { try { headers = await listRecent(account, sinceMs); } catch (e) { headers = await listHeaders(account); } }
   else headers = await listHeaders(account);
-  if (sinceMs) headers = headers.filter(h => !seen.has(sk(h.id, h.folder_type)));   // quick check: only what we have not already dealt with
-  const byId = new Map(headers.map(h => [h.id, h]));
+  if (sinceMs) headers = headers.filter(h => !seen.has(seenKey(h)));   // quick check: only what we have not already dealt with
   let profile = null; const missing = [];
-  const ids = [...byId.keys()];
-  if (sinceMs && !ids.length) return { checked: 0, new: 0, failed: 0 };   // nothing new: no call to the app at all
-  for (let i = 0; i < ids.length || i === 0; i += HAVE_CHUNK) {
-    const r = await api(base, token, "/api/ingest/have", { account: { name: account.name, type: account.type, identities: idents }, ids: ids.slice(i, i + HAVE_CHUNK), kinds: Object.fromEntries(ids.slice(i, i + HAVE_CHUNK).map(x => [x, byId.get(x).folder_type])) });
+  if (sinceMs && !headers.length) return { checked: 0, new: 0, failed: 0 };   // nothing new: no call to the app at all
+  for (let i = 0; i < headers.length || i === 0; i += HAVE_CHUNK) {
+    const r = await askApp(base, token, { name: account.name, type: account.type, identities: idents }, headers.slice(i, i + HAVE_CHUNK));
     if (!r.profile) return { skipped: true, message: r.message };
-    profile = r.profile; missing.push(...r.missing);
-    if (!ids.length) break;
+    profile = r.profile; missing.push(...r.want);
   }
   let batch = [], bytes = 0, sent = 0, failed = 0;
   const flush = async () => { if (!batch.length) return; const r = await api(base, token, "/api/ingest/push", { profile, messages: batch }); failed += r.failed || 0; sent += r.new || 0; batch = []; bytes = 0; progress(`${account.name}: ${sent} of ${missing.length} new`); };
-  for (const id of missing) {
-    const h = byId.get(id); if (!h) continue;
+  for (const h of missing) {
     try {
       const raw = await rawBytes(h.localId);
-      batch.push({ id, raw: toBase64(raw), read: h.read, flagged: h.flagged, tags: h.tags, folder_type: h.folder_type, folder_path: h.folder_path });
+      batch.push(parcel(h, raw));
       bytes += raw.length;
     } catch (e) { failed++; }
     if (bytes >= BATCH_BYTES || batch.length >= BATCH_COUNT) await flush();
   }
   await flush();
-  if (!failed) for (const id of ids) seen.add(sk(id, byId.get(id).folder_type));
+  if (!failed) markSeen(headers);
   if (seen.size > 20000) seen.clear();
-  if (sinceMs && !sent) return { profile, checked: ids.length, new: 0, failed };
+  if (sinceMs && !sent) return { profile, checked: headers.length, new: 0, failed };
   const done = await api(base, token, "/api/ingest/done", { profile, quick: !!sinceMs });
-  return { profile, checked: ids.length, new: sent, failed, sorted: done.sorted };
+  return { profile, checked: headers.length, new: sent, failed, sorted: done.sorted };
 }
 
 async function syncAll(reason, recent) {
@@ -221,7 +238,7 @@ function queueNewMail(folder, list) {
   const arr = Array.isArray(list) ? list : (list && list.messages) || [];
   const type = (folder && folder.type || "").toLowerCase();
   if (!folder || SKIP_FOLDERS.has(type)) return;
-  for (const m of arr) if (m && m.headerMessageId && !seen.has(sk(m.headerMessageId, type))) { const k = m.headerMessageId; if (!pendingNew.has(k) || type === "inbox") pendingNew.set(k, { m, folder }); }
+  for (const m of arr) if (m && m.headerMessageId && !seen.has("#" + m.id)) pendingNew.set(m.id, { m, folder });
   clearTimeout(newMailTimer);
   newMailTimer = setTimeout(pushNew, 1500);   // short wait so a burst of mail goes out as one batch
 }
@@ -265,16 +282,14 @@ async function pushNew() {
       const idents = ((account && account.identities) || []).map(i => i.email).filter(Boolean);
       if (!account || !idents.length) continue;
       const accInfo = { name: account.name, type: account.type, identities: idents };
-      const byId = new Map(list.map(({ m, folder }) => [m.headerMessageId, { m, folder }]));
-      const r = await api(base, token, "/api/ingest/have", { account: accInfo, ids: [...byId.keys()], kinds: Object.fromEntries([...byId].map(([k, v]) => [k, (v.folder.type || "").toLowerCase()])) });
+      const byId = new Map();
+      for (const { m, folder } of list) byId.set(m.headerMessageId, [...(byId.get(m.headerMessageId) || []), entryOf(m, folder)]);
+      const entries = [...byId.values()].flatMap(distinct);
+      const r = await askApp(base, token, accInfo, entries, true);   // true: just arrived, so a known id is looked at again
       if (!r.profile) continue;
       const batch = [];
-      for (const id of r.missing) {
-        const it = byId.get(id); if (!it) continue;
-        const raw = await rawBytes(it.m.id);
-        batch.push({ id, raw: toBase64(raw), read: it.m.read, flagged: it.m.flagged, tags: it.m.tags || [], folder_type: (it.folder.type || "").toLowerCase(), folder_path: it.folder.path || it.folder.name || "" });
-      }
-      for (const [id, v] of byId) seen.add(sk(id, (v.folder.type || "").toLowerCase()));
+      for (const e of r.want) batch.push(parcel(e, await rawBytes(e.localId)));
+      markSeen(entries);
       if (batch.length) { const pr = await api(base, token, "/api/ingest/push", { profile: r.profile, messages: batch }); total += pr.new || 0; if (pr.failed) throw new Error(pr.failed + " message(s) failed"); }
       await api(base, token, "/api/ingest/done", { profile: r.profile, quick: true });
     }
