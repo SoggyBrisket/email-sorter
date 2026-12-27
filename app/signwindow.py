@@ -1,7 +1,8 @@
 """The small window with a sign-in code or link (Windows, WebView2 through pywebview, like appwindow.py).
 
 Started by the app: python signwindow.py <url>. It comes up at the bottom right, over other windows, and never takes the keyboard away from what
-you are typing in. It stays hidden until the page has something to show (web/signin.js calls fit). Links open in your normal browser.
+you are typing in. It waits outside the screen until the page has something to show (web/signin.js calls fit): a window that is really hidden
+does not draw its page. Links open in your normal browser.
 """
 import os
 import sys
@@ -16,7 +17,7 @@ import winapi
 ROOT = Path(__file__).resolve().parent
 TITLE = "Sign-in code"
 WIDTH, GAP = 400, 14
-NOACTIVATE, SHOWWINDOW, TOPMOST = 0x0010, 0x0040, -1
+NOACTIVATE, TOPMOST = 0x0010, -1
 
 
 def find_hwnd():
@@ -50,7 +51,7 @@ class Api:
         l, t, r, b = work_area()
         w, gap = int(WIDTH * scale), int(GAP * scale)
         h = min(max(int(float(height) * scale), int(120 * scale)), b - t - 2 * gap)
-        u.SetWindowPos(hwnd, TOPMOST, r - w - gap, b - h - gap, w, h, NOACTIVATE | SHOWWINDOW)
+        u.SetWindowPos(hwnd, TOPMOST, r - w - gap, b - h - gap, w, h, NOACTIVATE)
         self._shown = True
         return True
 
@@ -66,9 +67,10 @@ class Api:
 def main(url):
     winapi.set_app_id()
     api = Api()
-    win = webview.create_window(TITLE, url, width=WIDTH, height=300, min_size=(200, 100), hidden=True, focus=False, on_top=True, frameless=True, easy_drag=False,
+    win = webview.create_window(TITLE, url, width=WIDTH, height=300, x=-20000, y=-20000, min_size=(200, 100), focus=False, on_top=True, frameless=True, easy_drag=False,
                                 resizable=False, js_api=api, background_color="#ffffff")
     api._w = win
+    win.events.before_show += winapi.never_activate   # runs in the window's own thread
 
     def give_up():
         time.sleep(40)
