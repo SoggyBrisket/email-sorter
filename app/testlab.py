@@ -16,7 +16,7 @@ ACCOUNTS = [
     {"id": "lab2", "name": "Lab account two", "type": "imap", "email": f"test.two@{DOMAIN}", "share": 0.35},
 ]
 FOLDERS = [("Inbox", "inbox", 80), ("Sent", "sent", 7), ("Junk", "junk", 5), ("Trash", "trash", 5), ("Drafts", "drafts", 3), ("Archives", "archives", 0), ("Receipts", "", 0)]
-LAB = {"seed": 1, "now": 0.0, "size": 0, "next": 0}   # next = index of the next message that will "arrive"
+LAB = {"seed": 1, "now": 0.0, "size": 0, "next": 0, "invites": {}}   # next = index of the next message that will "arrive"; invites = {index: (meeting number, new|moved|cancelled)}
 _cases = {}
 
 
@@ -59,10 +59,35 @@ def _pick(i):
     return c, acc, folder, when, read, rnd, None
 
 
+def _invitation(i, when, email):
+    """The email of a made-up meeting invitation, built like Google's: text, web page and calendar part."""
+    from email.message import EmailMessage
+    n, kind = LAB["invites"][i]
+    start = (datetime.fromtimestamp(LAB["now"], timezone.utc) + timedelta(days=3)).replace(hour=17, minute=0, second=0) + timedelta(hours=2 if kind == "moved" else 0)
+    method, seq = ("CANCEL", 2) if kind == "cancelled" else ("REQUEST", 1 if kind == "moved" else 0)
+    z = lambda d: d.strftime("%Y%m%dT%H%M%SZ")
+    ics = ["BEGIN:VCALENDAR", "PRODID:-//Email Sorter//Test lab//EN", "VERSION:2.0", "METHOD:" + method, "BEGIN:VEVENT", f"UID:lab{LAB['seed']}-{n}@example.test", f"SEQUENCE:{seq}",
+           "DTSTAMP:" + z(when), "DTSTART:" + z(start), "DTEND:" + z(start + timedelta(minutes=45)), "ORGANIZER;CN=Dana Example:mailto:dana@example.test",
+           f"ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{email}", f"SUMMARY:Project meeting {n}", "LOCATION:Room 2",
+           "DESCRIPTION:A made-up meeting.\\nBring your notes.", "STATUS:" + ("CANCELLED" if kind == "cancelled" else "CONFIRMED"), "END:VEVENT", "END:VCALENDAR", ""]
+    m = EmailMessage()
+    m["From"], m["To"], m["Date"], m["Message-ID"] = "Dana Example <dana@example.test>", email, when, f"<demo{LAB['seed'] * 1_000_000 + i}@example.test>"
+    m["Subject"] = {"new": "Invitation", "moved": "Updated invitation", "cancelled": "Cancelled"}[kind] + f": Project meeting {n}"
+    m.set_content("You have been invited to a made-up meeting.\n" if kind == "new" else f"This made-up meeting was {kind}.\n")
+    m.add_alternative("\r\n".join(ics), subtype="calendar", params={"method": method})
+    return m.as_string().replace("\r\n", "\n").replace("\n", "\r\n")
+
+
 def message(i, with_raw=False):
     c, acc, folder, when, read, _, parent = _pick(i)
+    if i in LAB["invites"]:
+        acc, parent = 0, None   # a change goes to the same mailbox as the invitation
     email = ACCOUNTS[acc]["email"]
-    if parent:   # a reply to an earlier message: written to its sender, with the headers that tie it to that conversation
+    if i in LAB["invites"]:
+        import mailparse
+        raw = _invitation(i, when, email)
+        c = {**c, "f": "Dana Example <dana@example.test>", "s": str(mailparse.parse_bytes(raw.encode())["Subject"])}
+    elif parent:   # a reply to an earlier message: written to its sender, with the headers that tie it to that conversation
         j, pc = parent
         raw = demo.make_eml(c, when, LAB["seed"] * 1_000_000 + i, random.Random(i), pc["f"].rpartition("<")[2].rstrip(">"), parent=[LAB["seed"] * 1_000_000 + j])
     elif FOLDERS[folder][1] in ("sent", "drafts"):
@@ -79,7 +104,7 @@ def message(i, with_raw=False):
 
 def manifest(size=None, reset=False, seed=None):
     if reset or not LAB["size"]:
-        LAB.update(seed=int(seed or time.time()) % 100000 or 1, now=time.time(), size=int(size or 1000), next=0)
+        LAB.update(seed=int(seed or time.time()) % 100000 or 1, now=time.time(), size=int(size or 1000), next=0, invites={})
         LAB["next"] = LAB["size"]
     return {"seed": LAB["seed"], "size": LAB["size"], "next": LAB["next"],
             "accounts": [{k: a[k] for k in ("id", "name", "type", "email")} for a in ACCOUNTS],
@@ -91,12 +116,17 @@ def raw(i):
     return message(i, True)["raw"]
 
 
-def arrive(count, silent=False):
-    """New mail lands in the Inbox. Silent: it arrives while the fake Betterbird is closed (the add-on finds it when it starts)."""
+def arrive(count, silent=False, invite=None):
+    """New mail lands in the Inbox. invite: it is a meeting invitation (new), or a change to the last one (moved, cancelled). Silent: it arrives while the fake Betterbird is closed (the add-on finds it when it starts)."""
     if not LAB["size"]:
         manifest()
     count = max(1, min(int(count), 200))
     start = LAB["next"]
+    if invite in ("new", "moved", "cancelled"):
+        last = max((n for n, _ in LAB["invites"].values()), default=0)
+        if invite != "new" and not last:
+            raise ValueError("Let an invitation arrive first.")
+        count, LAB["invites"][start] = 1, (last + 1 if invite == "new" else last, invite)
     LAB["next"] += count
     return {"next": LAB["next"], "messages": [] if silent else [message(i, True) for i in range(start, LAB["next"])]}
 

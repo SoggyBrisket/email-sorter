@@ -140,9 +140,10 @@ function md(src) {
 
 /* ---------- tabs and polling ---------- */
 const VIEWS = {};
-/* ---------- the top bar: folders and tools as tabs; what is shown, hidden or tucked under "More" is set in Settings > Menu ---------- */
+/* ---------- the top bar: folders and tools as tabs; what is shown, tucked under "More", on the Advanced page or hidden is set in Settings > Menu ---------- */
 const FOLDER_NAV = [['Inbox', { folder: 'inbox' }], ['Archive', { folder: 'archive' }], ['Sent', { folder: 'sent' }], ['Drafts', { drafts: '1' }], ['Spam', { folder: 'spam' }], ['Trash', { folder: 'trash' }], ['All mail', { all: '1' }]];
-/* One entry per menu item. group = where a thin divider goes; tab = opens that page; filter = opens Mail with that filter; menu = opens a list under the item. */
+/* One entry per menu item. group = where a thin divider goes; tab = opens that page; filter = opens Mail with that filter; menu = opens a list under the item.
+   def = where it is unless the user chose otherwise; old = where it was before the Advanced tab existed (see menuPlace). */
 const NAV = [
   { id: 'inbox', label: 'Inbox', group: 'mail', filter: FOLDER_NAV[0][1], def: 'bar' },
   { id: 'archive', label: 'Archive', group: 'mail', filter: FOLDER_NAV[1][1], def: 'more' },
@@ -152,23 +153,36 @@ const NAV = [
   { id: 'trash', label: 'Trash', group: 'mail', filter: FOLDER_NAV[5][1], def: 'more' },
   { id: 'all', label: 'All mail', group: 'mail', filter: FOLDER_NAV[6][1], def: 'more' },
   { id: 'urgent', label: 'Urgent', group: 'smart', tab: 'risk', def: 'side', side: 1, help: 'Mail that may need action: scams, security alerts, bills' },
-  { id: 'unsorted', label: 'Not sorted', group: 'smart', filter: { unsorted: '1' }, def: 'more' },
-  { id: 'linked', label: 'Linked to another profile', group: 'smart', filter: { linked: '1' }, def: 'more' },
+  { id: 'unsorted', label: 'Not sorted', group: 'smart', filter: { unsorted: '1' }, def: 'advanced', old: 'more', help: 'Mail that no rule matched yet' },
+  { id: 'linked', label: 'Linked to another profile', group: 'smart', filter: { linked: '1' }, def: 'advanced', old: 'more', help: 'Mail that has to do with two of your profiles' },
   { id: 'categories', label: 'Categories', group: 'smart', menu: 'cat', def: 'side', side: 1, help: 'The sorting categories, in the side bar. Pick which ones show under Settings > Menu' },
-  { id: 'addresses', label: 'Addresses', group: 'smart', menu: 'addr', def: 'more', help: 'Only shown when the selected profile has more than one address' },
+  { id: 'addresses', label: 'Addresses', group: 'smart', menu: 'addr', def: 'advanced', old: 'more', help: 'The main address and its aliases. Only shown when the selected profile has more than one address' },
   { id: 'calendar', label: 'Calendar', group: 'tools', tab: 'calendar', def: 'bar', help: 'Your events and reminders' },
-  { id: 'profiles', label: 'Import and profiles', group: 'tools', tab: 'profiles', def: 'more' },
-  { id: 'rules', label: 'Rules', group: 'tools', tab: 'rules', def: 'bar' },
-  { id: 'reports', label: 'Reports', group: 'tools', tab: 'reports', def: 'bar' },
-  { id: 'links', label: 'Links', group: 'tools', tab: 'links', def: 'more' },
-  { id: 'tools', label: 'Tools', group: 'tools', tab: 'tools', def: 'bar' },
+  { id: 'profiles', label: 'Import and profiles', group: 'tools', tab: 'profiles', def: 'advanced', old: 'more', help: 'Add a mailbox, choose its export folder, import and sort' },
+  { id: 'rules', label: 'Rules', group: 'tools', tab: 'rules', def: 'advanced', old: 'bar', help: 'Your sorting rules, the built-in ones, and a tester' },
+  { id: 'reports', label: 'Reports', group: 'tools', tab: 'reports', def: 'advanced', old: 'bar', help: 'Filters to paste into Proton or Gmail, and summaries of your mail' },
+  { id: 'links', label: 'Links', group: 'tools', tab: 'links', def: 'advanced', old: 'more', help: 'How your mailboxes are connected with each other' },
+  { id: 'tools', label: 'Tools', group: 'tools', tab: 'tools', def: 'advanced', old: 'bar', help: 'Daily digest, bulk clean, backup and restore, self-check' },
 ];
+/* the Advanced tab itself: a page that lists the items placed there. It is not in NAV because it cannot be moved; it goes away when nothing is in it. */
+const ADVANCED = { id: 'advanced', label: 'Advanced', group: 'advanced', tab: 'advanced', help: 'Rules, reports, import and the other deeper features' };
 const filterKey = f => JSON.stringify(Object.entries(f || {}).filter(([k, v]) => v && k !== 'q').sort(([a], [b]) => (a < b ? -1 : 1)));
 async function pickAccount(pid, alias = '') { await api('settings', { body: { profile: pid, alias } }); await refresh(false); }
 function openMail(f) { S.mail.filter = f; S.mail.sel = null; return go('mail'); }
 
-/* Which items are in the bar, which under More, which hidden: the saved choice, else the built-in one. Settings itself is never hidden. */
-function navPlace(it) { const v = S.st?.settings.menu?.placement?.[it.id]; if (it.side) return v === 'off' ? 'off' : 'side'; return v === 'bar' || v === 'more' || v === 'off' ? v : it.def; }
+/* Where an item is: 'bar', 'more', 'advanced' or 'off' ('side' or 'off' for Urgent and Categories). The saved choice, else the built-in one.
+   Menus saved since the Advanced tab exists carry layout 2. One without it that the user had arranged keeps the old built-in places for
+   whatever it does not name, so an update never moves anything in it; one that was never changed gets the new standard menu. */
+function menuPlace(menu, it, all) {
+  const saved = menu?.placement || {}, was = x => x.old || x.def;
+  const arranged = menu?.layout !== 2 && (!!menu?.order?.length || all.some(x => saved[x.id] && saved[x.id] !== was(x)));
+  const v = menu?.layout === 2 || arranged ? saved[it.id] : null;
+  if (it.side) return v === 'off' ? 'off' : 'side';
+  return ['bar', 'more', 'advanced', 'off'].includes(v) ? v : arranged ? was(it) : it.def;
+}
+function navPlace(it) { return menuPlace(S.st?.settings.menu, it, NAV); }
+/* Where it is drawn right now: nothing works before the first import, so until there is mail that page is in the bar, not on the Advanced page. */
+function navShown(it) { const p = navPlace(it); return it.id === 'profiles' && p === 'advanced' && !sumAcc('total') ? 'bar' : p; }
 const catHidden = (c, s) => (S.st?.settings.menu?.hidden_cats || []).includes(s == null ? c : c + ' > ' + s);
 function navAll() {
   const order = S.st?.settings.menu?.order || [], rank = id => { const i = order.indexOf(id); return i < 0 ? 1e6 + NAV.findIndex(x => x.id === id) : i; };
@@ -256,9 +270,9 @@ function drawSideBar(d, items, fk) {
 function drawNav(force) {
   const box = $('#nav'); if (!box || !S.st) return;
   const a = curProfile(), d = navData(), fk = filterKey(S.mail.filter);
-  const items = navAll().filter(it => navAvailable(it, d) && navPlace(it) !== 'off');
+  const items = navAll().filter(it => navAvailable(it, d) && navShown(it) !== 'off');
   const testEd = S.st.app?.edition === 'test';
-  const sig = JSON.stringify([S.tab, fk, a, profs().map(p => [p.id, p.name]), d.total, d.risk_open, d.unsorted, S.draftCount, items.map(i => [i.id, navPlace(i)]), testEd, box.clientWidth,
+  const sig = JSON.stringify([S.tab, fk, a, profs().map(p => [p.id, p.name]), d.total, d.risk_open, d.unsorted, S.draftCount, items.map(i => [i.id, navShown(i)]), testEd, box.clientWidth,
     Object.fromEntries(Object.entries(S.st.accounts).map(([k, v]) => [k, v.aliases?.length])), S.mail.filter.category || '', S.mail.filter.sub || '', curAlias(),
     (d.categories || []).map(c => [c.category, c.count, (c.subs || []).length]), S.st.settings.menu?.hidden_cats || [], S.ui.catOpen || {}]);
   if (!force && box.dataset.sig === sig) return;
@@ -278,7 +292,8 @@ function drawNav(force) {
   const picker = h('select', { class: 'nav-picker', 'aria-label': 'Profile', title: 'Which mailbox to show. Aliases are listed under the mailbox they deliver to.',
     onchange: guard(async e => { const [pid, al] = e.target.value.split('\u0001'); await pickAccount(pid, al || ''); S.mail.sel = null; if (al) S.mail.filter = { all: '1' }; await go(al ? 'mail' : S.tab); refreshDrafts(); }) }, opts);
 
-  const isOn = it => it.tab ? S.tab === it.tab : it.filter ? S.tab === 'mail' && filterKey(it.filter) === fk : it.menu === 'cat' ? S.tab === 'mail' && !!S.mail.filter.category : false;
+  const adv = items.filter(i => navShown(i) === 'advanced');
+  const isOn = it => it === ADVANCED ? S.tab === 'advanced' || adv.some(isOn) : it.tab ? S.tab === it.tab : it.filter ? S.tab === 'mail' && filterKey(it.filter) === fk : it.menu === 'cat' ? S.tab === 'mail' && !!S.mail.filter.category : false;
   const extra = it => it.id === 'drafts' && S.draftCount ? h('span', { class: 'n' }, S.draftCount) : it.id === 'urgent' && d.risk_open ? h('span', { class: 'badge' }, d.risk_open > 999 ? '999+' : d.risk_open)
     : it.id === 'unsorted' && d.unsorted ? h('span', { class: 'n' }, fmt(d.unsorted)) : it.id === 'all' ? h('span', { class: 'n' }, fmt(d.total)) : null;
   const menuFill = it => it.menu === 'cat' ? fillCategories : fillAddresses;
@@ -286,24 +301,28 @@ function drawNav(force) {
     onclick: e => { if (it.menu) popover(e.currentTarget, menuFill(it)); else { closePop(); it.tab ? go(it.tab) : openMail(it.filter); } } },
     it.label, extra(it), it.menu ? h('span', { class: 'car' }, '▾') : null);
 
-  const bar = items.filter(i => navPlace(i) === 'bar'), moreIds = items.filter(i => navPlace(i) === 'more');
+  const bar = items.filter(i => navShown(i) === 'bar'), moreIds = items.filter(i => navShown(i) === 'more');
   const wrap = h('div', { class: 'nav-items' });
   let prev = null;
   bar.forEach(it => { const b = mk(it); if (prev && prev.group !== it.group) b.classList.add('gstart'); prev = it; wrap.append(b); });
   const moreBtn = h('button', { class: 'nav-btn nav-more', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'More', hidden: !moreIds.length },
     h('span', { class: 'lbl' }, 'More'), h('span', { class: 'car' }, '▾'));
   wrap.append(moreBtn);
+  const advBtn = adv.length ? mk(ADVANCED) : null;
+  if (advBtn) { advBtn.classList.add('nav-adv', 'gstart'); wrap.append(advBtn); }
   const settingsBtn = h('button', { class: 'nav-btn nav-settings' + (S.tab === 'settings' ? ' on' : ''), type: 'button', onclick: () => { closePop(); go('settings'); } }, '⚙', h('span', { class: 'txt' }, 'Settings'));
   box.innerHTML = '';
   box.append(picker, h('button', { class: 'primary nav-compose', type: 'button', onclick: () => { closePop(); guard(writeNew)(); } }, '✎', h('span', { class: 'txt' }, 'New message')), wrap, settingsBtn);
 
-  // not enough room: the last items of the bar move under More by themselves
+  // not enough room: the last items of the bar move under More by themselves, Advanced after all of them
   const spill = [];
-  const barEls = () => [...wrap.querySelectorAll('.nav-btn:not(.nav-more)')];
+  const barEls = () => [...wrap.querySelectorAll('.nav-btn:not(.nav-more):not(.nav-adv)')];
   while (wrap.scrollWidth > wrap.clientWidth + 1 && barEls().length) {
     const last = barEls().pop(), id = last.dataset.id; spill.unshift(items.find(i => i.id === id)); last.remove(); moreBtn.hidden = false;
   }
-  const inMore = spill.concat(moreIds), narrowSide = matchMedia('(max-width:760px)').matches && items.some(i => navPlace(i) === 'side');
+  const advInMore = !!advBtn && wrap.scrollWidth > wrap.clientWidth + 1;
+  if (advInMore) { advBtn.remove(); moreBtn.hidden = false; }
+  const inMore = spill.concat(moreIds, advInMore ? [ADVANCED] : []), narrowSide = matchMedia('(max-width:760px)').matches && items.some(i => navPlace(i) === 'side');
   moreBtn.hidden = !inMore.length && !narrowSide;
   moreBtn.classList.toggle('on', inMore.some(isOn));
   moreBtn.onclick = e => popover(e.currentTarget, (el, close) => {
@@ -318,6 +337,19 @@ function drawNav(force) {
     if (testEd) el.append(h('div', { class: 'pop-sep' }), h('button', { class: 'pop-item', onclick: () => { close(); openFakeBetterbird(); } }, h('span', {}, 'Fake Betterbird window (test)')));
   });
 }
+/* The Advanced page: every item placed there, with a line on what it is for. */
+VIEWS.advanced = function () {
+  const v = view(), d = navData(), items = navAll().filter(it => navAvailable(it, d) && navShown(it) === 'advanced');
+  if (!S.st.settings.menu?.order?.length) items.sort((a, b) => !!b.tab - !!a.tab);   // the pages first, then the mail lists, unless the user chose an order
+  v.innerHTML = '';
+  v.append(h('div', { class: 'page' }, h('h2', {}, 'Advanced'),
+    h('p', { class: 'lead' }, 'The deeper features. If you use one a lot, Settings > Menu can put it in the bar.'),
+    items.length ? h('div', { class: 'adv-grid' }, items.map(it => h('button', { class: 'card adv-item', type: 'button', 'aria-haspopup': it.menu ? 'menu' : null, 'aria-expanded': it.menu ? 'false' : null,
+      onclick: e => { if (it.menu) popover(e.currentTarget, fillAddresses); else it.tab ? go(it.tab) : openMail(it.filter); } },
+      h('span', { class: 'adv-name' }, h('b', {}, it.label), it.id === 'unsorted' && d.unsorted ? h('span', { class: 'n' }, fmt(d.unsorted)) : null), h('span', { class: 'small muted' }, it.help))))
+      : h('div', { class: 'empty' }, 'Nothing is placed here. Settings > Menu decides what is.'),
+    h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { class: 'small', onclick: () => go('settings', { sub: 'menu' }) }, 'Change the menu…'))));
+};
 /* Test edition only: the fake Betterbird opens in its own window so it can sit next to this one. */
 /* The add-on file goes straight into your Downloads folder and is shown there (a download link does not work in the app's own window). */
 async function saveAddon() {
@@ -425,7 +457,7 @@ async function poll() {
 /* The app tells this window when data changed (mail arrived, a sync or job finished, something was edited), so numbers and lists
    redraw at once without a page reload. One request is held open (api/events) and answered the moment something changes. */
 let evGen = null, evTimer = null;
-const REDRAW_TABS = ['profiles', 'reports', 'links'];
+const REDRAW_TABS = ['advanced', 'profiles', 'reports', 'links'];
 async function onDataChanged() {
   await refresh(false); refreshDrafts();
   if ($('#modal-root').childElementCount) return;                      // never redraw under an open dialog

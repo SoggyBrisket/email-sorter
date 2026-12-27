@@ -19,7 +19,7 @@ the tab, use the address printed in the window again.
 
 ## How to use it
 
-1. Open **Import and profiles** (under **More** in the top bar): one profile per mailbox (Proton, any number of Gmail accounts, Outlook, Betterbird). Add a profile, press
+1. Open **Import and profiles** (in the top bar until your first mail is imported, after that under **Advanced**): one profile per mailbox (Proton, any number of Gmail accounts, Outlook, Betterbird). Add a profile, press
    Choose and pick its export folder (Proton: the Export Tool folder with `.eml` and `.metadata.json` files. Gmail: the Takeout
    folder or an `.mbox` file. Outlook / other: a folder of `.eml` or `.mbox` files). The profile picker at the left of the top bar shows one profile or all.
 2. Press **Quick run**. It imports, sorts with rules (no AI) and writes the reports.
@@ -29,12 +29,12 @@ the tab, use the address printed in the window again.
 5. **Urgent** (top of the side bar) lists urgent mail from every category: account closures, sign-in alerts, bills due, fraud, expiring things,
    legal notices and more. Mark items handled as you go.
 6. Only then, if there is mail left over, press **Run AI** (step 3). Use Settings > AI to pick the Claude API or a local Ollama model.
-7. **Reports** has the filter files. Proton: paste each Sieve block into Settings > Filters > Add filter > Add Sieve filter,
+7. **Reports** (under **Advanced**) has the filter files. Proton: paste each Sieve block into Settings > Filters > Add filter > Add Sieve filter,
    after creating the folders listed. Gmail: import `gmail-filters.xml` in Settings > Filters and Blocked Addresses.
 
 ## Where things are
 
-The app opens on **Mail**. The top bar holds the folders and tools, and the side bar on the left holds **Urgent** and your sorting **Categories**. What sits in the bar, what is tucked under **More** and what is hidden is up to you (Settings > Menu, below); the bar also moves the last items under More by itself when the window is narrow:
+The app opens on **Mail**. The top bar holds the everyday things, the **Advanced** tab holds the deeper features, and the side bar on the left holds **Urgent** and your sorting **Categories**. What sits in the bar, what is tucked under **More**, what is under **Advanced** and what is hidden is up to you (Settings > Menu, below); the bar also moves the last items under More by itself when the window is narrow:
 
 | Where | What it does |
 |---|---|
@@ -42,18 +42,16 @@ The app opens on **Mail**. The top bar holds the folders and tools, and the side
 | **New message** | write a new email (see "Writing mail" below) |
 | Inbox, Archive, Sent, Drafts, Spam, Trash, All mail | the folders. Drafts are the messages you started in this app |
 | Side bar: Urgent | urgent mail filtered by level, type, account, date; "Data breach notices" groups breach disclosures by company (what data the notice says was exposed, handled/open) |
-| Not sorted, Linked to another profile | mail no rule matched; mail that links two profiles |
 | Side bar: Categories | your sorted mail by category with counts, always visible on the left. Click a name to read that mail; click the arrow beside it to see its subcategories (they start closed). **Choose...** opens Settings > Menu to pick which ones show. In a narrow window the side bar folds into **More** |
-| Addresses | the main address and its aliases (only when a profile has more than one) |
 | Calendar | your events and reminders (see "Calendar and reminders" below) |
-| Import and profiles, Rules, Reports, Links, Tools | **Import and profiles** (choose each export, run each step with progress), **Rules** (yours, the built-in ones with hit counts, senders nothing matched, a tester), **Reports** (the markdown files with copy and download), **Links**, **Tools** |
-| More | the items you tucked away (by default Archive, Spam, Trash, All mail, Not sorted, Linked, Addresses, Import and profiles, Links) |
+| Advanced | the deeper features, each with a line on what it is for: **Import and profiles** (choose each export, run each step with progress), **Rules** (yours, the built-in ones with hit counts, senders nothing matched, a tester), **Reports** (the markdown files with copy and download), **Links**, **Tools**, **Not sorted** (mail no rule matched), **Linked to another profile** (mail that links two profiles) and **Addresses** (the main address and its aliases, only when a profile has more than one) |
+| More | the items you tucked away (by default Archive, Spam, Trash and All mail) |
 | Settings (the gear, always there) | General, **Menu**, Writing mail, Betterbird, AI, Security, App, Performance, Themes, Config files, Update. Nothing was removed, only moved out of the way |
 | Search box (top) | searches all mail |
 
 ### Choosing what the menu shows (Settings > Menu)
 
-Every item has a choice: **Shown in the bar**, **Under More** or **Hidden**, and the ▲ ▼ buttons move it up or down (the order here is the order in the bar). The change shows at once. The profile picker, New message, More and Settings are always there, and hidden items are only hidden from the menu: nothing is deleted, and you can show them again here. **Urgent** and **Categories** can be shown in the side bar or hidden (hide both and the side bar goes away). Under *Categories in the side bar* you can also untick single categories and sub-categories: they leave the list only; their mail stays sorted and is still found by search, All mail and Reports. **Back to the standard menu** undoes all of it.
+Every item has a choice: **Shown in the bar**, **Under More**, **Under Advanced** or **Hidden**, and the ▲ ▼ buttons move it up or down (the order here is the order in the bar). The change shows at once. The profile picker, New message and Settings are always there, More and Advanced while something is in them, and hidden items are only hidden from the menu: nothing is deleted, and you can show them again here. **Urgent** and **Categories** can be shown in the side bar or hidden (hide both and the side bar goes away). Under *Categories in the side bar* you can also untick single categories and sub-categories: they leave the list only; their mail stays sorted and is still found by search, All mail and Reports. **Back to the standard menu** undoes all of it. A menu you arranged before the Advanced tab existed is left as it was: press **Move them under Advanced** on this page if you want the shorter bar too; it moves only the deeper features and keeps your order and hidden items.
 
 ## Calendar and reminders
 
@@ -72,6 +70,18 @@ When a reminder appears:
 
 **Show a test notification** (in the calendar, under the chosen day) shows one now. Snooze and Dismiss on the Windows notification are Windows' own: the card in the app stays until you deal with it there too, and clicking the notification does not open the app. Windows holds up to 60 dates of each repeating entry and 500 in all, topped up while the app is open; so a daily reminder keeps coming for two months if you never open the app. Entries are part of a backup *with rules and filters*; restoring one adds the entries you no longer have and leaves the others as they are.
 
+### Meeting invitations in emails
+
+An email with a meeting invitation (from Google Calendar, Outlook, Apple Calendar and others) shows a box above its text: what, when in your local time, where, who organizes it and how it repeats. Opening it changes nothing. You decide:
+
+- **Accept, Maybe, Decline** open the write window with a ready answer to the organizer. You can add a few words; it goes out only after Send and "Send this?", like any email. The organizer's calendar reads the answer from it.
+- **Add to calendar** puts the meeting into the app's calendar, with a reminder 10 minutes before (none for whole days). The box under the buttons, ticked at first, does this too once an Accept or Maybe was sent.
+- **A change or a cancellation** comes as another email. Open it and press **Change my calendar** or **Remove from calendar**. Your reminder and your own notes are kept. If you open the older email, it says that there is a later one.
+- **Repeating meetings** are added as one entry, with changed or cancelled dates in their place. You can edit the title, notes and reminder; when it is belongs to the organizer. One without an end gets its dates for the next three years.
+- A calendar file (`.ics`) with, for example, a flight can be added but not answered.
+
+What it does not do: if a time zone or a way of repeating cannot be worked out, the box says so and does not offer to add it, rather than put it at a wrong time. A change to "this and all later dates" is one of those. The answer does not go into Betterbird's own calendar, and nothing is synced with Google, Outlook or Apple. This was built and tested with made-up invitations and with sample calendar files, not yet with real ones from each service.
+
 ## Tools (cleaning up, backups, checks)
 - **Digest**: what is new since you last pressed "Mark as seen": new emails, urgent ones, open bills, new categories. Turn on automatic import in Settings > Performance and it stays current while the app is open (it never runs the AI step and never sends anything).
 - **Bulk clean**: your noisiest senders. *Remove from app* only hides their emails inside this app (nothing is deleted from your mailbox or export; Restore brings them back, and a re-import does not resurrect them). *Unsubscribe* only shows the sender's own unsubscribe link or address; you open it yourself. Both ask "Are you sure?" with a tick box first. Filters are never applied outside the app. With changes in your mailbox switched on there is also *Delete in mailbox* (see "Changes in your mailbox").
@@ -85,6 +95,17 @@ When you move one email to another category in Mail, the app offers a rule for t
 **Own window.** The app opens in its own window (Edge, Chrome, Chromium, Brave or Vivaldi in "app mode": no tabs or address bar, its own taskbar icon, a separate profile folder under `data/window`). Switch it off in Settings > App to get a browser tab. There is only ever one copy: if you start the app again while it is open, its window comes to the front (on macOS and Linux a new window opens on the same copy). Numbers and lists redraw by themselves: the app holds one request open (`api/events`) and answers it when mail arrives, a sync or job finishes, or anything is edited.
 
 **New mail.** Several signals, because Betterbird's own new-mail event is unreliable: the add-on listens for that event on every folder, reacts when a folder's message count changes, when mail is moved or copied (filters) and when you send something, and it reads the Inbox counts every 6 seconds (a tiny local call). Each signal starts a quick check that sends only mail the app does not have yet. Safety net: it also checks on your schedule (Settings > Betterbird, every 1 minute by default, 0 = never), looking only at recent mail, so it is light. A full check runs when Betterbird starts and every 6 hours. Mail appears only after Betterbird itself has downloaded it, so keep Betterbird's own check interval short. A message you send to yourself is stored once as Sent and once as Inbox. The app sorts only the new messages; the slow whole-mailbox refresh (aliases, services, reports, links) runs at most every 10 minutes.
+
+## Sign-in codes and links
+
+When a mail with a one-time code, a link that confirms a sign-up, or a link that lets you in ("Yes, it's me", "Authorize this device", a sign-in link) arrives, a small window comes up at the bottom right, over other programs. **Copy** puts the code on the clipboard; the button opens the link in your normal browser. It does not take the keyboard from the program you are typing in. Settings > App > *Sign-in codes and links* switches it off or shows an example.
+
+- **How fast:** as fast as new mail reaches the app, plus about a second or two for the window. That is usually seconds after Betterbird has the mail, and longer when Betterbird is minimized. Betterbird has to fetch the mail first, so let it check often.
+- **What has to be running:** this app and Betterbird, both may be minimized or hidden. If either one is closed, nothing pops up. Closing the app's window stops the app unless you turn that off in Settings > App.
+- **Never for old mail:** only unread mail that your mail server received in the last 30 minutes. If the mail says the code ends sooner ("expires in 10 minutes"), that counts. The window drops a code when its time is over.
+- **With a PIN:** a locked app takes in no mail, so nothing pops up until you unlock it; locking also closes the window and forgets the codes. If you want codes while you work elsewhere, raise the idle minutes in Settings > Security. Codes shown here are not written to disk by the window.
+- **Fakes:** the window shows the sender's real address and the site the link really goes to. It warns when the mail server's sender check failed, when a known company's name comes with another address, when the text of a link names another site, and when an address is built to mislead; opening such a link takes two clicks, or is not offered at all. No warning does not mean the mail is genuine. If you did not ask for a code, leave it alone and never give it to anyone.
+- **Not shown:** mail in Spam, password reset links, and replies that quote a code. Links are recognised in English; codes also in German, French, Spanish, Italian, Portuguese and Dutch. An unusual mail can be missed; it is in your Inbox as always.
 
 ## Betterbird sync (also works with Thunderbird)
 
@@ -132,7 +153,7 @@ stays on 127.0.0.1 and is signed, not encrypted. Press "New code" to cut off a c
 Proton lets many addresses (the main one, aliases, a custom domain, SimpleLogin/Pass aliases) deliver to one mailbox, and Gmail has "+tag" addresses. The app works out which address each email was sent to and lists them nested under the main address:
 
 - **Import and profiles > Aliases card**: the main address, then each alias with its mail count, last mail, the categories and senders it mostly gets, a note, and an Open button. "Add alias" and "Not an alias" fix anything it got wrong; "Make main address" changes what the others are nested under.
-- **Mail**: the account list at the top left has the aliases under their profile (there is also an "Addresses" list under More). The one you choose stays chosen for folders, categories, search, Urgent and Drafts, and the side bar shows only its categories and counts. The × on the address above the list goes back to the whole mailbox. Rules, Reports and Tools always work on the whole mailbox. Messages show which alias they arrived at.
+- **Mail**: the account list at the top left has the aliases under their profile (there is also an "Addresses" list under Advanced). The one you choose stays chosen for folders, categories, search, Urgent and Drafts, and the side bar shows only its categories and counts. The × on the address above the list goes back to the whole mailbox. Rules, Reports and Tools always work on the whole mailbox. Messages show which alias they arrived at.
 - **Reports**: `ALIASES-<profile>.md` lists the aliases, the ones that serve a single sender, the ones quiet for over a year, and (for Proton) a Sieve filter per busy alias that files its mail by recipient.
 
 How it decides: sent mail uses the From address; received mail uses the envelope headers (`X-Original-To`, `Delivered-To`...), then To and Cc. An address counts as yours if you listed it, it is named in an envelope header, it is on your own domain, it is a +tag form of one of yours, or it was the only recipient of 3+ received emails. Older imported mail is re-read (headers only) the next time you run the rules. Mailing-list mail and BCC copies with no envelope header cannot always be traced and are shown as "could not be tied to an address".
@@ -151,7 +172,7 @@ Import and profiles has an "Accounts linked to this email" card: the online serv
 If an address that belongs to one profile appears in another profile's mail (as sender, recipient, in the subject or at the
 start of the body), the two are linked and the message that shows it is recorded. This is how you can see where a service was
 moved from email 1 to email 2. Addresses come from the profile (add old ones by hand) and from the address most mail was sent to.
-"Linked to another profile" (under More) lists those messages. Press Refresh links after changing addresses.
+"Linked to another profile" (under Advanced) lists those messages. Press Refresh links after changing addresses.
 
 ## PIN and encryption
 
@@ -176,6 +197,7 @@ a random master key is wrapped by it, so changing the PIN is instant). The app a
 - **Formatting:** paragraph styles, fonts, sizes, text colour and highlight, bold, italic, underline, strikethrough, lists, indents, alignment, links, pictures (also by pasting or dropping them into the text; click one to resize it), tables, lines, emoji, special characters and your own HTML. Undo with Ctrl+Z.
 - **Options:** priority, read receipt, delivery notice, plain text only. **Spelling** switches the red underlines.
 - **Attachments:** press *Attach* or drop files on the window. Forwarding includes the original's attachments; remove the ones you do not want.
+- **Who a reply goes to:** the sender (or their Reply-To), and for *Reply all* the others too. A reply to mail you sent goes to the people you wrote to. The app leaves an address out as "you" only when it is certain: it is listed on a profile, you added it with **Add alias**, or Betterbird can send from it. Aliases it only worked out from your mail do not count, so *Reply all* can include one of your own; add it as an alias to stop that.
 - **Replies** quote the original. Its pictures from the internet stay blocked while you write (a dashed box).
 - **Signature:** set a default and one per profile in Settings > Writing mail. It changes with From unless you edited it. The signature set in Betterbird is not used here.
 - **Drafts** are saved in this app only: with *Save* (Ctrl+S), and about every 15 seconds while you type (not while files are attached). A draft is removed once its message was sent. Find drafts under **Drafts** in the top bar.

@@ -112,6 +112,16 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     check(mv.state === "done" && now() === "-2,0,1,1", `move to a folder (${mv.state} ${mv.message})`);
     await undo(ar.id); await undo(mv.id); check(now() === "0,0,0,0", "undo of both");
     const un = mail[4].unread, rd = await change({ action: un ? "read" : "unread", ids: [mail[4].id] }); check(rd.state === "done" && (await inboxOf()).find(x => x.id === mail[4].id).unread === (un ? 0 : 1), "mark as read or unread");
+    // an invitation: answered, added to the calendar and then moved to Trash and back. The calendar and the answer stay as they are
+    const im = await J("/api/testlab/new", { count: 1, invite: "new" });
+    await send({ cmd: "arrive", messages: im.messages }); await sleep(5000);
+    const inv = (await inboxOf()).find(x => !mail.some(y => y.id === x.id)) || {}, card = async () => ((await J("/api/invite?id=" + inv.id)).items || [])[0] || {};
+    const c0 = await card(); check(c0.can_add && c0.can_answer && c0.me === "test.one@lab.example", "a new invitation can be added and answered, for the address that was invited");
+    const ia = await go({ kind: "reply", ref_id: inv.id, to: [c0.organizer], subject: "Accepted", html: "<p>Yes</p>", answer: "accepted" }), isent = state().sent[state().sent.length - 1] || {};
+    check(ia.state === "done" && isent.to === c0.organizer.addr && /text\/calendar/.test(isent.raw), `the answer goes to the organizer (${ia.state} ${ia.message || ia.error})`);
+    await J("/api/invite/add", { id: inv.id, n: 0 });
+    const it = await change({ action: "trash", ids: [inv.id], confirmed: true }), c1 = await card(), iu = await undo(it.id), c2 = await card();
+    check([c1, c2].every(x => x.in_calendar && x.answer === "accepted") && it.state === "done" && iu.state === "done", `moving the invitation to Trash and back leaves the meeting and the answer alone (${it.state}, ${iu.state})`);
     await J("/api/mailbox/option", { on: false });
     const c = await J("/api/testlab/clear", {});
     check(c.removed.length === 2, "clean-up removed both fake profiles");

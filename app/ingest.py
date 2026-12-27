@@ -17,6 +17,7 @@ import addonlink
 import changes
 import common
 import security
+import signin
 from common import connect, ingest_dir, kv_get, kv_set, load_settings, profile_ids, save_settings
 
 STATE = {"want_sync": True, "syncing": False, "last_seen": 0, "recent": {}, "heavy_at": {}}  # True at start: sync when the app runs
@@ -212,7 +213,7 @@ def push(pid, messages):
     d.mkdir(parents=True, exist_ok=True)
     conn = connect()
     new = bad = 0
-    fresh = []
+    fresh, arrived = [], []
     for m in messages:
         try:
             raw = base64.b64decode(m["raw"])
@@ -233,11 +234,13 @@ def push(pid, messages):
             new += cur.rowcount
             if cur.rowcount:
                 fresh.append(f"{pid}:{name}")
+                arrived.append((raw, row, bool(m.get("read", True))))
         except Exception:
             bad += 1
     conn.commit()
     conn.close()
     STATE["recent"].setdefault(pid, []).extend(fresh)
+    signin.offer(arrived)   # a one-time code or a "confirm" link gets its own small window
     return {"new": new, "failed": bad}
 
 
@@ -331,8 +334,8 @@ def _settle(v, now):
         v.update(state="unknown", raw=b"", message="Betterbird has not said whether this was sent. It may be waiting for you (a password, for example): show its window, and look in Sent before you send it again.")
 
 
-def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0):
-    """Queue one finished email. Called only from the Send button's request (server.py)."""
+def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0, then=None):
+    """Queue one finished email. Called only from the Send button's request (server.py). then: called once Betterbird says it was sent."""
     now = time.time()
     if now - STATE["last_seen"] > 90:
         raise ConnectionError("Betterbird is not connected, so nothing was sent. Open Betterbird (with the Email Sorter add-on) and try again.")
@@ -351,7 +354,7 @@ def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0):
             raise ConnectionError(f"{MAX_PER_10_MIN} emails were sent in the last 10 minutes. As a safety limit, wait a little before the next one.")
         _sent_at.append(now)
         cid = secrets.token_urlsafe(9)
-        OUT[cid] = {"state": "queued", "message": "", "t": now, "raw": raw, "draft": draft,
+        OUT[cid] = {"state": "queued", "message": "", "t": now, "raw": raw, "draft": draft, "then": then,
                     "head": {"id": cid, "from": sender, "to": to, "cc": cc, "bcc": bcc, "dsn": bool(dsn), "msgid": msgid, "size": len(raw),
                              "parts": (len(raw) + PART - 1) // PART, "sha256": hashlib.sha256(raw).hexdigest()}}
     wake()
@@ -406,7 +409,13 @@ def send_result(cid, ok, message):
         if not v or v["state"] not in ("delivered", "claimed", "unknown") or (ok and v["state"] == "delivered"):
             return 0
         v.update(state="done" if ok else "failed", raw=b"", message=" ".join(str(message or "").split())[:400])
-        return v["draft"] if ok else 0
+        then = v.get("then") if ok else None
+    if then:
+        try:
+            then()
+        except Exception as e:   # it was sent, whatever happens here
+            print("after sending:", e, flush=True)
+    return v["draft"] if ok else 0
 
 
 def send_status(cid):

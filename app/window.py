@@ -190,6 +190,32 @@ def open_lab(url):
     return "tab"
 
 
+SIGNIN_PROFILE = ROOT / "data" / "window-signin"
+
+
+def open_signin(url, native_failed=False):
+    """The small window with a sign-in code (signin.py): (its process, is it the app's own kind). A browser tab, the last resort, has no process."""
+    if os.name == "nt" and not native_failed and importlib.util.find_spec("webview") is not None:
+        try:
+            with open(ROOT / "data" / "window.log", "a", encoding="utf-8", errors="replace") as log:
+                return subprocess.Popen([sys.executable, str(ROOT / "signwindow.py"), url], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=0x08000000), True
+        except OSError:
+            pass
+    exe = find_browser()
+    if exe:
+        try:
+            SIGNIN_PROFILE.mkdir(parents=True, exist_ok=True)
+            cmd = [exe, f"--app={url}", f"--user-data-dir={SIGNIN_PROFILE}", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--window-size=420,420"]
+            sz = screen_size()
+            if sz:
+                cmd.append(f"--window-position={max(0, sz[0] - 436)},{max(0, sz[1] - 436)}")
+            return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), False
+        except OSError:
+            pass
+    webbrowser.open(url)
+    return None, False
+
+
 def write_instance(port, url):
     try:
         INSTANCE.parent.mkdir(parents=True, exist_ok=True)

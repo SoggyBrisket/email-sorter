@@ -34,9 +34,11 @@ from common import CONFIG_DIR, ROOT, connect, get_profile, load_settings, profil
 import auth
 import threads
 import ingest
+import invites
 import jobs
 import links
 import security
+import signin
 import sorting
 import vault
 
@@ -216,7 +218,7 @@ def list_messages(q):
     offset = max(int(q.get("offset", 0)), 0)
     w = " AND ".join(where)
     cols = ("id, account, from_name, from_addr, group_key, subject, ts, category, subcategory, source, rule_id, "
-            "confidence, risk_level, risk_types, unread, has_attach, folder, snippet, alias, thread, to_addr")
+            "confidence, risk_level, risk_types, unread, has_attach, folder, snippet, alias, thread, to_addr, rcpts")
     grouped = q.get("threads") == "1" and sqlite3.sqlite_version_info >= (3, 25, 0)
     if grouped:
         # One row per conversation: its newest message that is in this view, with how many messages the whole conversation has.
@@ -240,6 +242,9 @@ def list_messages(q):
     for r in rows:
         d = dict(r)
         d["snippet"] = (d["snippet"] or "")[:110]
+        everyone = (d.pop("rcpts") or "").split()
+        if d["folder"] in aliases.SENT and everyone:
+            d["to_addr"] = shown([t.lstrip("*") for t in everyone])
         d["risk_types"] = json.loads(d["risk_types"]) if d["risk_types"] else []
         if grouped:
             d["tcount"] = max(1, sizes.get((d["account"], d["thread"]), 1)) if d.get("thread") else 1
@@ -319,13 +324,14 @@ def recipients_of(b):
     return to, cc, bcc
 
 
-def own_addresses(conn, account):
-    """Every address of yours the app knows: this profile's, the others', and what Betterbird can send from."""
+def own_addresses(account):
+    """The addresses that are certainly yours: listed on a profile, added by hand, or one Betterbird can send from.
+    Not the aliases the app worked out from the mail (aliases.mine_set): those can be other people, and replies depend on this."""
     out = {i["email"] for i in ingest.identities()}
     for p in load_settings()["profiles"]:
         out |= {str(a).lower() for a in p.get("addresses", [])}
     if account:
-        out |= set(aliases.sender_options(conn, account, None))
+        out |= set(aliases.conf(account)["add"])
     return out
 
 
@@ -362,7 +368,7 @@ def write_start(q):
             return dict(senders_for(conn, acct if acct in profile_ids() else "", [q.get("alias") or ""], answering=False), to=[], cc=[], subject="", quote="", files=[])
         row = _row(int(q.get("id") or 0))
         try:
-            out = outgoing.begin(row, read_raw(row), kind, own_addresses(conn, row["account"]))
+            out = outgoing.begin(row, read_raw(row), kind, own_addresses(row["account"]))
         except outgoing.TooLarge:
             raise ApiError("This email is too long to quote. Reply to it in Betterbird.", 400)
         return dict(out, **senders_for(conn, row["account"], [row["alias"] or ""]))
@@ -406,15 +412,57 @@ def send_mail(b):
         if kind == "forward":
             irt = ""
     rt = people_of(b.get("reply_to") or "", "Reply-To")
+    answer = None
+    if b.get("answer"):
+        if kind != "reply" or not b.get("ref_id"):
+            raise ApiError("The invitation this answers is no longer here, so nothing was sent.", 400)
+        conn = connect(check=False)
+        try:
+            answer = invites.reply(read_raw(row), str(b["answer"]), sender, who["name"], own_addresses(row["account"]), [row["alias"], row["to_addr"]])
+        except ValueError as e:
+            raise ApiError(str(e), 400)
+        finally:
+            conn.close()
+        if answer["to"].lower() not in [p["addr"].lower() for p in to]:
+            raise ApiError(f"The answer to an invitation has to go to its organizer: add {answer['to']} to To.", 400)
     try:
         m = outgoing.build({"addr": sender, "name": who["name"]}, to, cc, bcc, str(b.get("subject") or "")[:900], b.get("html"), all_files(b), reply_to=rt[0]["addr"] if rt else "",
-                           plain=bool(b.get("plain")), priority=str(b.get("priority") or ""), receipt=bool(b.get("receipt")), in_reply_to=irt, references=refs)
+                           plain=bool(b.get("plain")), priority=str(b.get("priority") or ""), receipt=bool(b.get("receipt")), in_reply_to=irt, references=refs, answer=answer["ics"] if answer else b"")
         only = lambda ps: [p["addr"] for p in ps]
-        return {"id": ingest.request_send(m["raw"], m["id"], sender, only(to), only(cc), only(bcc), dsn=bool(b.get("dsn")), draft=int(b.get("draft") or 0))}
+        return {"id": ingest.request_send(m["raw"], m["id"], sender, only(to), only(cc), only(bcc), dsn=bool(b.get("dsn")), draft=int(b.get("draft") or 0),
+                                          then=(lambda: _with_db(invites.answered, answer["done"])) if answer else None)}
     except ConnectionError as e:
         raise ApiError(str(e), 409)
     except ValueError as e:
         raise ApiError(str(e), 400)
+
+
+def _with_db(fn, *args):
+    """Runs fn(conn, ...) and keeps what it changed, all of it or nothing."""
+    conn = connect(check=False)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return fn(conn, *args)
+    finally:
+        conn.close()
+
+
+def invite_show(mid):
+    """The meeting invitation in an email, and what your calendar has of it."""
+    row = _row(mid)
+    conn = connect(check=False)
+    try:
+        return invites.show(conn, row, read_raw(row), own_addresses(row["account"]), read_raw)
+    finally:
+        conn.close()
+
+
+def invite_change(b, fn):
+    """The buttons on an invitation: add to the calendar (or change what is there), take out of it."""
+    r = _with_db(fn, read_raw(_row(int(b.get("id") or 0))), int(b.get("n") or 0))
+    agenda.kick()
+    return r
 
 
 def contacts_for(q):
@@ -566,6 +614,20 @@ def read_raw(row):
         return f.read()
 
 
+def shown(addrs, most=10):
+    """Addresses for a line on the screen."""
+    return ", ".join(addrs[:most]) + (f" and {len(addrs) - most} more" if len(addrs) > most else "")
+
+
+def to_line(row, raw):
+    """Who a message was addressed to. to_addr holds one address and is empty when there are several, so those are read from the message."""
+    if row["to_addr"] and len((row["rcpts"] or "").split()) < 2:
+        return row["to_addr"]
+    import outgoing
+    from mailparse import parse_bytes
+    return shown([p["addr"] for p in outgoing._people_of(parse_bytes(raw[:aliases.HEAD_BYTES], headers_only=True), "To")]) or row["to_addr"]
+
+
 def message_detail(mid, remote):
     import mailview
     conn = connect(check=False)
@@ -582,11 +644,12 @@ def message_detail(mid, remote):
     conn.close()
     return {"mentions": mentions, "profile_name": (get_profile(row["account"]) or {}).get("name", row["account"]), "id": row["id"], "account": row["account"], "from_name": row["from_name"], "from_addr": row["from_addr"],
             "reply_to": row["reply_to"], "can_reply_all": len((row["rcpts"] or "").split()) > 1,
-            "group_key": row["group_key"], "to": row["to_addr"], "alias": row["alias"], "rcpts": [t.lstrip("*") for t in (row["rcpts"] or "").split()], "subject": row["subject"], "ts": row["ts"], "labels": labels,
+            "group_key": row["group_key"], "to": to_line(row, raw), "alias": row["alias"], "rcpts": [t.lstrip("*") for t in (row["rcpts"] or "").split()], "subject": row["subject"], "ts": row["ts"], "labels": labels,
             "folder": row["folder"], "category": row["category"], "subcategory": row["subcategory"], "source": row["source"],
             "rule_id": row["rule_id"], "confidence": row["confidence"], "risk_level": row["risk_level"],
             "risk_types": json.loads(row["risk_types"] or "[]"), "risk_reasons": row["risk_reasons"], "risk_ack": row["risk_ack"],
             "auth": row["auth"], "has_unsub": row["has_unsub"], "list_id": row["list_id"],
+            "has_cal": bool(row["has_cal"]) or any(a["name"].lower().endswith(".ics") for a in view["attachments"]),
             "frame": mailview.frame_document(view["body_html"], allow), "blocked_images": view["blocked_images"],
             "attachments": view["attachments"], "headers": view["headers"], "unread": row["unread"], "mailbox": changes.for_message(row),
             "proton_meta": json.loads(row["extra"]) if row["extra"] else None}
@@ -1251,7 +1314,7 @@ def route(method, path, q, b, req=None):
         return {"opened": window.open_lab(url), "url": url}
     if method == "POST" and path == "testlab/new":
         import testlab
-        return testlab.arrive(b.get("count", 1), bool(b.get("silent")))
+        return testlab.arrive(b.get("count", 1), bool(b.get("silent")), b.get("invite"))
     if method == "POST" and path == "testlab/clear":
         return testlab_clear()
     if method == "POST" and path == "messages/category":
@@ -1352,6 +1415,10 @@ def route(method, path, q, b, req=None):
         return agenda.save(b)
     if method == "POST" and path == "calendar/mark":
         return agenda.mark(b.get("id"), b.get("occ"), str(b.get("action") or ""), b.get("minutes"))
+    if g and path == "invite":
+        return invite_show(int(q.get("id") or 0))
+    if method == "POST" and path in ("invite/add", "invite/remove"):
+        return invite_change(b, invites.add if path == "invite/add" else invites.remove)
     if method == "DELETE" and path.startswith("calendar/"):
         return agenda.delete(path[9:])
     if method == "POST" and path == "calendar/test":
@@ -1359,6 +1426,13 @@ def route(method, path, q, b, req=None):
         if not toasts.available():
             raise ApiError("On this system reminders are shown inside the app only.")
         return toasts.show("This is a test", "Reminders from the Email Sorter calendar look like this.")
+    # ----- the small window with a sign-in code or link -----
+    if g and path == "signin/cards":
+        return signin.listing()
+    if method == "POST" and path == "signin/dismiss":
+        return signin.dismiss(int(b["id"]) if b.get("id") else None)
+    if method == "POST" and path == "signin/example":
+        return signin.sample()
     # ----- drafts and address suggestions -----
     if g and path == "contacts":
         return contacts_for(q)
@@ -1697,6 +1771,7 @@ def shutdown(code=0):
                 print("calendar:", e, flush=True)
             if vault.enabled():
                 security.lock()
+            signin.close()
             window.close_own()   # an open window would only show a page that no longer works, and would keep an update waiting
         finally:
             os._exit(code)
@@ -1740,6 +1815,7 @@ def main(open_browser=True):
     if open_browser and not os.environ.get("SORTER_NO_BROWSER"):
         window.WINDOW["url"] = lambda: f"http://127.0.0.1:{port}/" + ("" if vault.enabled() else f"?k={auth.new_extra_key()}")
         window.write_instance(port, url)
+        signin.STATE["base"] = f"http://127.0.0.1:{port}"
 
         def _open():
             if window.show() != "tab":
