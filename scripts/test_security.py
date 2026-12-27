@@ -930,7 +930,7 @@ class Store:
         (folder / "store.py").write_text(STORE)
 
     def run(self, code):
-        r = subprocess.run([sys.executable, "-c", "from store import *\n" + code], cwd=self.app, capture_output=True, text=True, timeout=120)
+        r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, '.')\nfrom store import *\n" + code], cwd=self.app, capture_output=True, text=True, timeout=120)
         return r.returncode, r.stdout.splitlines()[-1] if r.returncode == 0 and r.stdout else r.stderr.strip()[-300:]
 
     def reset(self, saved=None):
