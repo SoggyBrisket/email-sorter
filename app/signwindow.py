@@ -102,7 +102,12 @@ def before_show():
     dbg('before_show', threading.get_ident())
     hwnd = find_hwnd()
     if hwnd:
+        import ctypes
+        v = ctypes.c_uint()
+        winapi.user32().SystemParametersInfoW(0x2000, 0, ctypes.byref(v), 0)
+        dbg('locktimeout', v.value, 'ours', winapi.user32().GetForegroundWindow() == hwnd)
         winapi.no_taskbar_button(hwnd)
+        dbg('after style', winapi.user32().GetForegroundWindow() == hwnd)
         winapi.show_quietly(hwnd)   # first, so that pywebview's own way, which activates it, finds it shown already
         dbg('shown quietly')
 
