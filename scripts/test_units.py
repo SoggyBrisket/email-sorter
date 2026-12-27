@@ -102,6 +102,17 @@ def calendar_checks():
         r = toasts.sync(add[1:3])
         check(sorted(r["tags"]) == sorted(a["tag"] for a in add[1:3]), "calendar: Windows gives back the ones that are not wanted any more")
         check(toasts.sync([])["tags"] == [], "calendar: and all of them")
+        toasts.sync([{"tag": "soon", "at": int(time.time()) + 8, "title": "Email Sorter test", "text": "It comes with nothing of the app running."}])
+        end, seen = time.time() + 40, []
+        while time.time() < end and "soon" not in seen:
+            time.sleep(4)
+            try:
+                seen = toasts.shown()
+            except RuntimeError as e:
+                seen = [str(e)]
+        check("soon" in seen, f"calendar: Windows puts up a reminder by itself when its time comes {seen}")
+        import winapi
+        check(toasts.turned_off(winapi.APP_ID) == "", "calendar: notifications that were never turned off count as on")
 
 
 def main():

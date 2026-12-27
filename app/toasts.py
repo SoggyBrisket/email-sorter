@@ -49,7 +49,7 @@ function Make($r) {
 
 $failed = 0; $why = ''
 if ($job.show) { $notifier.Show((New-Object Windows.UI.Notifications.ToastNotification (Make $job.show))) }
-else {
+elseif (-not $job.look) {
   $want = @{}; foreach ($r in @($job.add)) { if ($r) { $want[$r.tag] = $r } }
   $keep = @{}; foreach ($k in @($job.keep)) { if ($k) { $keep[$k] = 1 } }
   foreach ($s in @($notifier.GetScheduledToastNotifications())) {
@@ -65,9 +65,10 @@ else {
     } catch { if ($r.at -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { $failed++; $why = $_.Exception.Message } }
   }
 }
-$setting = 'Unknown'; try { $setting = [string]$notifier.Setting } catch { }
+$setting = ''; try { $setting = [string]$notifier.get_Setting() } catch { $setting = '' }
+$seen = @(); if ($job.seen) { $seen = @([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($job.app) | Where-Object { $_.Group -eq $job.group } | ForEach-Object { $_.Tag }) }
 $tags = @(@($notifier.GetScheduledToastNotifications()) | Where-Object { $_.Group -eq $job.group } | ForEach-Object { $_.Tag })
-[Console]::Out.Write((ConvertTo-Json -Compress @{ setting = $setting; tags = $tags; failed = $failed; why = $why }))
+[Console]::Out.Write((ConvertTo-Json -Compress @{ setting = $setting; tags = $tags; seen = $seen; failed = $failed; why = $why }))
 } catch { [Console]::Out.Write((ConvertTo-Json -Compress @{ error = $_.Exception.Message })) }
 """
 
@@ -98,6 +99,25 @@ def _run(job):
     if res.get("error"):
         raise RuntimeError(res["error"][:400])
     return res
+
+
+def turned_off(app_id):
+    """Which switch in Windows' own Settings > System > Notifications is off: "user" (all notifications), "app" (this app's) or ""."""
+    import winreg
+    base = "Software\\Microsoft\\Windows\\CurrentVersion\\"
+    for key, name, who in ((base + "PushNotifications", "ToastEnabled", "user"), (base + "Notifications\\Settings\\" + app_id, "Enabled", "app")):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+                if winreg.QueryValueEx(k, name)[0] == 0:
+                    return who
+        except OSError:   # never changed, so it is on
+            pass
+    return ""
+
+
+def shown():
+    """Tags of this copy's reminders that Windows has put up and that are still in its notification centre."""
+    return _run({"show": None, "seen": True, "look": True})["seen"]
 
 
 def sync(add, keep=()):

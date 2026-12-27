@@ -63,7 +63,7 @@ async function drawCalendar() {
 
 /* says so when reminders will not reach you outside the app */
 function calNotice(n) {
-  const off = { DisabledForUser: 'Notifications are turned off in Windows', DisabledForApplication: 'Notifications for Email Sorter are turned off in Windows', DisabledByGroupPolicy: 'Notifications are turned off on this computer by its administrator' }[n.setting];
+  const off = { user: 'Notifications are turned off in Windows', app: 'Notifications for Email Sorter are turned off in Windows', policy: 'Notifications are turned off on this computer by its administrator' }[n.off];
   const msg = !n.windows ? 'On this system reminders are shown only while Email Sorter is open. Ones you missed are shown when you open it.'
     : n.error ? `Windows did not take your reminders, so they are shown only while Email Sorter is open. (${n.error})`
       : off ? `${off}, so reminders are shown only while Email Sorter is open. You can change that in Windows: Settings > System > Notifications.` : '';

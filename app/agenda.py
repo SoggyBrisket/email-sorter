@@ -300,7 +300,11 @@ _wake, _started, _busy = threading.Event(), [], threading.Lock()
 
 def status():
     """For the page: do reminders reach you when the app is closed? If not, why not."""
-    return {"windows": toasts.available(), **STATE}
+    off = ""
+    if toasts.available():
+        import winapi
+        off = toasts.turned_off(winapi.APP_ID) or {"DisabledForUser": "user", "DisabledForApplication": "app", "DisabledByGroupPolicy": "policy"}.get(STATE["setting"], "")
+    return {"windows": toasts.available(), "off": off, "error": STATE["error"]}
 
 
 def _tag(at, it, d, private):
