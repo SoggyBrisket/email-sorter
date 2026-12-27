@@ -70,6 +70,8 @@ jobs:
         run: node scripts/test_addon.js
       - name: Add-on refuses a program that took over the app's port
         run: node scripts/test_addon_link.js
+      - name: Clicking through mail quickly opens the last one
+        run: node scripts/test_open_mail.js
       - name: Python checks (ruff.toml)
         run: |
           python3 -m venv .lint && .lint/bin/pip install -q --disable-pip-version-check --require-hashes -r scripts/dev.lock && .lint/bin/ruff check app scripts
