@@ -6,7 +6,8 @@ every pending email in that group. Your own rules and anything you sorted by han
 
 Two providers (Settings > AI):
   anthropic  uses the Claude API (needs ANTHROPIC_API_KEY in the environment that started the app)
-  ollama     runs fully offline against a local Ollama server, nothing leaves your machine
+  ollama     runs offline against a local Ollama server, nothing leaves your machine. An address on another
+             computer is refused, unless reply.allow_remote_model is on (Settings > Writing mail)
 
 What is sent to the provider: sender address/name, a few subjects, an optional ~150 character
 body preview (Settings > AI > send_snippets), and for Gmail the labels you already have on the mail.
@@ -17,7 +18,7 @@ import os
 import re
 import urllib.request
 
-from common import connect, kind_of, load_settings, open_ollama, profile_ids, set_job, should_stop
+from common import connect, is_local, kind_of, load_settings, open_ollama, profile_ids, set_job, should_stop
 from report import one_line
 
 PENDING = ("ai_checked=0 AND account=? AND source IS NOT 'manual' AND source IS NOT 'user' "
@@ -88,7 +89,19 @@ def build_prompt(taxonomy, payload):
             + "\n\nSender groups:\n" + json.dumps(payload, ensure_ascii=False))
 
 
+class RemoteOllama(RuntimeError):
+    """The Ollama address is on another computer, and that is not allowed."""
+
+
+def check_ollama_address(cfg):
+    """The same switch as for replies (replies.ollama_chat). It is read each time, so switching it off also stops a running job."""
+    if not is_local(cfg["ollama_url"]) and not load_settings()["reply"].get("allow_remote_model"):
+        raise RemoteOllama("Sorting with Ollama only uses an AI on this computer. The Ollama address is not local, so nothing was sent to it. "
+                           "Change it in Settings > AI, or allow it in Settings > Writing mail.")
+
+
 def ask_ollama(cfg, prompt):
+    check_ollama_address(cfg)
     body = json.dumps({"model": cfg["ollama_model"], "system": SYSTEM, "prompt": prompt, "stream": False, "format": "json",
                        "options": {"temperature": 0}}).encode()
     req = urllib.request.Request(cfg["ollama_url"].rstrip("/") + "/api/generate", body, {"Content-Type": "application/json"})   # noqa: S310 (open_ollama checks it)
@@ -106,6 +119,7 @@ def ask_ollama(cfg, prompt):
 def make_asker(cfg, log):
     """-> function(prompt) -> list of dicts"""
     if cfg["provider"] == "ollama":
+        check_ollama_address(cfg)   # before the job starts, not after a few failed groups
         return lambda prompt: ask_ollama(cfg, prompt)
     import deps
     deps.ensure_requirements(log)
@@ -160,6 +174,8 @@ def run(account, job_key=None):
             try:
                 results = {int(d["id"]): d for d in ask(build_prompt(existing_taxonomy(conn, account), build_payload(conn, account, batch, cfg)))}
                 break
+            except RemoteOllama:
+                raise
             except Exception as exc:
                 last_error = str(exc)[:80]
         if results is None:

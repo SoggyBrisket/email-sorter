@@ -140,7 +140,7 @@ async function appPage(page) {
 
 async function ai(page) {
   const a = S.st.settings.ai, info = S.st.ai;
-  const prov = h('select', {}, [['anthropic', 'Claude API (online)'], ['ollama', 'Ollama (offline, on this computer)']].map(([v, l]) => h('option', { value: v, selected: a.provider === v }, l)));
+  const prov = h('select', {}, [['anthropic', 'Claude API (online)'], ['ollama', 'Ollama (on this computer)']].map(([v, l]) => h('option', { value: v, selected: a.provider === v }, l)));
   prov.addEventListener('change', guard(() => saveSettings({ ai: { provider: prov.value } }).then(() => VIEWS.settings())));
   const out = h('div', { class: 'small' });
   page.append(h('div', { class: 'card col' }, h('h3', {}, 'AI step'),
@@ -149,7 +149,7 @@ async function ai(page) {
     a.provider === 'anthropic' ? [textField('Model', a.model, v => saveSettings({ ai: { model: v } })),
       h('div', { class: 'small' }, `API key: ${info.key_set ? 'found in the environment' : 'NOT set. Start the app from a terminal where ANTHROPIC_API_KEY is set.'} · anthropic package: ${info.sdk_installed ? 'installed' : 'downloads on first use'}`)]
       : [textField('Ollama address', a.ollama_url, v => saveSettings({ ai: { ollama_url: v } })), textField('Ollama model', a.ollama_model, v => saveSettings({ ai: { ollama_model: v } }), 'For example llama3.1:8b. Run "ollama pull" for it first.'),
-        h('div', { class: 'small muted' }, 'Runs fully offline. Nothing leaves this computer.')],
+        h('div', { class: 'small muted' }, 'Runs offline: nothing leaves this computer. An address on another computer is refused, unless you allow it in Settings > Writing mail. That switch covers sorting as well as replies: sender addresses, subjects and previews are then sent to that computer.')],
     h('div', { class: 'grid2' }, numField('Sender groups per request', a.groups_per_call, v => saveSettings({ ai: { groups_per_call: v } })), numField('Sample subjects per sender', a.samples_per_group, v => saveSettings({ ai: { samples_per_group: v } }))),
     checkField('Send a short body preview (about 150 characters) with each sender', a.send_snippets, v => saveSettings({ ai: { send_snippets: v } })),
     a.provider === 'anthropic' ? h('div', { class: 'small', style: 'color:var(--warn)' }, 'With the Claude API, sender addresses, sample subjects and previews are sent online. Choose Ollama to keep everything local.') : null,
@@ -285,7 +285,7 @@ async function replies(page) {
     h('div', { class: 'card col' }, h('h3', {}, 'Local AI for writing replies'),
       h('p', { class: 'lead', style: 'margin:0' }, 'Uses Ollama on this computer, so the email you are answering never leaves it. Install Ollama, then run for example: ollama pull llama3.1:8b. The address comes from Settings > AI.'),
       textField('Model for replies (empty = the Ollama model from Settings > AI)', r.model, v => saveSettings({ reply: { model: v } })),
-      checkField('Allow an Ollama address that is not on this computer (the email is sent there)', r.allow_remote_model, v => saveSettings({ reply: { allow_remote_model: v } })),
+      checkField('Allow an Ollama address that is not on this computer, for replies and for the AI sort step (mail data is sent there)', r.allow_remote_model, v => saveSettings({ reply: { allow_remote_model: v } })),
       h('div', { class: 'row' }, h('button', { onclick: guard(async () => { test.textContent = 'Testing…'; const t = await api('reply/ai-test'); test.textContent = t.ok ? `${t.message} Sample: ${t.sample}` : t.message; test.style.color = t.ok ? '' : 'var(--bad)'; }) }, 'Test the AI'), test)),
     templatesCard(data));
 }
