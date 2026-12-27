@@ -163,22 +163,9 @@ def no_taskbar_button(hwnd):
     u.SetWindowLongW(hwnd, -20, (style & ~0x40000) | 0x80 | 0x08000000)   # not WS_EX_APPWINDOW; WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE
 
 
-_hooks = []
-
-
-def never_activate():
-    """From now on no window of the calling thread becomes the active one, so it cannot take the keyboard from another program. (The "no activate"
-    window style alone only covers mouse clicks: opening the window would still activate it.)"""
-    u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
-    PROC = ctypes.WINFUNCTYPE(wintypes.LPARAM, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-    u.SetWindowsHookExW.argtypes, u.SetWindowsHookExW.restype = [ctypes.c_int, PROC, wintypes.HINSTANCE, wintypes.DWORD], wintypes.HANDLE
-    u.CallNextHookEx.argtypes, u.CallNextHookEx.restype = [wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM], wintypes.LPARAM
-
-    def hook(code, wparam, lparam):
-        print("DBG cbt", code, wparam, flush=True) if code in (5, 9) else None
-        return 1 if code == 5 else u.CallNextHookEx(None, code, wparam, lparam)   # HCBT_ACTIVATE: 1 = do not
-    proc = PROC(hook)
-    _hooks.append((proc, u.SetWindowsHookExW(5, proc, None, k.GetCurrentThreadId())))   # WH_CBT; kept, because Windows goes on calling it
+def show_quietly(hwnd):
+    """Show a window without making it the active one: the keyboard stays with the program you are typing in."""
+    user32().ShowWindow(hwnd, 4)   # SW_SHOWNOACTIVATE
 
 
 def allow_foreground():
