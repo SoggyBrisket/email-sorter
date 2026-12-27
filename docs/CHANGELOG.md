@@ -2,7 +2,7 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
-## Unreleased
+## 2026.12.27.2
 Needs add-on 1.16.0 for the new part. Everything else keeps working with 1.15.0.
 - **Fixed: Reply and Reply all could go to the wrong people.** The app works out which addresses are your aliases, and sometimes takes somebody else's for yours. A reply to that person then started with your own address in To, and Reply all could leave people out. Replies now rely only on addresses that are certainly yours: listed on a profile, added by you, or ones Betterbird can send from. The guesses are still used for sorting and the alias list.
 - If one of your own aliases now appears in a Reply all, add it once with **Add alias** (Import and profiles > Aliases).
