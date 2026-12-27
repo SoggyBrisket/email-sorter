@@ -162,16 +162,16 @@ VIEWS.mail = async function () {
       h('div', { class: 'l3' }, m.category ? chip(m.category, m.subcategory) : h('span', { class: 'pill' }, 'not sorted'), m.risk_level ? lvPill(m.risk_level) : null, m.has_attach ? '📎' : null, prim && m.alias && m.alias !== prim && !curAlias() ? h('span', { class: 'pill', title: 'Sent to this alias' }, '↳ ' + m.alias.split('@')[0]) : null, !a() ? h('span', { class: 'pname' }, pname(m.account)) : null))));
     if (rows.length < total) appendAll(sc, h('div', { class: 'more', style: 'padding:10px;text-align:center' }, h('button', { onclick: () => load(false) }, `Load more (${fmt(total - rows.length)} left)`)));
   }
-  async function open(id, remote) {
+  const opening = newestOnly();
+  function open(id, remote) {
     M.sel = id; list.querySelectorAll('.msg-row[data-id]').forEach(r => r.classList.toggle('on', +r.dataset.id === id));
-    const m = await guard(() => api(`message?id=${id}&remote=${remote ? 1 : 0}`))(); if (!m) return;
-    drawReader(m, remote);
+    opening(() => api(`message?id=${id}&remote=${remote ? 1 : 0}`), m => drawReader(m, remote));
   }
   async function drawThread(m, box) {
     const t = await api('thread?id=' + m.id).catch(() => null);
     if (!t || t.messages.length < 2 || !box.isConnected) { box.remove(); return; }
     const ids = new Set(t.messages.map(x => x.id));
-    list.querySelectorAll('.msg-row[data-id]').forEach(r => r.classList.toggle('on', ids.has(+r.dataset.id)));
+    if (M.sel === m.id) list.querySelectorAll('.msg-row[data-id]').forEach(r => r.classList.toggle('on', ids.has(+r.dataset.id)));
     appendAll(box, h('div', { class: 'thr-head small muted' }, `Conversation: ${t.messages.length} messages`),
       t.messages.map(x => h('div', { class: 'thr-item' + (x.id === m.id ? ' on' : ''), title: x.subject || '', onclick: () => { if (x.id !== m.id) open(x.id); } },
         h('span', {}, ['sent', 'drafts'].includes(x.folder) ? 'You' : (x.from_name || x.from_addr || '?'), x.unread ? ' •' : ''), h('span', { class: 'muted' }, x.snippet || x.subject || ''), h('span', { class: 'muted' }, when(x.ts)))));

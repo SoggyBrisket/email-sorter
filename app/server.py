@@ -941,6 +941,7 @@ class Handler(BaseHTTPRequestHandler):
     _body_done = True    # False while the request's body has not been read off the connection
     server_version = "EmailSorter"
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True   # head and body are written separately; without this the system holds the body back (about 40 ms per answer on Linux)
     timeout = 60         # seconds a connection may stall while sending us something (long polls do not read, so they are not affected)
 
     def log_message(self, *a):

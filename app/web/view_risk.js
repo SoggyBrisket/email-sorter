@@ -13,15 +13,16 @@ VIEWS.risk = async function () {
   const sync = () => { bulk.disabled = !picked.size; bulk.textContent = (F.ack === '1' ? 'Mark unhandled' : 'Mark handled') + (picked.size ? ` (${picked.size})` : ''); };
   r.rows.forEach(m => {
     const cb = h('input', { type: 'checkbox', onclick: e => { e.stopPropagation(); e.target.checked ? picked.add(m.id) : picked.delete(m.id); sync(); } });
-    list.append(h('div', { class: 'risk-row', onclick: () => show(m.id, list) }, cb,
+    list.append(h('div', { class: 'risk-row', onclick: () => show(m.id) }, cb,
       h('div', { class: 'rr-main' },
         h('div', { class: 'rr-top' }, lvPill(m.risk_level), h('span', { class: 'rr-from' }, m.from_name || m.from_addr), h('span', { class: 'small muted rr-when' }, when(m.ts))),
         h('div', { class: 'rr-subj' }, m.subject || '(no subject)'),
         h('div', { class: 'cat', title: m.category ? `${m.category} / ${m.subcategory}` : '' }, (m.category ? `${m.category} / ${m.subcategory}` : 'not sorted') + ' · ' + pname(m.account)),
         m.risk_reasons ? h('div', { class: 'why' }, m.risk_reasons) : null)));
   });
-  async function show(id, listEl) {
-    const m = await guard(() => api('message?id=' + id))(); if (!m) return;
+  const opening = newestOnly();
+  const show = id => opening(() => api('message?id=' + id), draw);
+  function draw(m) {
     reader.innerHTML = ''; const f = h('iframe', { sandbox: 'allow-popups allow-popups-to-escape-sandbox', title: 'Message body' }); f.srcdoc = m.frame;
     reader.append(h('div', { class: 'alert lv' + m.risk_level }, h('b', {}, lvName[m.risk_level].toUpperCase()), h('span', {}, m.risk_reasons || '')),
       h('div', { class: 'meta' }, h('h2', {}, m.subject), h('div', {}, `${m.from_name || ''} <${m.from_addr}>`), h('div', { class: 'small muted' }, new Date(m.ts * 1000).toLocaleString()),
@@ -73,8 +74,9 @@ async function riskBreaches(v, F) {
   const sel = (key, opts) => h('select', { style: 'width:auto', onchange: e => { B[key] = e.target.value; VIEWS.risk(); } }, opts.map(([val, l]) => h('option', { value: val, selected: B[key] === val }, l)));
   const chip = (t, cls) => h('span', { class: 'chip', style: `margin:0 4px 4px 0;--h:${cls === 'soft' ? 150 : 25}` }, t);
   const mark = guard(async (ids, ack) => { await api('risk/ack', { body: { ids, ack } }); await refresh(); VIEWS.risk(); });
-  async function show(m) {
-    const d = await guard(() => api('message?id=' + m.id))(); if (!d) return;
+  const opening = newestOnly();
+  const show = m => opening(() => api('message?id=' + m.id), draw);
+  function draw(d) {
     reader.innerHTML = ''; const f = h('iframe', { sandbox: 'allow-popups allow-popups-to-escape-sandbox', title: 'Message body' }); f.srcdoc = d.frame;
     reader.append(h('div', { class: 'alert lv2' }, h('b', {}, 'CHECK BEFORE ACTING'), h('span', {}, 'Fake breach notices are a common scam. Do not use links or phone numbers in the email: open the company site yourself, and never send a password by reply.')),
       h('div', { class: 'meta' }, h('h2', {}, d.subject), h('div', {}, `${d.from_name || ''} <${d.from_addr}>`), h('div', { class: 'small muted' }, new Date(d.ts * 1000).toLocaleString()),
