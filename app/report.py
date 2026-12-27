@@ -15,11 +15,12 @@ from xml.sax.saxutils import quoteattr
 
 import common
 from common import CONFIG_DIR, connect, get_profile, kind_of, load_settings, output_dir, profile_ids, read_json, set_job
+from engine import _as_list
 from mailparse import safe_sender
 from sorting import user_rules
 
 NO_FILTER = {"Junk", "Sent", "Personal", "Mail System"}
-SENSITIVE_KEYS = {"domain_is", "from_contains", "subject_contains", "list_id_contains"}
+FILTER_KEYS = {"domain_is": "sender domain", "from_contains": "sender address", "subject_contains": "subject", "list_id_contains": "mailing list ID"}
 LEVEL = {3: "critical", 2: "high", 1: "medium"}
 
 
@@ -89,17 +90,56 @@ def plan_filters(conn, account, settings):
     return targets
 
 
-def user_rule_filters(account):
-    """Your own rules that can be written as a filter (sender, domain, subject or list)."""
-    out = []
-    for r in user_rules():
-        m, accts = r.get("match") or {}, r.get("accounts")
-        if r.get("enabled", True) is False or (accts and account not in accts):
-            continue
-        if set(m) - SENSITIVE_KEYS or not m:
-            continue
-        out.append(r)
+class NoFilter(Exception):
+    """Why a rule can't be written as a filter. A filter that moves more than the rule does is worse than none."""
+
+
+def filter_values(cond):
+    """The conditions of a rule as {key: [text, ...]}: every key has to fit, any one of its texts is enough."""
+    out = {}
+    for key, val in cond.items():
+        if key not in FILTER_KEYS:
+            raise NoFilter(f"a filter can't check {code(key)}")
+        words = [str(w) for w in _as_list(val) if str(w)]
+        if not words:
+            raise NoFilter(f"the {FILTER_KEYS[key]} is empty")
+        out[key] = [w for w in words if not BREAKS.search(w)]   # sender, subject and list are one line in the app, so these never fit
+        if not out[key]:
+            raise NoFilter(f"the {FILTER_KEYS[key]} holds a line break, which no email has there")
     return out
+
+
+def rule_title(rule):
+    return one_line(rule.get("name") or rule.get("id") or "Rule")
+
+
+def user_rule_filters(account, write):
+    """Your own rules as filters. write(match, exclude) returns the filter and what it had to leave out, or raises NoFilter.
+    -> [(rule, filter)], [(rule name, why it has no filter or a narrower one)]"""
+    done, notes = [], []
+    for r in user_rules():
+        accts = r.get("accounts")
+        if r.get("enabled", True) is False or (accts and account not in accts and kind_of(account) not in accts):
+            continue
+        title = rule_title(r)
+        try:
+            if not r.get("match"):
+                raise NoFilter("it has no conditions")
+            written, missing = write(filter_values(r["match"]), filter_values(r.get("exclude") or {}))
+        except NoFilter as why:
+            notes.append((title, f"no filter, because {why}."))
+            continue
+        done.append((r, written))
+        if missing:
+            notes.append((title, "the filter leaves out " + ", ".join(code(w) for w in missing) + ", because the search can't find it."))
+    return done, notes
+
+
+def notes_md(notes):
+    if not notes:
+        return []
+    return ["", "## Your rules that a filter can't follow", "", "They keep working in the app. A filter for them would move the wrong mail, so there is none, or a narrower one.", ""] + [
+        f"- **{title}**: {why}" for title, why in notes]
 
 
 def chunked(items, size):
@@ -124,16 +164,42 @@ def sieve_tests(domains=(), addresses=(), subjects=(), lists=()):
     return tests
 
 
-def sieve_block(title, tests, folder):
+def cased(words):
+    """Sieve ignores upper and lower case for A to Z only, so other letters are listed in the usual ways to write them."""
+    out = []
+    for w in words:
+        out += [w] if w.isascii() else [w] + [v for v in (w.lower(), w.upper(), w.capitalize(), w.title()) if len(v) == len(w)]
+    return list(dict.fromkeys(out))
+
+
+def sieve_rule(match, exclude):
+    """The tests for one of your rules. All of them have to be true."""
+    if any(w.lower() != w.upper() and not w.isascii() for words in exclude.values() for w in words):
+        raise NoFilter("its exception has letters that Proton compares by upper and lower case")
+
+    def tests(cond):
+        out = []
+        if "domain_is" in cond:
+            out += sieve_tests(domains=[re.sub(r"([*?\\])", r"\\\1", d) for d in cond["domain_is"]])   # a * is not a wildcard in a rule
+        if "from_contains" in cond:
+            out.append(f'address :contains "from" {sieve_list(cased(cond["from_contains"]))}')
+        return out + sieve_tests(subjects=cased(cond.get("subject_contains", [])), lists=cased(cond.get("list_id_contains", [])))
+    out, veto = tests(match), tests(exclude)
+    if veto:
+        out.append("not " + (veto[0] if len(veto) == 1 else f"allof ({', '.join(veto)})"))
+    return out, []
+
+
+def sieve_block(title, tests, folder, join="anyof"):
     body = ",\n    ".join(tests)
-    cond = f"anyof (\n    {body}\n)" if len(tests) > 1 else tests[0]
+    cond = f"{join} (\n    {body}\n)" if len(tests) > 1 else tests[0]
     return ["```sieve", 'require ["fileinto"];', f"# {one_line(title)}", f"if {cond} {{", f"    fileinto {sieve_str(folder)};", "}", "```", ""]
 
 
 def filters_proton_md(conn, settings, now, pid):
     f = settings["filters"]
     targets = plan_filters(conn, pid, settings)
-    mine = user_rule_filters(pid)
+    mine, notes = user_rule_filters(pid, sieve_rule)
     lines = [f"# Suggested Proton filters for {nice(pid)}", "", f"_Updated {now}_", "",
              f"Senders with at least {f['min_emails']} emails that are {f['dominance']:.0%}+ one category get a filter.",
              "To use one: Proton Mail > Settings > Filters > Add filter > Add Sieve filter, then paste a block.",
@@ -141,23 +207,20 @@ def filters_proton_md(conn, settings, now, pid):
     folders = {}
     for (cat, sub), t in targets.items():
         folders[safe_name(f["proton_folder_template"], cat, sub)] = f"{cat} / {sub}"
-    for r in mine:
+    for r, _ in mine:
         folders[safe_name(f["proton_folder_template"], r["category"], r.get("subcategory", "General"))] = one_line(f"{r['category']} / {r.get('subcategory', 'General')}")
     if not folders:
-        return "\n".join(lines + ["No filters to suggest yet. Import and sort some mail first.", ""])
+        return "\n".join(lines + ["No filters to suggest yet. Import and sort some mail first."] + notes_md(notes) + [""])
     lines += ["## Folders to create", ""]
     for name in sorted(folders):
         lines.append(f"- [ ] `{name}`  ({folders[name]})")
     if mine:
         lines += ["", "## Your rules as filters", ""]
-        for r in mine:
-            m = r["match"]
+        for r, tests in mine:
             folder = safe_name(f["proton_folder_template"], r["category"], r.get("subcategory", "General"))
-            tests = sieve_tests(domains=[d for d in m.get("domain_is", [])],
-                                addresses=[a for a in m.get("from_contains", []) if "@" in a],
-                                subjects=m.get("subject_contains", []), lists=m.get("list_id_contains", []))
-            if tests:
-                lines += [f"### {one_line(r.get('name') or r['id'])}", ""] + sieve_block(r.get("name") or r["id"], tests, folder)
+            title = rule_title(r)
+            lines += [f"### {title}", ""] + sieve_block(title, tests, folder, "allof")
+    lines += notes_md(notes)
     lines += ["", "## Filters from your mail", ""]
     for (cat, sub), t in sorted(targets.items(), key=lambda kv: -kv[1]["emails"]):
         folder = safe_name(f["proton_folder_template"], cat, sub)
@@ -186,15 +249,35 @@ def gmail_query(domains=(), addresses=(), subjects=(), lists=()):
     return one_line(" ".join(parts))
 
 
+def gmail_rule(match, exclude):
+    """The Gmail search for one of your rules. Gmail finds whole words and passes over punctuation, a rule finds any piece of text. For a condition
+    that only makes the filter narrower. For an exception it lets through mail that the rule leaves alone, so only whole senders can be one."""
+    parts, missing = [], []
+    if len(exclude) > 1:
+        raise NoFilter("Gmail can't check an exception with several conditions")
+    for cond, minus in ((match, ""), (exclude, "-")):
+        for key, words in cond.items():
+            if key in ("domain_is", "from_contains"):
+                words = [w.lower() for w in words]
+                if not all(safe_sender(w) and ("@" in w) == (key == "from_contains") for w in words):
+                    raise NoFilter("Gmail finds only whole sender addresses and domains")
+                parts.append(minus + gmail_query(words))
+                continue
+            if minus:
+                raise NoFilter(f"Gmail can't check an exception on the {FILTER_KEYS[key]} exactly")
+            good = [w for w in words if (re.search(r"\w", w) if key == "subject_contains" else re.fullmatch(r"\w[\w.@-]*", w))]
+            if not good:
+                raise NoFilter(f"Gmail can't search for this {FILTER_KEYS[key]}")
+            missing += [w for w in words if w not in good]
+            parts.append(gmail_query(subjects=[w.replace('"', " ").strip() for w in good]) if key == "subject_contains" else gmail_query(lists=good))
+    return " ".join(parts), missing
+
+
 def gmail_entries(conn, settings, pid):
     f = settings["filters"]
     entries = []  # (title, query, label, covered)
-    for r in user_rule_filters(pid):
-        m = r["match"]
-        q = gmail_query([d for d in m.get("domain_is", [])], [a for a in m.get("from_contains", []) if "@" in a],
-                        m.get("subject_contains", []), m.get("list_id_contains", []))
-        if q:
-            entries.append((one_line(r.get("name") or r["id"]), q, safe_name(f["gmail_label_template"], r["category"], r.get("subcategory", "General")), None))
+    for r, q in user_rule_filters(pid, gmail_rule)[0]:
+        entries.append((rule_title(r), q, safe_name(f["gmail_label_template"], r["category"], r.get("subcategory", "General")), None))
     for (cat, sub), t in sorted(plan_filters(conn, pid, settings).items(), key=lambda kv: -kv[1]["emails"]):
         label = safe_name(f["gmail_label_template"], cat, sub)
         senders = sorted(t["senders"], key=lambda s: -s[1])
@@ -214,14 +297,16 @@ def filters_gmail_md(entries, now, settings, pid):
     lines = [f"# Suggested Gmail filters for {nice(pid)}", "", f"_Updated {now}_", "",
              "Fastest way: import `gmail-filters-" + pid + ".xml` (Gmail > Settings > See all settings > Filters and Blocked Addresses > Import filters).",
              "Gmail creates the labels for you. Filters apply to new mail; when importing, tick 'Apply to matching conversations' to sort what is already there.",
-             "They do not archive anything, so mail still lands in your inbox with a label. Edit the XML if you want 'Skip the Inbox'.", ""]
+             "They do not archive anything, so mail still lands in your inbox with a label. Edit the XML if you want 'Skip the Inbox'.",
+             "Gmail finds whole words: a rule for the subject 'invoice' also finds 'invoices' in the app, but not in Gmail.", ""]
+    notes = notes_md(user_rule_filters(pid, gmail_rule)[1])
     if not entries:
-        return "\n".join(lines + ["No filters to suggest yet. Import and sort some mail first.", ""])
+        return "\n".join(lines + ["No filters to suggest yet. Import and sort some mail first."] + notes + [""])
     lines += ["## Labels", ""] + [f"- `{lab}`" for lab in sorted({e[2] for e in entries})] + ["", "## Filters", ""]
     for title, query, label, covered in entries:
         lines += [f"### {title}", "" + (f"Matches about {covered:,} existing emails." if covered else "From your own rules."), "",
                   f"Search: {code(query)}", f"Apply label: `{label}`", ""]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + notes[1:]) + "\n"
 
 
 def gmail_xml(entries):
