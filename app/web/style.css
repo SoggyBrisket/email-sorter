@@ -352,9 +352,10 @@ button.side-caret:hover{background:var(--panel2);color:var(--ink)}
 .cal-note{padding:8px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--panel2);font-size:13px;overflow-wrap:anywhere}
 .cal-note.warn{border-color:var(--warn)}
 .cal-body{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:14px;align-items:stretch}
-.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--rule);gap:1px;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.cal-grid>*{border:solid var(--rule);border-width:1px 0 0 1px}.cal-grid>:nth-child(7n+1){border-left:0}.cal-grid>.cal-wd{border-top:0}
 .cal-wd{background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;padding:5px 8px}
-.cal-day{border:0;border-radius:0;padding:4px 5px;display:flex;flex-direction:column;align-items:stretch;gap:2px;text-align:left;background:var(--panel);min-width:0;overflow:hidden}
+.cal-day{border-radius:0;padding:4px 5px;display:flex;flex-direction:column;align-items:stretch;gap:2px;text-align:left;background:var(--panel);min-width:0;overflow:hidden}
 .cal-day.out{background:var(--panel2)}.cal-day.out .cal-n{color:var(--muted)}
 .cal-day.on{box-shadow:inset 0 0 0 2px var(--accent)}.cal-day:focus-visible{outline-offset:-3px}
 .cal-n{font-size:12.5px;min-width:22px;height:22px;line-height:22px;align-self:flex-start;text-align:center;border-radius:11px;padding:0 4px}
