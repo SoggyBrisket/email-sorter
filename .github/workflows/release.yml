@@ -8,6 +8,87 @@ on:
 permissions:
   contents: read
 jobs:
+  # test, editions and web are the checks of ci.yml, step for step: nothing is published unless all of them pass. Change them in both files.
+  test:
+    permissions:
+      contents: read
+    env:
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["ubuntu-24.04", "windows-latest"]
+        python: ["3.9", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: LICENSE is the full AGPL-3.0 text
+        run: python scripts/fetch_license.py --check
+      - name: Compile every Python file
+        run: python -m compileall -q app
+      - name: Rule tests (tests/cases.json)
+        run: python app/tests/run_cases.py
+      - name: Mail-client unit checks (conversations, addresses, attachments, sending)
+        run: python scripts/test_units.py
+      - name: Sign-in codes and links (what is found, what is called fake, how old)
+        run: python scripts/test_signin.py
+      - name: Security checks (web server, PIN, updater, parsers, backups)
+        run: |
+          python -m pip install -q --disable-pip-version-check --require-hashes -r app/requirements.lock
+          python scripts/test_security.py
+      - name: Zips build
+        run: python scripts/make_zip.py dist
+  editions:
+    permissions:
+      contents: read
+    # Builds both editions, checks the standard one has no test files, and runs the fake Betterbird against the real add-on.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: python scripts/test_lab.py
+      - run: python scripts/test_single.py
+  web:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Syntax-check the JavaScript
+        run: |
+          for f in app/web/*.js app/betterbird_addon/*.js; do node --check "$f"; done
+      - name: Add-on sending safety (pretend Betterbird)
+        run: node scripts/test_addon.js
+      - name: Changes in the mailbox (pretend Betterbird)
+        run: node scripts/test_changes.js
+      - name: Add-on refuses a program that took over the app's port
+        run: node scripts/test_addon_link.js
+      - name: Clicking through mail quickly opens the last one
+        run: node scripts/test_open_mail.js
+      - name: The menu keeps what the user arranged
+        run: node scripts/test_menu.js
+      - name: Python checks (ruff.toml)
+        run: |
+          python3 -m venv .lint && .lint/bin/pip install -q --disable-pip-version-check --require-hashes -r scripts/dev.lock && .lint/bin/ruff check app scripts
+      - name: Add-on manifest parses
+        run: node -e "const m=require('./app/betterbird_addon/manifest.json'); if(m.manifest_version!==2) process.exit(1); console.log(m.name, m.version)"
   windows-installer:
     # Two installers per release: the standard one, and a test one that also has the test lab (fake Betterbird, demo data).
     strategy:
@@ -61,7 +142,7 @@ jobs:
           name: packages
           path: dist/*
   publish:
-    needs: [windows-installer, packages]
+    needs: [test, editions, web, windows-installer, packages]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
