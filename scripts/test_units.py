@@ -31,6 +31,11 @@ def raises(fn, text=None):
     return False
 
 
+def winapi_id():
+    import winapi
+    return winapi.APP_ID
+
+
 def calendar_checks():
     """Events and reminders: dates, what is due, what Windows is given, and (on Windows) that Windows really takes it."""
     import sqlite3
@@ -110,6 +115,24 @@ def calendar_checks():
                 seen = toasts.shown()
             except RuntimeError as e:
                 seen = [str(e)]
+        ps = r'''
+[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+[void][Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]
+[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+$a = 'SoggyBrisket.EmailSorter.Test'; $n = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($a)
+"os " + [Environment]::OSVersion.Version + " session " + (Get-Process -Id $PID).SessionId + " explorer " + @(Get-Process explorer -ea 0).Count
+Get-Service WpnService, 'WpnUserService*' | % { $_.Name + ' ' + $_.Status }
+try { "setting " + $n.Setting; $n.get_Setting() } catch { "setting error " + $_ }
+"left " + @($n.GetScheduledToastNotifications()).Count
+$h = [Windows.UI.Notifications.ToastNotificationManager]::History
+try { "history " + @($h.GetHistory($a)).Count; $h.GetHistory($a) | % { "item [" + $_.Tag + "] [" + $_.Group + "]" } } catch { "history error " + $_ }
+$x = New-Object Windows.Data.Xml.Dom.XmlDocument; $x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>hi</text></binding></visual></toast>')
+$t = New-Object Windows.UI.Notifications.ToastNotification $x; $t.Tag = 'now'; $t.Group = 'g'; $n.Show($t); Start-Sleep 3
+"after show " + @($h.GetHistory($a)).Count
+"setting " + $n.Setting
+'''
+        import subprocess
+        print("DIAG", subprocess.run([common.system_exe("powershell.exe"), "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.replace("\n", " | "), winapi_id())
         check("soon" in seen, f"calendar: Windows puts up a reminder by itself when its time comes {seen}")
         import winapi
         check(toasts.turned_off(winapi.APP_ID) == "", "calendar: notifications that were never turned off count as on")
