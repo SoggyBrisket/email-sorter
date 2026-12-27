@@ -17,8 +17,9 @@ const store = {
 
 // Every call is signed (see sign.js); the pairing code stays in this add-on and is never sent.
 async function api(base, code, path, body) {
-  try { return await SIGN.call(base, code, path, body); }
+  try { const r = await SIGN.call(base, code, path, body); linkIs(""); return r; }
   catch (e) {
+    if (!/^App error/.test(e.message) && !(e instanceof TypeError && LINK.needsYou)) linkIs(e instanceof TypeError ? NOT_RUNNING : e.stranger ? WRONG_CODE : e.message, !!e.stranger);
     if (e.stranger) { appBase = null; await messenger.sorterLink.forget(portOf(base)).catch(() => {}); }   // not our app: Betterbird stops accepting its certificate
     throw e;
   }
@@ -29,7 +30,57 @@ async function api(base, code, path, body) {
 const portOf = base => Number(base.split(":").pop());
 const NOT_RUNNING = "Email Sorter is not running. It will sync when the app starts.";
 const ASKING = "Email Sorter has a new certificate and waits for your yes: see the add-on options.";
+const NO_CODE = "This add-on is not linked with Email Sorter yet, so nothing syncs.";
 let noApp = NOT_RUNNING;   // why findApp found nothing, in words
+
+// How the link stands, for the options page and the toolbar button. why "" = linked.
+const LINK = { why: "Looking for Email Sorter…", needsYou: false, at: 0 };
+function linkIs(why, needsYou = false) {
+  Object.assign(LINK, { why, needsYou, at: Date.now() });
+  try {
+    messenger.browserAction.setTitle({ title: why ? "Email Sorter: not linked. " + why : "Email Sorter: linked. Press to sync now." });
+    if (needsYou) messenger.browserAction.setBadgeText({ text: "!" });
+    else if (LINK.badge) messenger.browserAction.setBadgeText({ text: "" });
+  } catch (e) {}
+  LINK.badge = needsYou;
+}
+
+// The page with the link status and the Link button opens by itself once when there is no code: after a first install, or when the add-on was removed and installed again.
+async function notLinked() {
+  linkIs(NO_CODE, true);
+  const { askedToLink } = await store.get("askedToLink");
+  if (askedToLink) return;
+  await store.set({ askedToLink: true });
+  try { await messenger.runtime.openOptionsPage(); } catch (e) {}
+}
+
+// "Link with Email Sorter" on that page (sign.js, addonask.py). One at a time; the page asks for `linking` until it ends.
+let linking = null;
+async function startLink() {
+  if (linking && linking.digits && !linking.end) return linking;
+  const mine = linking = { digits: "", end: "", ok: false };
+  try {
+    const base = await findApp(false, true);
+    if (!base) throw new Error(noApp);
+    const q = await SIGN.link(base);
+    mine.digits = q.digits; mine.cancel = q.cancel;
+    (async () => {
+      for (const until = Date.now() + 118000; Date.now() < until && !mine.end; await sleep(1000)) {
+        const r = await q.done();
+        if (r.state === "wait") continue;
+        if (r.state !== "yes") throw new Error(r.state === "no" ? "You said no in Email Sorter, so nothing was linked." : "The request ended. Press Link again.");
+        await store.set({ token: r.code });
+        await api(base, r.code, "/api/ingest/ping");
+        mine.ok = true; mine.end = "Linked."; appBase = base;
+        tick();
+        return;
+      }
+      if (!mine.end) { q.cancel().catch(() => {}); throw new Error("Nobody answered in Email Sorter. Press Link again."); }
+    })().catch(e => { if (!mine.end) mine.end = e instanceof TypeError ? "Lost contact with Email Sorter. Press Link again." : e.message; });
+  } catch (e) { mine.end = e.message; }
+  return mine;
+}
+const linkState = () => ({ why: LINK.why, needsYou: LINK.needsYou, linking: linking && { digits: linking.digits, end: linking.end, ok: linking.ok } });
 
 async function mayAccept(port, fp) {
   const { trustCert, certOk, certAsk } = await store.get(["trustCert", "certOk", "certAsk"]);
@@ -47,7 +98,7 @@ async function trustChanged(trustCert) {
   await findApp();
 }
 
-async function connect(port, found) {
+async function connect(port, found, anyCode) {
   if (!found || !found.fp) return null;
   if (!(await mayAccept(port, found.fp))) { noApp = ASKING; return null; }
   if (!(await messenger.sorterLink.accept(port, found.fp))) return null;
@@ -57,20 +108,32 @@ async function connect(port, found) {
     if (j.app !== "email-sorter") return null;
   } catch (e) { return null; } finally { clearTimeout(t); }
   SIGN.use(base, found.fp);
+  // Two copies of the app can run. The one that does not know the code is not ours, so the search goes on.
+  const { token } = await store.get("token");
+  if (token && !anyCode && !SIGN.paired(base, token)) {
+    try { await SIGN.pair(base, token); }
+    catch (e) { if (e.stranger) { noApp = WRONG_CODE; await messenger.sorterLink.forget(port).catch(() => {}); return null; } }   // anything else (locked, busy) is said by the next call
+  }
   await store.set({ lastBase: base }); appBase = base;
   return base;
 }
 
-// quick: only the port where the app was last. Otherwise all ports it can have.
-async function findApp(quick) {
+// quick: only the port where the app was last. Otherwise all ports it can have. anyCode: also an app that does not know our code (to link with it).
+const WRONG_CODE = "The Email Sorter app that is running does not know your pairing code, so nothing was sent to it. Link again.";
+async function findApp(quick, anyCode) {
+  const base = await lookForApp(quick, anyCode);
+  if (!base && !quick) linkIs(noApp, noApp !== NOT_RUNNING);
+  return base;
+}
+async function lookForApp(quick, anyCode) {
   if (!messenger.sorterLink) { noApp = "The add-on was updated. Restart Betterbird to finish that."; return null; }
   const look = port => messenger.sorterLink.look(port).catch(() => null);
   noApp = NOT_RUNNING;
   const { lastBase } = await store.get("lastBase"), last = /^https?:\/\/127\.0\.0\.1:\d{4,5}$/.test(lastBase || "") ? portOf(lastBase) : 0;
-  const base = last ? await connect(last, await look(last)) : null;
+  const base = last ? await connect(last, await look(last), anyCode) : null;
   if (base || quick) return base;
   const ports = PORTS.filter(p => p !== last), found = await Promise.all(ports.map(look));
-  for (let i = 0; i < ports.length; i++) { const b = await connect(ports[i], found[i]); if (b) return b; }
+  for (let i = 0; i < ports.length; i++) { const b = await connect(ports[i], found[i], anyCode); if (b) return b; }
   if (noApp === NOT_RUNNING && (found.some(x => x && x.old) || ((last && await look(last)) || {}).old))
     noApp = "This Email Sorter app is too old: it cannot use HTTPS, so nothing is sent to it. Update the app (Settings > Update).";
   return null;
@@ -201,7 +264,7 @@ async function syncAll(reason, recent) {
   const status = async (text, extra = {}) => { await store.set({ status: { text, at: new Date().toISOString(), ...extra } }); try { messenger.browserAction.setBadgeText({ text: extra.badge ?? "" }); } catch (e) {} };
   try {
     const { token } = await store.get("token");
-    if (!token) { await status("Add the pairing code in the add-on options first.", { error: true }); return { error: "no token" }; }
+    if (!token) { await status(NO_CODE, { error: true }); return { error: NO_CODE }; }
     const base = await findApp();
     if (!base) { await status(noApp, { error: true }); return { error: noApp }; }
     await api(base, token, "/api/ingest/ack", {});
@@ -363,14 +426,20 @@ const processChanges = (base, token, m) => CHANGES.process((path, body) => api(a
 
 // Long poll: the app holds this request until a message is queued (or ~20 s pass), so an email you send is picked up at once.
 // Older apps without the wait call are polled every 2 seconds instead (they do not hand this add-on anything to send: see CAPS).
-let pollRunning = false, pollFails = 0, noWait = false;
+let pollRunning = false, pollFails = 0, noWait = false, lostAt = 0;
+const RETRY_FOR = 120000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function pollLoop() {
   if (pollRunning) return;
   pollRunning = true;
   try {
     while (true) {
-      if (!appBase) { await sleep(2000); continue; }
+      if (!appBase) {   // the app closed or restarts (an update): for two minutes look often, so it is back within seconds. After that tick() looks
+        await sleep(2000);
+        if (!appBase && Date.now() - lostAt < RETRY_FOR) await findApp(++pollFails % 4 !== 0);
+        continue;
+      }
+      lostAt = Date.now();
       try {
         const { token } = await store.get("token"); if (!token) { await sleep(3000); continue; }
         const p = noWait ? await api(appBase, token, "/api/ingest/ping") : await api(appBase, token, "/api/ingest/wait", { seconds: 20, ver: messenger.runtime.getManifest().version, caps: CAPS, ids: await identities(), ev: diag });
@@ -418,7 +487,8 @@ async function watchTick() {
 
 const FULL_EVERY = 6 * 3600000;
 async function tick() {
-  const { token } = await store.get("token"); if (!token) return;
+  const { token } = await store.get("token");
+  if (!token) { if (!(linking && linking.digits && !linking.end)) { await lookForApp(false, true); await notLinked(); } return; }   // the look tells the app that an add-on is here
   const base = await findApp(); if (!base) return;
   try {
     const p = await api(base, token, "/api/ingest/wait", { seconds: 0, ver: messenger.runtime.getManifest().version, caps: CAPS, ids: await identities(), ev: diag });
@@ -439,7 +509,10 @@ async function tick() {
 }
 
 if (typeof messenger !== "undefined" && !globalThis.__SORTER_TEST__) {
-  messenger.browserAction.onClicked.addListener(() => syncAll("button"));
+  messenger.browserAction.onClicked.addListener(async () => {   // it always shows something: a sync, or the page that says why there is none
+    const r = await syncAll("button");
+    if (r && r.error) { if (LINK.why === "") linkIs(r.error); try { await messenger.runtime.openOptionsPage(); } catch (e) {} }
+  });
   messenger.alarms.create("tick", { periodInMinutes: 1, delayInMinutes: 0.1 });
   messenger.alarms.onAlarm.addListener(a => { if (a.name === "tick") tick(); });
   if (messenger.messages.onNewMailReceived) {
@@ -449,6 +522,8 @@ if (typeof messenger !== "undefined" && !globalThis.__SORTER_TEST__) {
     try { if (messenger.messages.onMoved) messenger.messages.onMoved.addListener(() => kick("moved_ev")); if (messenger.messages.onCopied) messenger.messages.onCopied.addListener(() => kick("moved_ev")); } catch (e) {}
   } else { /* very old Betterbird without the event: keep the scheduled full sync */ store.set({ fullSync: null }); }
   messenger.runtime.onMessage.addListener(msg => msg === "sync-now" ? syncAll("button") : msg === "find-app" ? findApp()
+    : msg === "link" ? startLink().then(linkState) : msg === "link-state" ? Promise.resolve(linkState())
+    : msg === "link-stop" ? (async () => { if (linking && !linking.end) { linking.end = "Stopped."; if (linking.cancel) await linking.cancel().catch(() => {}); } return linkState(); })()
     : msg && typeof msg.trust === "boolean" ? trustChanged(msg.trust)
     : msg && msg.cert ? (async () => { const { certAsk } = await store.get("certAsk"); if (!certAsk || certAsk.fp !== msg.cert) return { error: "The app has another certificate by now. Press Test connection." };
         await store.set({ certOk: msg.cert, certAsk: null }); tick(); return { ok: true }; })()

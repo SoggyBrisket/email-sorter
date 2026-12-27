@@ -128,7 +128,7 @@ def web_server(app):
         check(r.startswith(b"HTTP/1.1 401"), "web: a large upload from someone who is not signed in is refused before it is read")
         r = a.raw(a.head("POST", "/api/ingest/push", 70_000_000, X_Sorter_Sid="nope"), 3, tls=True)
         check(r.startswith(b"HTTP/1.1 401"), "web: the same for a Betterbird push without a session")
-        for name in ("challenge", "session", "wait", "push"):
+        for name in ("challenge", "session", "link-ask", "link-done", "wait", "push"):
             check(a.raw(a.head("POST", "/api/ingest/" + name, 2) + b"{}", 3).startswith(b"HTTP/1.1 426"), f"https: the add-on's calls are refused without it ({name})")
         certs = {a.cert() for _ in range(2)}
         b = App(app)
@@ -218,6 +218,29 @@ def betterbird_link():
     check("does not match" in error(pair(fp)[1], "cd" * 32), "link: a pairing started on one certificate cannot be finished on another")
     check("no HTTPS" in error(ingest.challenge, n, None) and "does not match" in error(pair(fp)[1], None), "link: no pairing without HTTPS")
     ingest.FAILS.update(n=0, until=0.0)
+
+    # linking with a click (addonask.py)
+    import addonask
+    a, a2 = "a" * 64, "b" * 64
+    promise = lambda x: hashlib.sha256(f"link|{x}".encode()).hexdigest()
+    check("no HTTPS" in error(addonask.ask, promise(a), None) and "bad" in error(addonask.ask, "x", fp), "one-click link: not without HTTPS, and only with a proper promise")
+    q = addonask.ask(promise(a), fp)
+    check(addonask.pending() is None and "ended" in error(addonask.answer, q["id"], True), "one-click link: you are asked only once there are digits to compare")
+    check(not addonask.show(q["id"], a2, fp)["ok"] and not addonask.show(q["id"], a, "cd" * 32)["ok"], "one-click link: another number than the promised one, or another certificate, is refused")
+    check(addonask.show(q["id"], a, fp)["ok"] and addonask.pending()["digits"] == addonask.digits(a, q["sn"], fp) != addonask.digits(a, q["sn"], "cd" * 32), "one-click link: the digits depend on the certificate (a program in between shows others)")
+    check("Too many" in error(addonask.ask, promise(a2), fp), "one-click link: an open question is not replaced")
+    check(addonask.done(q["id"], a, fp) == {"state": "wait"}, "one-click link: no code before your answer")
+    addonask.answer(q["id"], True)
+    check(addonask.done(q["id"], a2, fp) == addonask.done(q["id"], a, "cd" * 32) == {"state": "gone"} and addonask.done(q["id"], a, fp) == {"state": "yes", "code": code}, "one-click link: after your yes only the one that asked gets the code")
+    q = addonask.ask(promise(a2), fp)
+    addonask.show(q["id"], a2, fp)
+    addonask.answer(q["id"], False)
+    check(addonask.done(q["id"], a2, fp) == {"state": "no"} and "Too many" in error(addonask.ask, promise(a), fp) and "ended" in error(addonask.answer, q["id"], True), "one-click link: after a no there is no code, no second answer and no new question for a while")
+    addonask._quiet["until"] = 0.0
+    q = addonask.ask(promise(a), fp)
+    addonask.show(q["id"], a, fp)
+    addonask.ASK["t0"] -= addonask.LIFE + 1
+    check(addonask.pending() is None and "ended" in error(addonask.answer, q["id"], True) and addonask.done(q["id"], a, fp) == {"state": "gone"}, "one-click link: a question ends by itself")
     sid = pair(fp)[1]()
     key = ingest.ISESSIONS[sid]["key"]
     body = b"{}"
@@ -1149,7 +1172,7 @@ def main():
         shutil.copytree(REPO / "app", work / n, ignore=SKIP)
     try:
         web_server(work / "web")
-        for m in ("server", "common", "auth", "vault", "security", "ingest", "addonlink", "deps", "updater", "tools", "replies", "jobs", "links", "agenda", "invites", "toasts", "signin", "changes", "sorting", "engine", "aliases", "services", "threads",
+        for m in ("server", "common", "auth", "vault", "security", "ingest", "addonask", "addonlink", "deps", "updater", "tools", "replies", "jobs", "links", "agenda", "invites", "toasts", "signin", "changes", "sorting", "engine", "aliases", "services", "threads",
                   "appctl", "mailparse", "mailview", "report", "ai_classify"):
             sys.modules.pop(m, None)
         sys.path.insert(0, str(work / "app"))

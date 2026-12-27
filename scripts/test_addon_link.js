@@ -49,8 +49,8 @@ function addon(extra = {}) {
     sorterSend: { sendFinished: async m => { sent.push(m.to); } } };
   const ctx = vm.createContext({ messenger, __SORTER_TEST__: true, console, setTimeout, clearTimeout, TextEncoder, TextDecoder, crypto: globalThis.crypto, fetch, atob, btoa, URL, AbortController, File: globalThis.File });
   vm.runInContext(fs.readFileSync(path.join(ADDON, "sign.js"), "utf8"), ctx);
-  vm.runInContext(fs.readFileSync(path.join(ADDON, "changes.js"), "utf8") + fs.readFileSync(path.join(ADDON, "background.js"), "utf8") + "\n;globalThis.T = { api, syncAll, tick, findApp, trustChanged, store };", ctx);
-  return { T: ctx.T, sent, link };
+  vm.runInContext(fs.readFileSync(path.join(ADDON, "changes.js"), "utf8") + fs.readFileSync(path.join(ADDON, "background.js"), "utf8") + "\n;globalThis.T = { api, syncAll, tick, findApp, trustChanged, store, startLink, linkState };", ctx);
+  return { T: ctx.T, sent, link, store };
 }
 const call = async (T, p = "/api/ingest/wait") => { const base = await T.findApp(true); return base ? T.api(base, CODE, p, {}).then(() => "", e => e.message) : "not connected"; };
 
@@ -92,7 +92,7 @@ const call = async (T, p = "/api/ingest/wait") => { const base = await T.findApp
   const relayed = [], app = realApp();
   s = await serve((q, b) => { relayed.push(q.url); return app(q, b); }, CERTS[1]);
   let x = addon();
-  check(/does not know your pairing code/.test(await call(x.T)) && !relayed.some(u => /session|wait|have|push/.test(u)) && x.link.accepted.size === 0, "a program in between with its own certificate is found out before anything is sent, even if it passes the app's answers on");
+  check(await call(x.T) === "not connected" && /does not know your pairing code/.test((await x.T.syncAll("test", false)).error) && !relayed.some(u => /session|wait|have|push/.test(u)) && x.link.accepted.size === 0, "a program in between with its own certificate is found out before anything is sent, even if it passes the app's answers on");
   await stop(s);
 
   // an app from before HTTPS
@@ -123,6 +123,33 @@ const call = async (T, p = "/api/ingest/wait") => { const base = await T.findApp
   check(await call(x.T) === "not connected" && x.link.asked === 2, "another certificate needs another yes");
   await x.T.trustChanged(true);
   check(await call(x.T) === "" && x.link.asked === 2, "switched on again: it connects without asking");
+  await stop(s);
+
+  // two copies of the app run, and the one at the last known place is not ours
+  const wrong = realApp(), code2 = q => q.url.endsWith("/challenge") ? { out: '{"sn":"0000000000000000","proof":"guess"}' } : wrong(q);
+  s = await serve(code2); const p1 = serve.port; let p2 = 0;
+  for (p2 = 8790; p2 < 8804; p2++) if (await new Promise(r => { const t = require("net").createServer().once("error", () => r(false)).listen(p2, "127.0.0.1", () => t.close(() => r(true))); })) break;
+  serve.port = p2; const ours = await serve(realApp()); serve.port = p1; x = addon();
+  check(await x.T.findApp() === `https://127.0.0.1:${p2}` && !x.link.accepted.has(p1), "with two copies of the app running, the add-on finds the one that knows its code");
+  await stop(s); await stop(ours);
+
+  // linking with a click: the digits, and the code only after the yes
+  let a = "", cm = "", state = "wait"; const SN = "5".repeat(32), usual = realApp();
+  s = await serve((q, b) => {
+    const j = b ? JSON.parse(b) : {};
+    if (q.url.endsWith("/link-ask")) { cm = j.commit; return { out: JSON.stringify({ id: "q", sn: SN }) }; }
+    if (q.url.endsWith("/link-show")) { a = j.a; return { out: JSON.stringify({ ok: sha("link|" + a) === cm }) }; }
+    if (q.url.endsWith("/link-done")) return { out: JSON.stringify(state === "yes" ? { state, code: CODE } : { state }) };
+    return usual(q, b);
+  });
+  x = addon(); x.store.token = "";
+  await x.T.tick(); await x.T.tick();
+  check(x.link.asked === 1 && x.T.linkState().needsYou, "without a code the add-on opens its page once and says that it is not linked");
+  const st = await x.T.startLink().then(x.T.linkState);
+  check(st.linking.digits === String(parseInt(sha(`num|${a}|${SN}|${CERTS[0].fp}`).slice(0, 12), 16) % 1000000).padStart(6, "0") && !x.store.token, "one-click link: it shows the digits and has no code yet");
+  state = "yes";
+  for (let i = 0; i < 40 && !x.T.linkState().linking.end; i++) await new Promise(r => setTimeout(r, 100));
+  check(x.store.token === CODE && x.T.linkState().linking.ok && !x.T.linkState().why, "after the yes it has the code and is linked");
   await stop(s);
   console.log(fails ? `\n${fails} link check(s) FAILED` : "\nadd-on link checks: all good");
   process.exit(fails ? 1 : 0);

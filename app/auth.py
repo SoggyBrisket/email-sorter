@@ -24,7 +24,8 @@ ACTIVITY = {"t": time.time()}
 SESSION_MAX = 12 * 3600
 NO_ACTIVITY = {"app/alive", "state", "auth/status", "events", "ingest/ping", "ingest/hello", "signin/cards"}   # background polling must not keep the app unlocked
 SIGNIN_ONLY = {"signin/cards", "signin/dismiss"}   # all that the small window with a sign-in code (signin.py) may ask for
-PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "auth/show-window", "ingest/hello", "ingest/challenge", "ingest/session"}
+PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "auth/show-window", "ingest/hello", "ingest/challenge", "ingest/session",
+          "ingest/link-ask", "ingest/link-show", "ingest/link-done", "ingest/link-cancel"}
 
 
 def cookie_name(port, purpose="app"):

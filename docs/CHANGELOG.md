@@ -2,6 +2,14 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.27.5
+**Install add-on 1.19.0 in Betterbird too** and restart Betterbird (Settings > Betterbird > Save the add-on to Downloads). Add-on 1.17.0 and 1.18.0 keep working, but only the new one has the changes below.
+- **Fixed: the add-on could stop connecting without saying so.** Removing the old add-on before installing the new one deletes its pairing code. It then did nothing and showed nothing. Now it opens its page in Betterbird and says that it is not linked.
+- **Linking is one click.** Press **Link with Email Sorter** in the add-on and **Yes, link** in the app when both show the same number. Pasting the pairing code still works. The code is still what lets the add-on in; it is just filled in for you.
+- **You can see the link on both sides.** Settings > Betterbird and the add-on's page say whether they are linked, and why not. The Sync Sorter button in Betterbird opens that page when something is wrong.
+- **Back within seconds after the app restarts,** for example after an update. It could take half a minute.
+- With two copies of the app running, the add-on finds the one it is linked with.
+
 ## 2026.12.27.4
 This version makes the app safer and sturdier. Everybody should install it. **Install add-on 1.18.0 in Betterbird too** and restart Betterbird (Settings > Betterbird > Save the add-on to Downloads). Add-on 1.17.0 keeps working, but only the new one notices different emails that share an ID. The pairing code stays the same.
 - **Saving is safer.** The last good copy of the database and the settings stays until the new one is completely on the disk. If the last save before locking fails, for example because the disk is full, the app still locks, and the PIN screen says that the latest changes were lost.

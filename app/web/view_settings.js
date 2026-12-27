@@ -200,11 +200,12 @@ async function betterbird(page) {
   const b = S.st.betterbird, cfg = S.st.settings.betterbird;
   const ago = t => !t ? 'never' : (Date.now() / 1000 - t < 90 ? 'just now' : new Date(t * 1000).toLocaleTimeString());
   const tokenBox = h('input', { type: 'text', readonly: true, value: b.token, class: 'mono' });
+  setTimeout(drawLink);   // once the page is on the screen
   page.append(
     h('div', { class: 'card col' }, h('div', { class: 'row' }, h('h3', {}, 'Betterbird sync'), h('div', { class: 'spacer' }),
-      h('span', { class: 'pill ' + (b.connected ? 'finished' : '') }, b.connected ? 'add-on connected' : 'add-on not seen yet')),
+      h('button', { class: 'small', onclick: guard(async () => { await refresh(false); toast(b.link === S.st.betterbird.link ? 'Checked: ' + LINK_TEXT[S.st.betterbird.link][0].toLowerCase() + '.' : 'Updated.'); VIEWS.settings(); }) }, 'Check again')),
+      h('div', { id: 'linkstate', role: 'status', style: 'border-radius:6px' }),
       b.connected && !b.send_ready ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'The add-on does not match. '), addonProblem(b)) : null,
-      b.no_https ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'The add-on is too old. '), noHttps(b)) : null,
       b.https?.error ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'HTTPS does not work, so the add-on cannot connect. '), b.https.error) : null,
       h('p', { class: 'lead', style: 'margin:0' }, 'A small add-on inside Betterbird (or Thunderbird) sends your mail to this app on 127.0.0.1, over an encrypted connection (HTTPS). It works for any account Betterbird has: Gmail, Outlook, Proton Bridge, IMAP. Each Betterbird account becomes a profile here, matched by its email address.'),
       h('div', { class: 'small muted' }, `Add-on last heard from: ${ago(b.last_seen)} · Last sync: ${b.last_sync ? `${b.last_sync.at} (${pname(b.last_sync.profile)})` : 'never'}`),
@@ -216,10 +217,11 @@ async function betterbird(page) {
       h('div', {}, h('b', {}, '1. Install the add-on. '), h('button', { class: 'small primary', onclick: guard(saveAddon) }, `Save the add-on (${b.addon_bundled || ''}) to Downloads`), ' ',
         h('span', { class: 'small muted' }, `Betterbird is running: ${b.addon || 'not seen yet'}.`),
         h('div', { class: 'small muted' }, 'In Betterbird: Tools > Add-ons and Themes > the gear > Install Add-on From File. Then restart Betterbird. It will say that the add-on has full access: sending your mail without opening a write window needs that. The add-on is not signed by Mozilla. If Betterbird refuses it, set xpinstall.signatures.required to false (Settings > General > Config Editor), or use "Debug Add-ons > Load Temporary Add-on" and pick the manifest.json inside the unzipped file (lasts until Betterbird restarts).')),
-      h('div', {}, h('b', {}, '2. Paste this pairing code into the add-on\'s options. '), h('div', { class: 'row', style: 'flex-wrap:nowrap;margin-top:6px' }, tokenBox,
+      h('div', {}, h('b', {}, '2. Link them. '), 'The add-on opens a page in Betterbird when it is not linked (or press the Sync Sorter button there). Press Link with Email Sorter on it, then Yes here if both show the same number.',
+        h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Or paste this pairing code on that page:'), h('div', { class: 'row', style: 'flex-wrap:nowrap;margin-top:6px' }, tokenBox,
         h('button', { onclick: () => navigator.clipboard.writeText(b.token).then(() => toast('Copied')) }, 'Copy'),
-        h('button', { class: 'danger', onclick: guard(async () => { await api('betterbird/token/reset', { body: {} }); await refresh(false); VIEWS.settings(); toast('New pairing code. Paste it into the add-on again.'); }) }, 'New code')),
-        h('div', { class: 'small muted' }, 'The code is never sent over the connection: the add-on and this app each prove they know it, every request is signed and cannot be replayed, and the add-on refuses to send mail to anything that cannot prove it. Add-ons options: Tools > Add-ons and Themes > Email Sorter sync > Options. Press Test connection there.'),
+        h('button', { class: 'danger', onclick: guard(async () => { await api('betterbird/token/reset', { body: {} }); await refresh(false); VIEWS.settings(); toast('New pairing code. Link the add-on again.'); }) }, 'New code')),
+        h('div', { class: 'small muted' }, 'The code is what keeps other programs on this computer out: the add-on can read, send and move your mail, so both sides prove they know the code, and every request is signed with it. It crosses the connection only once, encrypted, when you link with the button and say yes.'),
         h('details', { class: 'small muted' }, h('summary', {}, 'The certificate of the encrypted connection'),
           h('p', {}, 'The app makes a new certificate each time it starts. The add-on accepts this one by itself, after the app has proved with the pairing code that it is its own. If you would rather be asked each time, switch off "Trust Email Sorter\'s own certificate without asking" in the add-on\'s options, and compare the fingerprint it shows with this one:'),
           h('code', { style: 'word-break:break-all' }, b.https?.fp ? b.https.fp.toUpperCase().match(/../g).join(':') : 'not made yet'))),

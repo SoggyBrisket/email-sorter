@@ -72,5 +72,19 @@ const SIGN = (() => {
     if (!res.ok) throw new Error(`App error ${res.status}`);
     return JSON.parse(new TextDecoder().decode(answer));
   }
-  return { call, pair, use, forget: () => sessions.clear() };
+  // Linking without copying the code (addonask.py): both sides show the same digits, you say yes in the app, and it hands over the code.
+  // `a` is promised before the app's number is known and shown after it, so a program in between cannot make the digits match.
+  async function link(base) {
+    const fp = fpOf(base), a = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const q = await post(base, "/api/ingest/link-ask", { commit: await sha(enc.encode(`link|${a}`)) });
+    if (q.status === 423) throw new Error("The app is locked. Open it and enter the PIN.");
+    if (q.status === 429) throw new Error("Email Sorter still has a question open, or was told no a moment ago. Answer it there, or try again in a moment.");
+    if (q.status !== 200 || !q.body.sn) throw new Error("This Email Sorter app cannot link this way yet. Update the app (Settings > Update), or paste the pairing code below.");
+    const id = q.body.id, tell = what => post(base, "/api/ingest/link-" + what, { id, a });
+    const digits = String(parseInt((await sha(enc.encode(`num|${a}|${q.body.sn}|${fp}`))).slice(0, 12), 16) % 1000000).padStart(6, "0");
+    if (!(await tell("show")).body.ok) throw new Error("The app did not accept the request. Try again.");
+    return { digits, cancel: () => tell("cancel"), done: async () => (await tell("done")).body };
+  }
+  const paired = (base, code) => sessions.has(base + "|" + code);
+  return { call, pair, paired, link, use, forget: () => sessions.clear() };
 })();

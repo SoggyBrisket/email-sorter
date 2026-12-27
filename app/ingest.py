@@ -14,6 +14,7 @@ import secrets
 import time
 from email.utils import parseaddr
 
+import addonask
 import addonlink
 import changes
 import common
@@ -53,6 +54,7 @@ def _mac(secret, msg):
 def drop_sessions():
     ISESSIONS.clear()
     NONCES.clear()
+    addonask.drop()
 
 
 def _throttle():
@@ -80,6 +82,7 @@ def challenge(cn, fp):
         raise PermissionError("Busy")
     sn = secrets.token_hex(16)
     NONCES[sn] = (cn, now, fp)
+    STATE["asked_at"] = now
     return {"sn": sn, "proof": _mac(secret, f"srv2|{cn}|{sn}|{fp}")}
 
 
@@ -91,7 +94,7 @@ def open_session(cn, sn, proof, fp):
         _fail()
         raise PermissionError("Pairing code does not match. Copy it again from Settings > Betterbird.")
     FAILS["n"] = 0
-    now = time.time()
+    now = STATE["paired_at"] = time.time()
     for k in [k for k, v in list(ISESSIONS.items()) if now - v["t0"] > SESSION_TTL]:
         ISESSIONS.pop(k, None)
     sid = secrets.token_urlsafe(18)
@@ -569,6 +572,19 @@ def turned_away():
     return now - STATE.get("no_https_at", 0) < 120 and now - STATE["last_seen"] > 90
 
 
+def link():
+    """How the add-on and the app stand, for the window: linked, old (an add-on without HTTPS), wrong_code, no_code, or none (nothing heard)."""
+    now = time.time()
+    if ISESSIONS and now - STATE["last_seen"] < 90:   # (a new pairing code ends all sessions)
+        return "linked"
+    if turned_away():
+        return "old"
+    # It checks first that the app knows its code. One that stops there has another code.
+    if now - STATE.get("asked_at", 0) < 90 and STATE.get("paired_at", 0) < STATE["asked_at"] < now - 3:
+        return "wrong_code"
+    return "no_code" if now - STATE.get("hello_at", 0) < 90 and STATE.get("asked_at", 0) < STATE["hello_at"] - 60 else "none"
+
+
 def send_ready():
     """A recent call came from an add-on that can send a finished message (SEND_CAP)."""
     return time.time() - STATE.get("caps_at", 0) < 90
@@ -635,4 +651,5 @@ def status():
             "last_sync": kv_get("betterbird:last", None), "token": common.betterbird_token(), "addon": STATE.get("addon", ""), "addon_ev": STATE.get("addon_ev", {}),
             "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities(),
             "mailbox_ready": changes.ready(), "mailbox_addon_needed": changes.ADDON_NEEDED,
-            "https": addonlink.info(), "https_addon_needed": HTTPS_ADDON, "no_https": turned_away()}
+            "https": addonlink.info(), "https_addon_needed": HTTPS_ADDON, "no_https": turned_away(),
+            "link": link(), "link_ask": addonask.pending()}

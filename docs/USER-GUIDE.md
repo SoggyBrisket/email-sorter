@@ -144,9 +144,11 @@ a profile, matched by its email address. Only new mail is sent each time. Differ
 - The other way round there is no such link: what you move or mark in Betterbird itself does not change emails the app already has.
 - Switching it off takes the buttons away again and stops anything that has not started. Undo needs it on.
 
-**Pairing.** The pairing code never travels. The add-on and the app each prove they know it (the add-on checks the app first, so
+**Linking.** The add-on opens a page in Betterbird when it is not linked (the *Sync Sorter* button opens it too). Press **Link with Email Sorter** there. The app asks whether to link Betterbird: say yes if both show the same number, and no if you did not press the button yourself. The app then gives the add-on its pairing code, once, over the encrypted connection. A program that puts itself in between shows another number. You can also copy the code from Settings > Betterbird and paste it on that page.
+
+**Pairing code.** After linking the code does not travel. The add-on and the app each prove they know it (the add-on checks the app first, so
 it never sends mail to something else listening on the port), then every request is signed with a session key and a rising counter,
-so it cannot be changed or replayed. The app refuses the add-on while it is locked, and slows down repeated wrong codes. Press "New code" to cut off a copy of the old one; re-enter it in the add-on.
+so it cannot be changed or replayed. The app refuses the add-on while it is locked, and slows down repeated wrong codes. Press "New code" to cut off a copy of the old one, then link again.
 
 **HTTPS (add-on 1.17 or newer).** The connection between the add-on and the app is always encrypted, and stays on this computer (127.0.0.1).
 

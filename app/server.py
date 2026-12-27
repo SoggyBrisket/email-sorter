@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+import addonask
 import addonlink
 import agenda
 import aliases
@@ -1572,11 +1573,17 @@ def route(method, path, q, b, req=None):
             appctl.event_open(-1)
         return {"gen": n, "changed": n != int(since)}
     if g and path == "ingest/hello":
+        if isinstance(req.connection, ssl.SSLSocket) and (req.headers.get("Origin") or req.headers.get("Sec-Fetch-Site")):   # the add-on itself, not its look at the certificate
+            ingest.STATE["hello_at"] = time.time()
         return {"app": "email-sorter", "version": 3, "https": True, "locked": vault.enabled() and not vault.unlocked()}
     if method == "POST" and path == "ingest/challenge":
         return ingest.challenge(b.get("cn"), req._link_binding())
     if method == "POST" and path == "ingest/session":
         return ingest.open_session(b.get("cn"), b.get("sn"), b.get("proof"), req._link_binding())
+    if method == "POST" and path == "ingest/link-ask":
+        return addonask.ask(b.get("commit"), req._link_binding())
+    if method == "POST" and path in ("ingest/link-show", "ingest/link-done", "ingest/link-cancel"):
+        return {"show": addonask.show, "done": addonask.done, "cancel": addonask.cancel}[path[12:]](str(b.get("id")), str(b.get("a")), req._link_binding())
     if g and path == "ingest/ping":
         return ingest.ping()
     if method == "POST" and path == "ingest/wait":
@@ -1631,6 +1638,8 @@ def route(method, path, q, b, req=None):
         return addon_package(), "application/x-xpinstall", {"Content-Disposition": 'attachment; filename="email-sorter-betterbird.xpi"'}
     if method == "POST" and path == "betterbird/addon/save":
         return save_addon()
+    if method == "POST" and path == "betterbird/link":   # your answer to "Link Betterbird?"
+        return addonask.answer(str(b.get("id")), b.get("yes") is True)
     if method == "POST" and path == "betterbird/token/reset":
         common.save_settings({"betterbird": {"token": ""}})
         common.betterbird_token()

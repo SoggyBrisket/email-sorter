@@ -391,12 +391,41 @@ function addonProblem(bb) {
   if (have && !verLess(have, need)) return `Betterbird is running add-on ${have}, which this app (version ${S.st.app_version}) does not recognise. Update the app (Settings > Update), or install the add-on that comes with this app (${mine}).`;
   return `Betterbird is running add-on ${have || 'an older version'}; sending needs ${need} or newer. Install the add-on that comes with this app (${mine}), then restart Betterbird.`;
 }
+/* The link with the add-on, in words: [label, what to do]. */
+const LINK_TEXT = {
+  linked: ['Linked', 'The add-on in Betterbird is connected.'],
+  no_code: ['Not linked', 'The add-on in Betterbird runs but is not linked with this app, so nothing syncs. In Betterbird press the Sync Sorter button, then Link with Email Sorter.'],
+  wrong_code: ['Not linked', 'The add-on in Betterbird has another pairing code than this app, so nothing syncs. In Betterbird press the Sync Sorter button, then Link with Email Sorter.'],
+  old: ['Not linked', 'The add-on in Betterbird is too old for this app. Save the add-on below, install it in Betterbird and restart Betterbird.'],
+  none: ['Not linked', 'Nothing heard from the add-on. Is Betterbird open, and is the add-on installed and switched on there? In Betterbird, press the Sync Sorter button: it says what is wrong.'],
+};
+function drawLink() {   // Settings > Betterbird, always up to date while it is open
+  const box = $('#linkstate'); if (!box) return;
+  const [label, text] = LINK_TEXT[S.st.betterbird.link] || LINK_TEXT.none, ok = S.st.betterbird.link === 'linked';
+  if (box.dataset.is === label + text) return;
+  box.dataset.is = label + text; box.className = 'alert ' + (ok ? 'lv0' : 'lv2'); box.innerHTML = ''; box.append(h('b', { style: 'white-space:nowrap' }, (ok ? '✓ ' : '') + label + '. '), text);
+}
 const noHttps = bb => `The add-on in Betterbird is an older one that does not use HTTPS, so no mail syncs or is sent. Install the one that comes with this app (${bb.addon_bundled}), then restart Betterbird. Your pairing code stays the same.`;
 /* Banner: shown while Betterbird is not running (new mail cannot arrive then). The button opens it, hidden or as set in Settings > App. */
 function drawBanner() {
   const b = $('#banner'), a = S.st.app?.betterbird;
   const name = a ? a.name.charAt(0).toUpperCase() + a.name.slice(1) : 'Betterbird';
   const bb = S.st.betterbird || {};
+  drawLink();
+  if (bb.link_ask) {   // Link with Email Sorter was pressed in the add-on. Drawn once per question, so the buttons do not move under the mouse
+    const q = bb.link_ask; if (b.dataset.ask === q.id && !b.hidden) return;
+    const say = yes => guard(async () => { delete b.dataset.ask; await api('betterbird/link', { body: { id: q.id, yes } }).finally(() => refresh(false)); toast(yes ? 'Linked. Betterbird connects in a moment.' : 'Not linked.'); });
+    b.hidden = false; b.innerHTML = ''; b.dataset.ask = q.id;
+    b.append(h('span', {}, h('b', {}, `Link ${name}? `), 'Say yes only if you just pressed Link there and it shows this number: ', h('b', { class: 'mono', style: 'font-size:18px;letter-spacing:2px' }, q.digits.replace(/(...)/, '$1 '))),
+      h('span', { class: 'spacer' }), h('button', { class: 'primary', onclick: say(true) }, 'Yes, link'), h('button', { class: 'ghost', onclick: say(false) }, 'No'));
+    return;
+  }
+  delete b.dataset.ask;
+  if (['no_code', 'wrong_code'].includes(bb.link) && !S.ui.linkOk) {   // the add-on is there but cannot get in
+    b.hidden = false; b.innerHTML = '';
+    b.append(h('span', {}, LINK_TEXT[bb.link][1]), h('span', { class: 'spacer' }), h('button', { class: 'ghost', onclick: () => { S.ui.linkOk = true; drawBanner(); } }, 'Not now'));
+    return;
+  }
   if (bb.no_https && !S.ui.oldAddonOk) {   // an add-on from before HTTPS is turned away: nothing syncs until the new one is installed
     b.hidden = false; b.innerHTML = '';
     b.append(h('span', {}, noHttps(bb)), h('span', { class: 'spacer' }),

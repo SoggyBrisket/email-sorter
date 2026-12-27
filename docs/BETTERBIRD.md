@@ -2,15 +2,15 @@
 
 The add-on reads your mail folders in Betterbird and hands new mail to Email Sorter as it arrives, so you do not need to export anything. It works for any account Betterbird has: Gmail, Outlook, Proton (through Proton Bridge, a paid-plan feature), any IMAP account.
 
-The connection is **encrypted (HTTPS) and signed** with a pairing code that is never sent over it, it only talks to `127.0.0.1`, and it sends nothing anywhere else. By default it only reads your mailbox: it does not move, mark or delete anything there. You can allow some changes yourself, see "Changes in your mailbox" below. It sends only the emails you write in the app, each one after you confirmed it there.
+The connection is **encrypted (HTTPS) and signed** with a pairing code that only the two of them know, it only talks to `127.0.0.1`, and it sends nothing anywhere else. By default it only reads your mailbox: it does not move, mark or delete anything there. You can allow some changes yourself, see "Changes in your mailbox" below. It sends only the emails you write in the app, each one after you confirmed it there.
 
 ## Steps
 
 1. Open Email Sorter, **Settings > Betterbird**. Click **Download email-sorter-betterbird.xpi**. The Windows installer can also show you the file when it finishes (it is in `betterbird_addon\` in the install folder).
 2. In Betterbird: **Tools > Add-ons and Themes**, press the gear icon, **Install Add-on From File...**, choose the `.xpi`.
 3. The add-on is not signed by Mozilla. If Betterbird refuses it, either open **Settings > General > Config Editor** and set `xpinstall.signatures.required` to `false`, or use **Debug Add-ons > Load Temporary Add-on** and pick `manifest.json` from the unzipped file (that lasts until Betterbird restarts).
-4. Back in Email Sorter, copy the **pairing code** on the same Settings > Betterbird page.
-5. In Betterbird: **Tools > Add-ons and Themes > Email Sorter sync > Options**. Paste the code and press **Test connection**.
+4. The add-on opens its page in Betterbird. Press **Link with Email Sorter** there. (No page? Press the *Sync Sorter* toolbar button.)
+5. Email Sorter asks whether to link Betterbird. If it shows the same number as the page, press **Yes, link**. You can also copy the **pairing code** from Settings > Betterbird and paste it on that page.
 6. Press **Sync now** in Settings > Betterbird (or the *Sync Sorter* toolbar button in Betterbird). With *Create a profile for each Betterbird account that does not have one yet* ticked (Settings > Betterbird), each account gets its own profile automatically.
 
 ## Sending
@@ -34,6 +34,12 @@ The app makes its own certificate at each start. The add-on accepts that one by 
 - The add-on asks Betterbird for permission to move and mark messages, and not for the one to delete them. "Delete" is a move to Trash.
 - Archive is Betterbird's own Archive. Where it goes is set in Betterbird: Account Settings > Copies & Folders > Message Archives.
 - The code is one short file, `changes.js`.
+
+## Not connecting?
+
+- **Settings > Betterbird** in the app and the add-on's page in Betterbird both say whether they are linked, and if not, why. The *Sync Sorter* button opens that page when something is wrong.
+- Installing a new add-on over the old one keeps the link. **Removing** the old add-on first deletes its pairing code: link again.
+- The page is also under **Add-ons and Themes > Extensions**, behind the wrench next to *Email Sorter sync*. If the wrench is grey, close Betterbird completely and open it again.
 
 ## Day to day
 
