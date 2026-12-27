@@ -407,10 +407,14 @@ CREATE TABLE IF NOT EXISTS drafts (
 );
 CREATE TABLE IF NOT EXISTS calendar (
     id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE NOT NULL, kind TEXT, title TEXT, notes TEXT, start TEXT, ends TEXT, all_day INTEGER DEFAULT 0,
-    repeat TEXT DEFAULT '', until TEXT DEFAULT '', remind INTEGER, since INTEGER DEFAULT 0
+    repeat TEXT DEFAULT '', until TEXT DEFAULT '', remind INTEGER, since INTEGER DEFAULT 0, dates TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS calendar_marks (
     uid TEXT, occ TEXT, done INTEGER DEFAULT 0, skip INTEGER DEFAULT 0, ack INTEGER DEFAULT 0, snooze INTEGER DEFAULT 0, PRIMARY KEY (uid, occ)
+);
+CREATE TABLE IF NOT EXISTS invites (
+    uid TEXT, rid TEXT, cal TEXT DEFAULT '', seq INTEGER DEFAULT 0, stamp TEXT DEFAULT '', sig TEXT DEFAULT '', wrote TEXT DEFAULT '', organizer TEXT DEFAULT '',
+    answer TEXT DEFAULT '', answer_sig TEXT DEFAULT '', PRIMARY KEY (uid, rid)
 );
 CREATE TABLE IF NOT EXISTS links (
     id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT, other TEXT, address TEXT, email_id INTEGER, found_in TEXT, ts INTEGER
@@ -428,6 +432,8 @@ def _migrate_db(conn):
             conn.execute(f"ALTER TABLE emails ADD COLUMN {col} TEXT")
     if "opts" not in {r[1] for r in conn.execute("PRAGMA table_info(drafts)")}:
         conn.execute("ALTER TABLE drafts ADD COLUMN opts TEXT")
+    if "dates" not in {r[1] for r in conn.execute("PRAGMA table_info(calendar)")}:
+        conn.execute("ALTER TABLE calendar ADD COLUMN dates TEXT DEFAULT ''")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_alias ON emails(account, alias)")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_msgid ON emails(msgid)")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_thread ON emails(account, thread)")

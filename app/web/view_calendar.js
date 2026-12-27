@@ -94,7 +94,7 @@ function calGrid(from, weeks, by) {
 const tickDone = x => h('input', { type: 'checkbox', checked: x.done, 'aria-label': 'Done: ' + x.title, onchange: guard(async e => { await api('calendar/mark', { body: { id: x.id, occ: x.occ, action: e.target.checked ? 'done' : 'undone' } }); await calChanged(); }) });
 function calRow(x) {
   return h('div', { class: 'cal-row ' + x.kind + (x.done ? ' done' : '') }, x.kind === 'reminder' ? tickDone(x) : h('span', { class: 'cal-dot' }),
-    h('button', { type: 'button', class: 'cal-open', onclick: () => calEdit(x) }, h('b', {}, x.title), h('span', { class: 'small muted' }, calTime(x) + (x.repeat ? ' · ' + REPEAT.find(o => o[0] === x.repeat)[1] : '')),
+    h('button', { type: 'button', class: 'cal-open', onclick: () => calEdit(x) }, h('b', {}, x.title), h('span', { class: 'small muted' }, calTime(x) + (x.repeat ? ' · ' + REPEAT.find(o => o[0] === x.repeat)[1] : x.dates ? ' · Repeats' : '')),
       x.notes ? h('span', { class: 'small muted cal-notes' }, x.notes) : null));
 }
 function calDay(list, notify) {
@@ -112,8 +112,8 @@ async function calChanged() { await refresh(false); if (S.tab === 'calendar') aw
 /* add or change an entry. x: an entry of the list, or just {kind} for a new one on the chosen day */
 function calEdit(x) {
   const isNew = !x.id, soon = new Date(); soon.setMinutes(0, 0, 0); soon.setHours(soon.getHours() + 1);
-  const base = !isNew ? localDate(x.first) : S.tab === 'calendar' && CAL.day && CAL.mode === 'month' && CAL.day !== dayKey(new Date()) ? localDate(CAL.day + 'T09:00') : soon;
-  const ends = !isNew ? localDate(x.first_end) : new Date(+base + 36e5);
+  const base = x.dates ? localDate(x.occ) : !isNew ? localDate(x.first) : S.tab === 'calendar' && CAL.day && CAL.mode === 'month' && CAL.day !== dayKey(new Date()) ? localDate(CAL.day + 'T09:00') : soon;
+  const ends = x.dates ? localDate(x.ends) : !isNew ? localDate(x.first_end) : new Date(+base + 36e5);
   let kind = x.kind, gap = ends - base;
   const title = h('input', { type: 'text', value: x.title || '', maxlength: 200, 'aria-label': 'Title', placeholder: 'Title' });
   const d1 = h('input', { type: 'date', value: dayKey(base), 'aria-label': 'Date' }), t1 = h('input', { type: 'time', value: x.all_day ? '09:00' : stampOf(base).slice(11), 'aria-label': 'Time' });
@@ -133,6 +133,7 @@ function calEdit(x) {
     if (chosen != null && !list.some(o => o[0] === chosen)) list.push([chosen, `${chosen} minutes before`]);
     rem.innerHTML = ''; rem.append(...list.map(([v, l]) => h('option', { value: v, selected: v === (chosen ?? '') }, l)));
     endF.hidden = kind === 'reminder'; t1.hidden = t2.hidden = all.checked; untilF.hidden = !rep.value;
+    if (x.dates) { kinds.hidden = rep.parentElement.hidden = true; [d1, t1, d2, t2, all].forEach(i => { i.disabled = true; }); }   // set by the organizer
   };
   rem.onchange = () => { chosen = rem.value === '' ? null : +rem.value; };
   all.onchange = rep.onchange = draw;
@@ -140,15 +141,16 @@ function calEdit(x) {
   const shift = () => { if (!d1.value || !t1.value) return; const e = new Date(+begin() + gap); if (isNaN(e)) return; d2.value = dayKey(e); t2.value = stampOf(e).slice(11); };   // the end moves along with the start
   d1.onchange = t1.onchange = shift;
   d2.onchange = t2.onchange = () => { const g = finish() - begin(); if (g >= 0) gap = g; };
-  draw();
   const body = h('div', { class: 'col cal-form' }, kinds, title,
     h('div', { class: 'field' }, h('span', {}, 'When'), h('div', { class: 'cal-when' }, d1, t1, h('label', { class: 'chk' }, all, 'All day'))), endF,
     h('div', { class: 'grid2' }, field('Remind me', rem), field('Repeat', rep)), untilF, field('Notes', notes),
-    x.repeat ? h('div', { class: 'small muted' }, 'Changes here apply to every date of this repeating entry.') : null);
+    x.dates ? h('div', { class: 'small muted' }, `One of ${x.dates} dates of a meeting you were invited to. The organizer sets when it is; title, notes and reminder are yours and apply to every date.`)
+      : x.repeat ? h('div', { class: 'small muted' }, 'Changes here apply to every date of this repeating entry.') : null);
+  draw();
   const save = async () => {
     await api('calendar/save', { body: { id: x.id, kind, title: title.value, notes: notes.value, all_day: all.checked, start: `${d1.value}T${all.checked ? '00:00' : t1.value}`,
       ends: kind === 'event' ? `${d2.value}T${all.checked ? '00:00' : t2.value}` : '', repeat: rep.value, until: until.value, remind: chosen } });
-    if (d1.value && S.tab === 'calendar' && (isNew || d1.value !== x.first.slice(0, 10))) { CAL.day = d1.value; CAL.month = d1.value.slice(0, 7); }
+    if (d1.value && S.tab === 'calendar' && (isNew || !x.dates && d1.value !== x.first.slice(0, 10))) { CAL.day = d1.value; CAL.month = d1.value.slice(0, 7); }
     await calChanged(); toast(isNew ? (kind === 'event' ? 'Event added' : 'Reminder added') : 'Saved');
   };
   const buttons = [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: save }];
@@ -158,10 +160,11 @@ function calEdit(x) {
   title.focus();
 }
 function calDelete(x) {
+  const many = x.repeat || x.dates;
   const gone = async (call, msg) => { await call(); $('#modal-root').innerHTML = ''; await calChanged(); toast(msg); };
-  const all = { label: x.repeat ? 'Delete every date' : 'Delete', cls: 'danger', run: () => gone(() => api('calendar/' + x.id, { method: 'DELETE' }), 'Deleted') };
+  const all = { label: many ? 'Delete every date' : 'Delete', cls: 'danger', run: () => gone(() => api('calendar/' + x.id, { method: 'DELETE' }), 'Deleted') };
   const one = { label: 'Delete only this date', cls: 'primary', run: () => gone(() => api('calendar/mark', { body: { id: x.id, occ: x.occ, action: 'skip' } }), 'This date was deleted') };
-  modal(`Delete "${x.title}"?`, h('div', {}, x.repeat ? `It repeats. Delete only ${dayName(x.occ.slice(0, 10))}, or every date?` : 'Are you sure? This cannot be undone.'), [{ label: 'Cancel' }, all, ...(x.repeat ? [one] : [])], false, { stack: true });
+  modal(`Delete "${x.title}"?`, h('div', {}, many ? `It repeats. Delete only ${dayName(x.occ.slice(0, 10))}, or every date?` : 'Are you sure? This cannot be undone.'), [{ label: 'Cancel' }, all, ...(many ? [one] : [])], false, { stack: true });
 }
 
 /* reminders whose time has come, at the top right of every page until you deal with them */

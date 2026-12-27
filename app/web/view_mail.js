@@ -180,7 +180,7 @@ VIEWS.mail = async function () {
     reader.innerHTML = ''; shell.classList.add('reading');
     const iframe = h('iframe', { sandbox: 'allow-popups allow-popups-to-escape-sandbox', referrerpolicy: 'no-referrer', title: 'Message body' }); iframe.srcdoc = m.frame;
     const hdrs = h('div', { class: 'hdrs', style: 'display:none' }, m.headers.map(([k, x]) => `${k}: ${x}`).join('\n') + (m.proton_meta ? '\n\n[Proton metadata]\n' + JSON.stringify(m.proton_meta, null, 1) : ''));
-    const thr = h('div', { class: 'thr' });
+    const thr = h('div', { class: 'thr' }), inv = m.has_cal ? h('div', { class: 'invites' }) : null;
     const again = () => { drawSide(); load(true); open(m.id, remote); };
     const moveBtn = h('button', { class: 'small', onclick: () => {
       const ci = catInputs({ category: m.category, sub: m.subcategory }, m.account);
@@ -207,8 +207,8 @@ VIEWS.mail = async function () {
           m.blocked_images ? h('button', { class: 'small', onclick: () => open(m.id, true) }, `Show ${m.blocked_images} blocked image(s)`) : null,
           h('button', { class: 'small ghost', onclick: () => { hdrs.style.display = hdrs.style.display === 'none' ? 'block' : 'none'; } }, 'Headers'),
           m.attachments.map(x => h('a', { class: 'small', href: `/api/attachment?id=${m.id}&index=${x.index}`, download: x.name }, `📎 ${x.name}`)))),
-      thr, hdrs, iframe);
-    drawThread(m, thr);
+      thr, inv, hdrs, iframe);
+    drawThread(m, thr); if (inv) drawInvite(m, inv, open);
   }
   async function openDraft(id) {
     const d = await api('draft?id=' + id);
