@@ -508,7 +508,7 @@ function pinScreen(st) {
       catch (e) { msg.textContent = e.message; pin.value = ''; pin.focus(); }
     };
     pin.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-    gateScreen(h('p', { class: 'muted' }, st.locked ? 'The app is locked. Enter your PIN to open your mail.' : 'Enter your PIN to open your mail.'), pin, msg,
+    gateScreen(h('p', { class: 'muted' }, st.locked ? 'The app is locked. Enter your PIN to open your mail.' : 'Enter your PIN to open your mail.'), st.lost && h('p', { class: 'err' }, st.lost), pin, msg,
       h('button', { class: 'primary', onclick: go }, 'Unlock'));
     pin.focus();
   });

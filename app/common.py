@@ -120,13 +120,24 @@ def _enc_path(path):
     return path.with_name(path.name + ".enc")
 
 
+def _bak_path(path):
+    return path.with_name(path.name + ".bak")
+
+
 def read_text(path):
     """Text of a config file, or None. Private files come from their encrypted twin when a PIN is set."""
     path = Path(path)
     if path.name in PRIVATE and vault.enabled():
-        ep = _enc_path(path)
-        if ep.exists():
-            return vault.decrypt_bytes(ep.read_bytes(), "cfg|" + path.name).decode("utf-8")
+        ep, error = _enc_path(path), None
+        for p in (ep, _bak_path(ep)):   # a save that failed at the last step, or a damaged file: the version before
+            try:
+                return vault.decrypt_bytes(p.read_bytes(), "cfg|" + path.name).decode("utf-8")
+            except (OSError, vault.Corrupt) as exc:
+                if not vault.damaged(exc):
+                    raise
+                error = error or (None if isinstance(exc, FileNotFoundError) else exc)
+        if error:
+            raise error   # never quietly go on with the defaults
     try:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -139,12 +150,15 @@ def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.name in PRIVATE and vault.enabled():
         vault.key()  # raises Locked
-        ep = _enc_path(path)
-        if ep.exists():
-            os.replace(ep, ep.with_name(ep.name + ".bak"))
-        tmp = ep.with_name(ep.name + ".tmp")
-        tmp.write_bytes(vault.encrypt_bytes(text.encode("utf-8"), "cfg|" + path.name))
-        os.replace(tmp, ep)
+        ep, purpose = _enc_path(path), "cfg|" + path.name
+        try:
+            good = vault.opens(ep, purpose)
+        except OSError:
+            good = False
+        try:
+            vault.write_file(ep, vault.encrypt_bytes(text.encode("utf-8"), purpose), keep=_bak_path(ep) if good else None)   # a damaged file never replaces a good .bak
+        finally:
+            _settings_cache["stamp"] = None
         for leftover in (path, path.with_suffix(path.suffix + ".bak")):
             if leftover.exists():
                 vault.shred(leftover)
@@ -153,7 +167,10 @@ def write_text(path, text):
     if path.exists():
         path.with_suffix(path.suffix + ".bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
     tmp.replace(path)
     _settings_cache["stamp"] = None
 
@@ -219,7 +236,8 @@ _settings_cache = {"stamp": None, "data": None}
 
 def _settings_stamp():
     base = CONFIG_DIR / "settings.json"
-    for p in (_enc_path(base), base):
+    enc = _enc_path(base)
+    for p in (enc, _bak_path(enc), base) if vault.enabled() else (base,):   # without a PIN an encrypted leftover says nothing
         try:
             st = p.stat()
             return (p.name, st.st_mtime_ns, st.st_size, vault.unlocked())
@@ -562,9 +580,7 @@ def write_output(name, text):
     d.mkdir(parents=True, exist_ok=True)
     if vault.enabled():
         vault.key()
-        tmp = d / (name + ".enc.tmp")
-        tmp.write_bytes(vault.encrypt_bytes(text.encode("utf-8"), "out|" + name))
-        os.replace(tmp, d / (name + ".enc"))
+        vault.write_file(d / (name + ".enc"), vault.encrypt_bytes(text.encode("utf-8"), "out|" + name))
         if (d / name).exists():
             vault.shred(d / name)
     else:

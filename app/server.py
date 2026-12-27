@@ -1645,6 +1645,8 @@ def auth_route(method, path, b, req):
                "needs_link": not vault.enabled() and not ok}
         if ok:
             out["security"] = security_status()
+        if locked:
+            out["lost"] = security.lost()   # the last save before locking failed: the PIN screen says so
         return out
     if method == "POST" and path == "auth/show-window":
         # The app was started a second time: that start proves itself with the launch key (from the private instance file), asks this and ends.
@@ -1769,8 +1771,11 @@ def shutdown(code=0):
                 agenda.flush()
             except Exception as e:
                 print("calendar:", e, flush=True)
-            if vault.enabled():
-                security.lock()
+            try:
+                if vault.enabled():
+                    security.lock()
+            except Exception as e:   # still close everything below
+                print("locking:", e, flush=True)
             signin.close()
             window.close_own()   # an open window would only show a page that no longer works, and would keep an update waiting
         finally:

@@ -9,6 +9,8 @@ With a PIN set, on disk there is only encrypted data:
 While unlocked the database is a normal SQLite file in a private temporary folder (so searching and sorting stay fast).
 It is re-encrypted every couple of minutes and on lock or quit, and the working copy is overwritten and deleted.
 """
+import contextlib
+import errno
 import json
 import os
 import shutil
@@ -22,25 +24,53 @@ import common
 import vault
 
 BLOB = common.ROOT / "data" / "sorter.db.enc"
+PREV = BLOB.with_name(BLOB.name + ".prev")
+SAVED = BLOB.with_name(BLOB.name + ".saved")   # there is an encrypted database: if it is gone, that is a loss and not a fresh start
 MARKER = common.ROOT / "data" / "run.json"
-STATE = {"dir": None, "sig": None, "timer": None, "stop": None, "last_checkpoint": 0}
+LOST = common.ROOT / "data" / "save-failed.txt"
+STATE = {"dir": None, "sig": None, "timer": None, "stop": None, "last_checkpoint": 0, "main_ok": False, "lost": ""}
 CP_LOCK = threading.RLock()
 INTERVAL = 120
 
 
 # ---------- working copy ----------
 
-def _base_dir():
+def _base_dir(need=0):
+    """Memory-backed storage when the OS has it (and `need` bytes free in it), else the normal temporary folder."""
     shm = "/dev/shm"   # noqa: S108 (a new private folder is made in it with mkdtemp)
     if os.name == "posix" and os.path.isdir(shm) and os.access(shm, os.W_OK):
-        return shm
+        try:
+            if shutil.disk_usage(shm).free > need:
+                return shm
+        except OSError:
+            pass
     return tempfile.gettempdir()
+
+
+def private_dir(prefix, need=0):
+    """A new folder that only you can look into, for unencrypted data while the PIN is on. Delete it with wipe()."""
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=_base_dir(need)))
+
+
+def wipe(d):
+    """Overwrite and delete everything in a folder made with private_dir()."""
+    for root, _dirs, files in os.walk(d):
+        for f in files:
+            vault.shred(os.path.join(root, f))
+    shutil.rmtree(d, ignore_errors=True)
 
 
 def working_db():
     if not STATE["dir"]:
         raise vault.Locked("Locked")
-    return Path(STATE["dir"]) / "sorter.db"
+    db = Path(STATE["dir"]) / "sorter.db"
+    if not db.exists() and _was_saved():   # a program that empties the temporary folder, for example. A new, empty one would soon be saved over the good copies
+        raise RuntimeError("The open copy of your mail list was deleted by another program. Lock the app and unlock it to go back to the last save.")
+    return db
+
+
+def _was_saved():
+    return any(p.exists() for p in (BLOB, PREV, SAVED))
 
 
 def memory_backed():
@@ -58,58 +88,124 @@ def _sig(d):
     return tuple(out)
 
 
-def _write_marker(d):
+def _write_marker(d, ready=True):
+    """Where the working copy is. ready=False: it is not complete yet or is being deleted, so after a crash it may only be wiped."""
     MARKER.parent.mkdir(parents=True, exist_ok=True)
-    MARKER.write_text(json.dumps({"dir": str(d)}))
+    vault.write_file(MARKER, json.dumps({"dir": str(d), "ready": ready}).encode())
 
 
 def _wipe_dir(d):
-    d = Path(d)
-    if d.is_dir():
-        for f in d.iterdir():
-            if f.is_file():
-                vault.shred(f)
-        try:
-            d.rmdir()
-        except OSError:
-            shutil.rmtree(d, ignore_errors=True)
     try:
-        MARKER.unlink()
-    except OSError:
+        _write_marker(d, ready=False)
+    except OSError:   # disk full: better forgotten than used half wiped
+        _delete(MARKER)
+    wipe(d)
+    _delete(MARKER)
+
+
+def _delete(path):
+    """True when it is gone."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
         pass
+    except OSError:
+        return False
+    return True
+
+
+def _healthy(db):
+    try:
+        conn = sqlite3.connect(f"{Path(db).as_uri()}?mode=rw", uri=True)   # rw: never makes a new, empty one
+        try:
+            return conn.execute("PRAGMA quick_check").fetchone()[0] == "ok" and bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name='emails'").fetchone())
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+
+
+def _leftover():
+    """(folder, usable) of the working copy that a crash left behind, or (None, False)."""
+    try:
+        note = json.loads(MARKER.read_text())
+        d = Path(note["dir"])
+        if d.name.startswith("emailsorter-") and d.is_dir() and (not hasattr(os, "getuid") or os.stat(d).st_uid == os.getuid()):
+            return d, note.get("ready", True)
+    except Exception:
+        pass
+    return None, False
 
 
 def _adopt_leftover():
-    """A crash can leave the working copy behind (the encrypted copy is then up to a few minutes old). Use it."""
-    try:
-        d = Path(json.loads(MARKER.read_text())["dir"])
-        if d.name.startswith("emailsorter-") and (d / "sorter.db").exists() and (not hasattr(os, 'getuid') or os.stat(d).st_uid == os.getuid()):
-            return d
-    except Exception:
-        pass
+    """The encrypted copy is up to a few minutes older than a working copy that a crash left behind. Use it if it is whole."""
+    d, ready = _leftover()
+    if d and ready and _healthy(d / "sorter.db"):
+        return d
+    if d:
+        _wipe_dir(d)
     return None
+
+
+def _size(*paths):
+    return sum(os.path.getsize(p) for p in paths if os.path.exists(p))
+
+
+def _copy_db(src, dst):
+    a, b = sqlite3.connect(src, timeout=30), sqlite3.connect(dst)
+    try:
+        a.backup(b)
+    finally:
+        b.close()
+        a.close()
+
+
+def _fill(d):
+    """Put the last saved database into the new folder d. Returns True when it came from the newest encrypted copy."""
+    db, error = d / "sorter.db", None
+    for p in (BLOB, PREV):
+        try:
+            vault.decrypt_file(p, db, "db")
+            if p == PREV:
+                print("The newest encrypted database is missing or damaged. The one saved before it is used.", flush=True)
+            return p == BLOB
+        except (OSError, vault.Corrupt) as exc:
+            if not vault.damaged(exc):
+                raise
+            error = error or (None if isinstance(exc, FileNotFoundError) else exc)
+    if error or SAVED.exists() or _all_ingest_files(".eml.enc"):
+        raise RuntimeError(f"The encrypted database ({BLOB}) is missing or damaged, and so is the copy saved before it. Nothing was changed. "
+                           "Put one of them back from your own backup of the data folder. To start over instead, delete the data folder and config/vault.json, then import again.")
+    return False   # a new vault without a database yet
 
 
 def _open_workspace():
     if STATE["dir"]:
         return
-    d = _adopt_leftover()
+    d, newest = _adopt_leftover(), False
     if not d:
-        d = Path(tempfile.mkdtemp(prefix="emailsorter-", dir=_base_dir()))
-        if BLOB.exists():
-            try:
-                vault.decrypt_file(BLOB, d / "sorter.db", "db")
-            except vault.Corrupt:
-                prev = BLOB.with_name(BLOB.name + ".prev")
-                if not prev.exists():
-                    _wipe_dir(d)
-                    raise
-                vault.decrypt_file(prev, d / "sorter.db", "db")
-    STATE["dir"] = str(d)
-    STATE["sig"] = _sig(d)
-    _write_marker(d)
-    common.clear_caches()
+        d = private_dir("emailsorter-", 3 * _size(BLOB if BLOB.exists() else PREV))
+        try:
+            _write_marker(d, ready=False)
+            newest = _fill(d)
+        except BaseException:
+            _wipe_dir(d)
+            raise
+    try:
+        _use(d, newest)
+    except BaseException:
+        STATE["dir"] = None
+        _wipe_dir(d)
+        raise
     _start_timer()
+
+
+def _use(d, saved=False):
+    """d is the working copy from now on. saved: the newest encrypted copy is good and holds the same."""
+    _write_marker(d)
+    STATE.update(dir=str(d), sig=_sig(d) if saved else None, main_ok=saved or vault.opens(BLOB, "db"))
+    common.clear_caches()
+    common._schema_done.clear()
 
 
 def _start_timer():
@@ -137,24 +233,22 @@ def checkpoint(force=False):
         if not force and sig == STATE["sig"]:
             return False
         snap = Path(d) / "snapshot.db"
-        src = dst = None
         try:
             if (Path(d) / "sorter.db").exists():
-                src = sqlite3.connect(Path(d) / "sorter.db", timeout=30)
-                dst = sqlite3.connect(snap)
-                src.backup(dst)
-                dst.close(); dst = None
-                src.close(); src = None
+                _delete(snap)   # half a snapshot from a crash
+                _copy_db(Path(d) / "sorter.db", snap)
                 BLOB.parent.mkdir(parents=True, exist_ok=True)
-                if BLOB.exists():
-                    os.replace(BLOB, BLOB.with_name(BLOB.name + ".prev"))
-                vault.encrypt_file(snap, BLOB, "db")
+                # .prev is only replaced by a copy known to be good, and only when the new one is completely on the disk
+                vault.encrypt_file(snap, BLOB, "db", keep=PREV if STATE["main_ok"] else None)
+                STATE["main_ok"] = True
+                if not SAVED.exists():
+                    with contextlib.suppress(OSError):
+                        SAVED.touch()
+            elif _was_saved():
+                raise FileNotFoundError(errno.ENOENT, "the open copy was deleted by another program")
             STATE["sig"], STATE["last_checkpoint"] = sig, time.time()
             return True
         finally:
-            for c in (src, dst):
-                if c:
-                    c.close()
             if snap.exists():
                 vault.shred(snap)
 
@@ -163,30 +257,65 @@ def checkpoint(force=False):
 
 def unlock(pin):
     """Raises vault.BadPin on a wrong PIN."""
-    vault.unlock(pin)
-    try:
-        _open_workspace()
-    except Exception:
-        vault.lock()
-        raise
+    with CP_LOCK:
+        vault.unlock(pin)
+        try:
+            _open_workspace()
+        except Exception:
+            vault.lock()
+            raise
+        STATE["lost"] = ""
+        _delete(LOST)
 
 
 def lock():
-    """Save, then forget the key and delete the working copy."""
+    """Save, then forget the key and delete the working copy. Always ends locked. False when the last save failed (see lost())."""
     with CP_LOCK:
-        if STATE["stop"]:
-            STATE["stop"].set()
+        saved = True
         try:
             if vault.unlocked():
                 checkpoint(force=True)
+        except Exception as exc:
+            saved = _sig(STATE["dir"]) == STATE["sig"]   # nothing had changed since the last save
+            if not saved:
+                _note_lost(exc)
         finally:
-            d, STATE["dir"] = STATE["dir"], None
-            STATE["timer"] = STATE["stop"] = None
-            if d:
-                _wipe_dir(d)
-            vault.lock()
-            common.clear_caches()
-            common._schema_done.clear()
+            _forget()
+        return saved
+
+
+def _forget():
+    if STATE["stop"]:
+        STATE["stop"].set()
+    d, STATE["dir"] = STATE["dir"], None
+    STATE.update(timer=None, stop=None, sig=None, main_ok=False)
+    try:
+        if d:
+            _wipe_dir(d)
+    finally:
+        vault.lock()
+        common.clear_caches()
+        common._schema_done.clear()
+
+
+def _note_lost(exc):
+    when = time.strftime(" (%Y-%m-%d %H:%M)", time.localtime(STATE["last_checkpoint"])) if STATE["last_checkpoint"] else ""
+    STATE["lost"] = f"The last save before locking failed ({getattr(exc, 'strerror', None) or type(exc).__name__}). Changes since the save before it{when} are lost.{' Is the disk full?' if getattr(exc, 'errno', None) == errno.ENOSPC else ''}"
+    print(STATE["lost"], flush=True)
+    try:
+        vault.write_file(LOST, STATE["lost"].encode("utf-8"))
+    except OSError:
+        pass
+
+
+def lost():
+    """For the PIN screen: what the last lock or quit could not save, or "". Gone after the next unlock."""
+    if not STATE["lost"]:
+        try:
+            STATE["lost"] = LOST.read_text(encoding="utf-8")[:500]
+        except OSError:
+            pass
+    return STATE["lost"]
 
 
 # ---------- mail files pushed from Betterbird ----------
@@ -329,7 +458,7 @@ def disable(pin, log=lambda m: None):
         p.unlink()
     conn.commit()
     conn.close()
-    for extra in (BLOB, BLOB.with_name(BLOB.name + ".prev")):
+    for extra in (BLOB, PREV, SAVED):
         extra.unlink(missing_ok=True)
 
 

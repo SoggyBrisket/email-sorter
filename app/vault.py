@@ -13,6 +13,7 @@ If the PIN is forgotten the data cannot be recovered. That is by design. The app
 your exports, so delete data/ and config/vault.json and import again.
 """
 import base64
+import errno
 import hashlib
 import hmac
 import io
@@ -177,6 +178,53 @@ def remove_vault_file():
         pass
 
 
+# ---------- writing files so that a full disk, a crash or a power cut never leaves half of one ----------
+
+def sync_dir(folder):
+    """Make renames in this folder survive a power cut (Windows has no such call and does not need it)."""
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(str(folder), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def _replace(dst, fill, keep=None, mode=None):
+    """fill(file) writes the new content under a temporary name. Only when all of it is on the disk does it take the place of dst.
+    keep: where the version before goes (.prev or .bak). If the last step fails, that is the good copy."""
+    dst = Path(dst)
+    tmp = dst.with_name(dst.name + ".tmp")
+    try:
+        with open(tmp, "wb") as f:
+            if mode is not None:
+                try:
+                    os.chmod(tmp, mode)
+                except OSError:
+                    pass
+            fill(f)
+            f.flush()
+            os.fsync(f.fileno())
+            size = f.tell()
+        if os.path.getsize(tmp) != size:
+            raise OSError(f"{dst.name} was not written completely")
+        if keep and dst.exists():
+            os.replace(dst, keep)
+        os.replace(tmp, dst)
+    except BaseException:
+        shred(tmp)
+        raise
+    sync_dir(dst.parent)
+
+
+def write_file(dst, data, keep=None, mode=None):
+    _replace(dst, lambda f: f.write(data), keep, mode)
+
+
 # ---------- encryption ----------
 
 def _file_key(salt):
@@ -239,19 +287,33 @@ def decrypt_bytes(blob, purpose):
     return out.getvalue()
 
 
-def encrypt_file(src, dst, purpose):
-    """Encrypt src into dst (written to a temp name first, then moved into place)."""
-    tmp = str(dst) + ".tmp"
-    with open(src, "rb") as fi, open(tmp, "wb") as fo:
-        encrypt_stream(fi, fo, purpose)
-        fo.flush()
-        os.fsync(fo.fileno())
-    os.replace(tmp, dst)
+def encrypt_file(src, dst, purpose, keep=None):
+    """Encrypt src into dst (written to a temp name first, then moved into place). keep: see _replace."""
+    with open(src, "rb") as fi:
+        _replace(dst, lambda fo: encrypt_stream(fi, fo, purpose), keep)
 
 
 def decrypt_file(src, dst, purpose):
-    with open(src, "rb") as fi, open(dst, "wb") as fo:
-        decrypt_stream(fi, fo, purpose)
+    with open(src, "rb") as fi:
+        _replace(dst, lambda fo: decrypt_stream(fi, fo, purpose))
+
+
+def damaged(exc):
+    """Missing, damaged, or on a bad spot of the disk (EIO, on Windows ERROR_CRC). A file that another program only holds for a moment, or a
+    full disk, is not that: an older copy must not take its place then."""
+    return isinstance(exc, (Corrupt, FileNotFoundError)) or getattr(exc, "errno", None) == errno.EIO or getattr(exc, "winerror", None) == 23
+
+
+def opens(path, purpose):
+    """Is this an encrypted file that the current key opens, undamaged from start to end?"""
+    try:
+        with open(path, "rb") as fi, open(os.devnull, "wb") as fo:
+            decrypt_stream(fi, fo, purpose)
+        return True
+    except (OSError, Corrupt) as exc:
+        if damaged(exc):
+            return False
+        raise
 
 
 def shred(path):

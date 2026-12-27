@@ -129,15 +129,23 @@ def _try_pin(pin):
 
 # ---- idle auto-lock ----
 
-def lock_now():
-    security.lock()
+def _sign_out():
     drop_all()
-    signin.close()
     try:
         import ingest
         ingest.drop_sessions()
     except Exception:
         pass
+
+
+def lock_now():
+    """False when the last save failed (security.lost() has the words for the PIN screen). It is locked and everybody is signed out either way."""
+    _sign_out()   # first, so that the add-on hands over nothing more while the last save runs
+    try:
+        return security.lock()
+    finally:
+        _sign_out()   # and whoever came in meanwhile
+        signin.close()
 
 
 def _watchdog():
