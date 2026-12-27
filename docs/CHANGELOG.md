@@ -2,6 +2,13 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## Unreleased
+The add-on is unchanged (1.15.0).
+- **Fixed: Reply and Reply all could go to the wrong people.** The app works out which addresses are your aliases, and sometimes takes somebody else's for yours. A reply to that person then started with your own address in To, and Reply all could leave people out. Replies now rely only on addresses that are certainly yours: listed on a profile, added by you, or ones Betterbird can send from. The guesses are still used for sorting and the alias list.
+- If one of your own aliases now appears in a Reply all, add it once with **Add alias** (Import and profiles > Aliases).
+- A reply to a contact form that writes in your name goes to the visitor (its Reply-To), not to you.
+- **Fixed: mail to several people showed "To ?" or "(no recipient)".** The message and the Sent list now show all of them, also for mail you already have. The Sent list includes Cc.
+
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).
 - **Fixed: the freeze when you click through emails quickly.** The app opens the last one you clicked and skips the ones in between. An older email can no longer replace the one you selected. This covers Mail, Urgent and Data breach notices.
