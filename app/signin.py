@@ -355,7 +355,7 @@ _lock = threading.Lock()
 CARDS = []                                        # newest first; in memory only
 STATE = {"base": "", "n": 0, "served": 0, "polled": 0.0}   # base: this run's address; "" = no windows (tests, a server without one)
 _opening = threading.Lock()
-WIN = {"proc": None, "tab": False, "native_failed": False, "again": 0.0}
+WIN = {"proc": None, "key": "", "tab": False, "native_failed": False, "again": 0.0}
 
 
 def wanted():
@@ -458,6 +458,12 @@ def close():
             p.terminate()
         except OSError:
             pass
+    _cancel(WIN["key"])
+
+
+def _cancel(key):
+    import auth
+    auth.cancel_extra(key)
 
 
 def sample():
@@ -479,19 +485,23 @@ def show():
             return
         import auth
         import window
-        WIN["proc"], native = window.open_signin(f"{STATE['base']}/signin.html?k={auth.new_extra_key()}", WIN["native_failed"])
+        _cancel(WIN["key"])   # of the window before this one; a tab does not tell when it is closed
+        WIN["key"] = key = auth.new_signin_key()
+        WIN["proc"], native = window.open_signin(f"{STATE['base']}/signin.html?k={key}", WIN["native_failed"])
         WIN["tab"] = not WIN["proc"]
         if WIN["proc"]:
-            threading.Thread(target=_watch, args=(WIN["proc"], native), daemon=True, name="signin-window").start()
+            threading.Thread(target=_watch, args=(WIN["proc"], native, key), daemon=True, name="signin-window").start()
 
 
-def _watch(proc, native):
-    empty = 0
+def _watch(proc, native, key):
+    empty, start = 0, time.time()
     while proc.poll() is None:
         time.sleep(0.5)
         empty = 0 if cards() else empty + 1
         if empty > 8:   # it closes itself when nothing is left; this is for one that cannot
             proc.terminate()
+    if proc.poll() != 0 or time.time() - start > 3:   # one that ends well at once handed the window to a browser that was already running: the
+        _cancel(key)   # key then ends by its age, and its session with the next window, close() or a lock
     with _lock:   # what it showed does not come back with the next one
         CARDS[:] = [c for c in CARDS if c["id"] > STATE["served"]]
         left = bool(CARDS)

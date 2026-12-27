@@ -1073,11 +1073,11 @@ class Handler(BaseHTTPRequestHandler):
     def _port(self):
         return self.server.server_address[1]
 
-    def _session_ok(self):
+    def _session_ok(self, purpose="app"):
         from http.cookies import SimpleCookie
         jar = SimpleCookie(self.headers.get("Cookie") or "")
-        m = jar.get(auth.cookie_name(self._port()))
-        return auth.valid(m.value if m else None)
+        m = jar.get(auth.cookie_name(self._port(), purpose))
+        return auth.valid(m.value if m else None, purpose)
 
     def _link_binding(self):
         """What ties the pairing to this connection: the fingerprint of the certificate it uses. None = not HTTPS, so no add-on may use it.
@@ -1135,7 +1135,7 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET" and self.headers.get("X-Requested-With") != "sorter":
                 return self._send(403, {"error": "missing header"})
             if not public:
-                if not self._session_ok():
+                if not self._session_ok() and not (api in auth.SIGNIN_ONLY and self._session_ok("signin")):
                     if vault.enabled() and not vault.unlocked():
                         return self._send(423, {"error": "Locked", "locked": True})
                     return self._send(401, {"error": "Not signed in", "need": "pin" if vault.enabled() else "link"})
@@ -1637,7 +1637,7 @@ def route(method, path, q, b, req=None):
 
 def auth_route(method, path, b, req):
     port = req._port()
-    cookie = lambda sid: f"{auth.cookie_name(port)}={sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age={auth.SESSION_MAX}"
+    cookie = lambda sid: auth.cookie(port, sid)
     locked = vault.enabled() and not vault.unlocked()
     if method == "GET" and path == "auth/status":
         ok = req._session_ok() and not locked
@@ -1659,8 +1659,9 @@ def auth_route(method, path, b, req):
         return {"ok": True, "how": window.show()}
     if method == "POST" and path == "auth/launch":
         k = req.headers.get("X-Launch-Key") or b.get("key")
-        if not locked and auth.check_extra(k):
-            req._cookies.append(cookie(auth.new_session()))
+        sid = "" if locked else auth.check_extra(k)
+        if sid:
+            req._cookies.append(cookie(sid))
             return {"ok": True}
         if vault.enabled():
             raise ApiError("A PIN is set. Enter the PIN instead.", 400)

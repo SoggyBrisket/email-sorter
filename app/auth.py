@@ -23,26 +23,38 @@ PIN_LOCK = threading.Lock()   # one PIN is checked at a time (see try_pin)
 ACTIVITY = {"t": time.time()}
 SESSION_MAX = 12 * 3600
 NO_ACTIVITY = {"app/alive", "state", "auth/status", "events", "ingest/ping", "ingest/hello", "signin/cards"}   # background polling must not keep the app unlocked
+SIGNIN_ONLY = {"signin/cards", "signin/dismiss"}   # all that the small window with a sign-in code (signin.py) may ask for
 PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "auth/show-window", "ingest/hello", "ingest/challenge", "ingest/session"}
 
 
-def cookie_name(port):
-    return f"sorter_sid_{port}"
+def cookie_name(port, purpose="app"):
+    # A name of its own for the sign-in window: as a tab in your normal browser it must not take the place of the app's own session there.
+    return f"sorter_{'signin' if purpose == 'signin' else 'sid'}_{port}"
 
 
-def new_session():
+def cookie(port, sid):
+    s = SESSIONS.get(sid) or {}
+    purpose = s.get("purpose", "app")
+    return f"{cookie_name(port, purpose)}={sid}; Path={'/api/signin' if purpose == 'signin' else '/'}; HttpOnly; SameSite=Strict; Max-Age={SESSION_MAX}"
+
+
+def _session(purpose="app", key=None):   # call it with LOCK held
     sid = secrets.token_urlsafe(32)
-    with LOCK:
-        SESSIONS[sid] = {"t0": time.time(), "seen": time.time()}
+    SESSIONS[sid] = {"t0": time.time(), "seen": time.time(), "purpose": purpose, "key": key}
     return sid
 
 
-def valid(sid):
+def new_session():
+    with LOCK:
+        return _session()
+
+
+def valid(sid, purpose="app"):
     if not sid:
         return False
     with LOCK:
         s = SESSIONS.get(sid)
-        if not s:
+        if not s or s["purpose"] != purpose:
             return False
         if time.time() - s["t0"] > SESSION_MAX:
             SESSIONS.pop(sid, None)
@@ -54,34 +66,51 @@ def valid(sid):
 def drop_all():
     with LOCK:
         SESSIONS.clear()
+        EXTRA.clear()   # a link that nobody has used yet would otherwise still let somebody in after the next unlock
 
 
 def touch():
     ACTIVITY["t"] = time.time()
 
 
-EXTRA = {}   # key -> expiry. One-time links for extra windows (the test lab's fake Betterbird); only a signed-in session can make one
+# key -> (expiry, purpose). One-time links for extra windows, made by the app itself or by a signed-in session. "app" opens everything (the app's
+# own window, the test lab's fake Betterbird); "signin" opens only what is in SIGNIN_ONLY.
+EXTRA = {}
+SIGNIN_KEY_LIFE = 30   # seconds. The key is in the window's command line, which other people on this computer may be able to read
 
 
-def new_extra_key(ttl=120):
+def new_extra_key(ttl=120, purpose="app"):
     k = secrets.token_urlsafe(24)
     with LOCK:
-        for old in [x for x, t in EXTRA.items() if t < time.time()]:
+        for old in [x for x, (t, _) in EXTRA.items() if t < time.time()]:
             EXTRA.pop(old, None)
-        EXTRA[k] = time.time() + ttl
+        EXTRA[k] = (time.time() + ttl, purpose)
     return k
 
 
+def new_signin_key():
+    return new_extra_key(SIGNIN_KEY_LIFE, "signin")
+
+
 def check_extra(key):
-    """True once for a key made by new_extra_key (it works even when a PIN is set, because a signed-in session made it)."""
+    """A new session, once, for a key made by new_extra_key (it works even when a PIN is set, because a signed-in session made it), else "".
+    In one step with taking the key, so that locking the app always finds one of the two to drop."""
     if not key:
-        return False
+        return ""
     with LOCK:
-        for k, t in list(EXTRA.items()):
-            if hmac.compare_digest(str(key), k):
+        for k, (t, purpose) in list(EXTRA.items()):
+            if hmac.compare_digest(str(key).encode(), k.encode()):
                 EXTRA.pop(k, None)
-                return t >= time.time()
-    return False
+                return _session(purpose, k) if t >= time.time() else ""
+    return ""
+
+
+def cancel_extra(key):
+    """The window this key was made for is gone: neither the key nor the session it opened works any more."""
+    with LOCK:
+        EXTRA.pop(key, None)
+        for sid in [x for x, s in SESSIONS.items() if key and s["key"] == key]:
+            SESSIONS.pop(sid, None)
 
 
 def check_launch(key):
