@@ -23,9 +23,28 @@ SENSITIVE_KEYS = {"domain_is", "from_contains", "subject_contains", "list_id_con
 LEVEL = {3: "critical", 2: "high", 1: "medium"}
 
 
+# Control characters, everything a reader may take for a line end, and what no UTF-8 or XML file can hold.
+BREAKS = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff\ufffe\uffff]")
+
+
+def one_line(text):
+    """Text without line breaks. Names can come from an AI that read a stranger's mail, and a new line in a filter is a new command."""
+    text = str(text)
+    return " ".join(BREAKS.sub(" ", text).split()) if BREAKS.search(text) else text
+
+
+def code(text):
+    """Markdown code. A backtick inside needs a longer fence around it."""
+    text = one_line(text)
+    if "`" not in text:
+        return f"`{text}`"
+    fence = "`" * (max(map(len, re.findall("`+", text))) + 1)
+    return f"{fence} {text} {fence}"
+
+
 def nice(pid):
     p = get_profile(pid)
-    return p["name"] if p else pid
+    return one_line(p["name"]) if p else pid
 
 
 def bar(done, total, width=24):
@@ -36,11 +55,11 @@ def bar(done, total, width=24):
 
 def safe_name(template, category, sub):
     name = template.format(category=category, subcategory=sub)
-    return re.sub(r"[\"\\]", "", name)
+    return one_line(re.sub(r"[\"\\`]", "", name))
 
 
 def sieve_str(value):
-    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + one_line(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def sieve_list(items):
@@ -55,18 +74,18 @@ def plan_filters(conn, account, settings):
     rows = conn.execute(
         "SELECT group_key, category, subcategory, COUNT(*) n FROM emails WHERE account=? AND category IS NOT NULL "
         "AND folder NOT IN ('sent','drafts','spam','trash','removed') GROUP BY group_key, category, subcategory", (account,)).fetchall()
-    by_sender = defaultdict(list)
+    by_sender = defaultdict(lambda: defaultdict(int))
     for r in rows:
-        by_sender[r["group_key"]].append(r)
+        by_sender[r["group_key"]][(one_line(r["category"]), one_line(r["subcategory"]))] += r["n"]   # older versions stored names with line breaks
     targets = defaultdict(lambda: {"senders": [], "emails": 0})
     for sender, items in by_sender.items():
-        total = sum(i["n"] for i in items)
-        best = max(items, key=lambda i: i["n"])
-        if best["category"] in NO_FILTER or not safe_sender(sender) or total < f["min_emails"] or best["n"] / total < f["dominance"]:
+        total = sum(items.values())
+        best = max(items, key=items.get)
+        if best[0] in NO_FILTER or not safe_sender(sender) or total < f["min_emails"] or items[best] / total < f["dominance"]:
             continue
-        t = targets[(best["category"], best["subcategory"])]
-        t["senders"].append((sender, best["n"]))
-        t["emails"] += best["n"]
+        t = targets[best]
+        t["senders"].append((sender, items[best]))
+        t["emails"] += items[best]
     return targets
 
 
@@ -108,7 +127,7 @@ def sieve_tests(domains=(), addresses=(), subjects=(), lists=()):
 def sieve_block(title, tests, folder):
     body = ",\n    ".join(tests)
     cond = f"anyof (\n    {body}\n)" if len(tests) > 1 else tests[0]
-    return ["```sieve", 'require ["fileinto"];', f"# {title}", f"if {cond} {{", f"    fileinto {sieve_str(folder)};", "}", "```", ""]
+    return ["```sieve", 'require ["fileinto"];', f"# {one_line(title)}", f"if {cond} {{", f"    fileinto {sieve_str(folder)};", "}", "```", ""]
 
 
 def filters_proton_md(conn, settings, now, pid):
@@ -123,7 +142,7 @@ def filters_proton_md(conn, settings, now, pid):
     for (cat, sub), t in targets.items():
         folders[safe_name(f["proton_folder_template"], cat, sub)] = f"{cat} / {sub}"
     for r in mine:
-        folders[safe_name(f["proton_folder_template"], r["category"], r.get("subcategory", "General"))] = f"{r['category']} / {r.get('subcategory', 'General')}"
+        folders[safe_name(f["proton_folder_template"], r["category"], r.get("subcategory", "General"))] = one_line(f"{r['category']} / {r.get('subcategory', 'General')}")
     if not folders:
         return "\n".join(lines + ["No filters to suggest yet. Import and sort some mail first.", ""])
     lines += ["## Folders to create", ""]
@@ -138,7 +157,7 @@ def filters_proton_md(conn, settings, now, pid):
                                 addresses=[a for a in m.get("from_contains", []) if "@" in a],
                                 subjects=m.get("subject_contains", []), lists=m.get("list_id_contains", []))
             if tests:
-                lines += [f"### {r.get('name') or r['id']}", ""] + sieve_block(r.get("name") or r["id"], tests, folder)
+                lines += [f"### {one_line(r.get('name') or r['id'])}", ""] + sieve_block(r.get("name") or r["id"], tests, folder)
     lines += ["", "## Filters from your mail", ""]
     for (cat, sub), t in sorted(targets.items(), key=lambda kv: -kv[1]["emails"]):
         folder = safe_name(f["proton_folder_template"], cat, sub)
@@ -164,7 +183,7 @@ def gmail_query(domains=(), addresses=(), subjects=(), lists=()):
         parts.append("subject:(" + " OR ".join(f'"{s}"' for s in subjects) + ")")
     if lists:
         parts.append("(" + " OR ".join(f"list:{x}" for x in lists) + ")")
-    return " ".join(parts)
+    return one_line(" ".join(parts))
 
 
 def gmail_entries(conn, settings, pid):
@@ -175,7 +194,7 @@ def gmail_entries(conn, settings, pid):
         q = gmail_query([d for d in m.get("domain_is", [])], [a for a in m.get("from_contains", []) if "@" in a],
                         m.get("subject_contains", []), m.get("list_id_contains", []))
         if q:
-            entries.append((r.get("name") or r["id"], q, safe_name(f["gmail_label_template"], r["category"], r.get("subcategory", "General")), None))
+            entries.append((one_line(r.get("name") or r["id"]), q, safe_name(f["gmail_label_template"], r["category"], r.get("subcategory", "General")), None))
     for (cat, sub), t in sorted(plan_filters(conn, pid, settings).items(), key=lambda kv: -kv[1]["emails"]):
         label = safe_name(f["gmail_label_template"], cat, sub)
         senders = sorted(t["senders"], key=lambda s: -s[1])
@@ -201,7 +220,7 @@ def filters_gmail_md(entries, now, settings, pid):
     lines += ["## Labels", ""] + [f"- `{lab}`" for lab in sorted({e[2] for e in entries})] + ["", "## Filters", ""]
     for title, query, label, covered in entries:
         lines += [f"### {title}", "" + (f"Matches about {covered:,} existing emails." if covered else "From your own rules."), "",
-                  f"Search: `{query}`", f"Apply label: `{label}`", ""]
+                  f"Search: {code(query)}", f"Apply label: `{label}`", ""]
     return "\n".join(lines) + "\n"
 
 
@@ -238,30 +257,30 @@ def progress_md(conn, account, now):
     for name, label in (("import", "1. Import"), ("rules", "2. Rules and risk"), ("ai", "3. AI sort"), ("report", "4. Reports")):
         j = jobs.get(f"{account}:{name}") or jobs.get(f"all:{name}")
         if j:
-            lines.append(f"| {label} | {j['status']} | {j['done']:,}/{j['total']:,} | {j['message']} | {j['updated']} |")
+            lines.append(f"| {label} | {j['status']} | {j['done']:,}/{j['total']:,} | {one_line(j['message'])} | {j['updated']} |")
         else:
             lines.append(f"| {label} | not run | | | |")
     review = conn.execute("SELECT group_key, COUNT(*) n FROM emails WHERE account=? AND category IS NOT NULL AND confidence < 0.6 "
                           "GROUP BY group_key ORDER BY n DESC LIMIT 15", (account,)).fetchall()
     if review:
-        lines += ["", "## Worth a look (low-confidence senders)", ""] + [f"- {r['group_key']} ({r['n']:,})" for r in review]
+        lines += ["", "## Worth a look (low-confidence senders)", ""] + [f"- {one_line(r['group_key'])} ({r['n']:,})" for r in review]
     return "\n".join(lines) + "\n"
 
 
 def categories_md(conn, account, now):
     rows = conn.execute("SELECT category, subcategory, group_key, COUNT(*) n FROM emails WHERE account=? AND category IS NOT NULL "
                         "GROUP BY category, subcategory, group_key", (account,)).fetchall()
-    tree = defaultdict(lambda: defaultdict(list))
+    tree = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
     for r in rows:
-        tree[r["category"]][r["subcategory"]].append((r["n"], r["group_key"]))
-    totals = {c: sum(n for subs in s.values() for n, _ in subs) for c, s in tree.items()}
+        tree[one_line(r["category"])][one_line(r["subcategory"])][one_line(r["group_key"])] += r["n"]
+    totals = {c: sum(n for senders in s.values() for n in senders.values()) for c, s in tree.items()}
     unsorted = conn.execute("SELECT COUNT(*) FROM emails WHERE account=? AND category IS NULL", (account,)).fetchone()[0]
     lines = [f"# {nice(account)} categories", "", f"_Updated {now}_", ""]
     for cat in sorted(totals, key=totals.get, reverse=True):
         lines += [f"## {cat} ({totals[cat]:,})", ""]
-        subs = {s: sum(n for n, _ in v) for s, v in tree[cat].items()}
+        subs = {s: sum(v.values()) for s, v in tree[cat].items()}
         for sub in sorted(subs, key=subs.get, reverse=True):
-            top = ", ".join(f"{k} ({n:,})" for n, k in sorted(tree[cat][sub], reverse=True)[:3])
+            top = ", ".join(f"{k} ({n:,})" for n, k in sorted(((n, k) for k, n in tree[cat][sub].items()), reverse=True)[:3])
             lines.append(f"- **{sub}** ({subs[sub]:,}): {top}")
         lines.append("")
     lines.append(f"## Not sorted yet ({unsorted:,})")
@@ -280,7 +299,7 @@ def risk_md(conn, now, settings):
         for t in json.loads(r["risk_types"] or "[]"):
             by_type[t] += 1
     if by_type:
-        lines += ["| Type | Open |", "|---|---:|"] + [f"| {labels.get(t, t)} | {n:,} |" for t, n in sorted(by_type.items(), key=lambda kv: -kv[1])] + [""]
+        lines += ["| Type | Open |", "|---|---:|"] + [f"| {one_line(labels.get(t, t))} | {n:,} |" for t, n in sorted(by_type.items(), key=lambda kv: -kv[1])] + [""]
     for lv in (3, 2, 1):
         group = [r for r in open_rows if r["risk_level"] == lv][:40]
         if not group:
@@ -288,7 +307,7 @@ def risk_md(conn, now, settings):
         lines += [f"## {LEVEL[lv].capitalize()}", ""]
         for r in group:
             day = time.strftime("%Y-%m-%d", time.gmtime(r["ts"])) if r["ts"] else "no date"
-            lines.append(f"- {day} [{r['account']}] {r['from_addr']}: {r['subject']}  \n  _{r['risk_reasons']}_")
+            lines.append(f"- {day} [{r['account']}] {one_line(r['from_addr'])}: {one_line(r['subject'])}  \n  _{one_line(r['risk_reasons'])}_")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -303,7 +322,7 @@ def filters_generic_md(conn, settings, now, pid):
         return "\n".join(lines + ["No suggestions yet. Import and sort some mail first.", ""])
     for (cat, sub), t in sorted(targets.items(), key=lambda kv: -kv[1]["emails"]):
         senders = sorted(t["senders"], key=lambda s: -s[1])
-        lines += [f"## {cat} / {sub}  ({t['emails']:,} emails)", "", ", ".join(f"`{s}`" for s, _ in senders[:60]), ""]
+        lines += [f"## {cat} / {sub}  ({t['emails']:,} emails)", "", ", ".join(code(s) for s, _ in senders[:60]), ""]
     return "\n".join(lines) + "\n"
 
 
@@ -321,23 +340,24 @@ def aliases_md(conn, settings, now, pid):
         return "\n".join(lines + ["No aliases found yet. Import mail and press Run rules, or add addresses on the profile.", ""])
     main = o["primary"]
     total = sum(i["count"] for i in items)
-    lines += [f"Main address: **{main or 'not set'}**. {len(items)} addresses deliver to this mailbox, "
+    lines += [f"Main address: **{one_line(main or 'not set')}**. {len(items)} addresses deliver to this mailbox, "
               f"{total:,} emails traced to one of them" + (f", {o['unassigned']:,} could not be traced." if o["unassigned"] else "."), "",
               "| Address | Emails | Sent | Last mail | Mostly | From |", "|---|---:|---:|---|---|---|"]
     ordered = sorted(items, key=lambda i: (i["address"] != main, -i["count"]))
     for i in ordered:
-        mark = "**" + i["address"] + "** (main)" if i["address"] == main else "↳ " + i["address"]
-        cats = ", ".join(c for c, _ in i["categories"][:2]) or "-"
-        snd = ", ".join(s for s, _ in i["senders"][:2]) or "-"
+        addr = one_line(i["address"])
+        mark = "**" + addr + "** (main)" if i["address"] == main else "↳ " + addr
+        cats = ", ".join(one_line(c) for c, _ in i["categories"][:2]) or "-"
+        snd = ", ".join(one_line(s) for s, _ in i["senders"][:2]) or "-"
         lines.append(f"| {mark} | {i['count']:,} | {i['sent']:,} | {aliases.ago(i['last'])} | {cats} | {snd} |")
     one = [i for i in items if i["address"] != main and i["received"] >= 3 and i["senders"] and i["senders"][0][1] >= 0.9 * i["received"]]
     if one:
         lines += ["", "## Aliases that serve one sender", "",
                   "These look like one alias per service. If you stop using the service, the alias can be disabled."]
-        lines += [f"- `{i['address']}` - {i['senders'][0][0]} ({i['received']:,} emails)" for i in one]
+        lines += [f"- {code(i['address'])} - {one_line(i['senders'][0][0])} ({i['received']:,} emails)" for i in one]
     dormant = [i for i in items if i["address"] != main and i["last"] and i["last"] < time.time() - 365 * 86400]
     if dormant:
-        lines += ["", "## Quiet for over a year", ""] + [f"- `{i['address']}` - last mail {aliases.ago(i['last'])}" for i in dormant]
+        lines += ["", "## Quiet for over a year", ""] + [f"- {code(i['address'])} - last mail {aliases.ago(i['last'])}" for i in dormant]
     if kind_of(pid) == "proton":
         picks = []
         for i in ordered:
@@ -354,8 +374,8 @@ def aliases_md(conn, settings, now, pid):
                       "Add filter > Add Sieve filter. Create the folder first.", ""]
             for i, cat, sub in picks:
                 folder = safe_name(f["proton_folder_template"], cat, sub)
-                lines += [f"### {i['address']} → {cat} / {sub}", ""]
-                lines += ["```sieve", 'require ["fileinto"];', f"# alias {i['address']}",
+                lines += [one_line(f"### {i['address']} → {cat} / {sub}"), ""]
+                lines += ["```sieve", 'require ["fileinto"];', f"# alias {one_line(i['address'])}",
                           f'if anyof (address :is "to" {sieve_str(i["address"])}, header :contains "x-original-to" {sieve_str(i["address"])}) {{',
                           f"    fileinto {sieve_str(folder)};", "}", "```", ""]
     return "\n".join(lines) + "\n"
@@ -377,7 +397,7 @@ def services_md(now, pid):
     for i in o["items"]:
         since = time.strftime("%Y-%m-%d", time.localtime(i["first"])) if i["first"] else "-"
         ways = ", ".join(prov.get(m["provider"], m["provider"]) + (f" ({'likely ' if m['probable'] else ''}{nice(m['via'])})" if m["via"] else "") for m in i["methods"]) or "-"
-        lines.append(f"| {i['name']}{' (' + i['domain'] + ')' if i['domain'] else ''} | {i['confidence']} | {since} | {i['alias'] or '-'} | {ways} |")
+        lines.append(one_line(f"| {i['name']}{' (' + i['domain'] + ')' if i['domain'] else ''} | {i['confidence']} | {since} | {i['alias'] or '-'} | {ways} |"))
     return "\n".join(lines) + "\n"
 
 

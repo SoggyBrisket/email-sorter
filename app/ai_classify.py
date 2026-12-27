@@ -18,6 +18,7 @@ import re
 import urllib.request
 
 from common import connect, kind_of, load_settings, open_ollama, profile_ids, set_job, should_stop
+from report import one_line
 
 PENDING = ("ai_checked=0 AND account=? AND source IS NOT 'manual' AND source IS NOT 'user' "
            "AND folder NOT IN ('sent','drafts','spam','trash','removed') AND (category IS NULL OR confidence < 0.6)")
@@ -38,7 +39,7 @@ Return: [{"id": <group id>, "category": "...", "subcategory": "...", "confidence
 
 
 def clean(text, fallback):
-    text = re.sub(r"[/\\\"]", " ", str(text or "")).strip()
+    text = re.sub(r"[/\\\"]", " ", one_line(text or "")).strip()
     return text[:40] or fallback
 
 
@@ -53,7 +54,7 @@ def existing_taxonomy(conn, account):
     rows = conn.execute("SELECT category || ' / ' || subcategory FROM emails WHERE account=? AND category IS NOT NULL "
                         "AND category NOT IN ('Sent','Junk') GROUP BY category, subcategory ORDER BY COUNT(*) DESC LIMIT 80",
                         (account,)).fetchall()
-    return [r[0] for r in rows]
+    return [one_line(r[0]) for r in rows]
 
 
 def build_payload(conn, account, batch, cfg):
