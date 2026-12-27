@@ -268,18 +268,29 @@ def _people_of(msg, name):
 
 
 def begin(row, raw, kind, mine):
-    """Everything the write window needs for a reply, reply to all or forward. `mine` = your own addresses."""
-    from mailparse import parse_bytes
+    """Everything the write window needs for a reply, reply to all or forward. `mine` = the addresses that are certainly yours
+    (server.own_addresses). A guess in there would send answers to the wrong people."""
+    from aliases import SENT, mailbox
+    from mailparse import DELIVERY_HEADERS, parse_bytes
     msg = parse_bytes(raw)
-    mine = {a.lower() for a in mine}
-    own = lambda p: p["addr"].lower() in mine
+    mine = {mailbox(a) for a in mine}
+    own = lambda p: mailbox(p["addr"]) in mine
     sender, to, cc = _people_of(msg, "From"), _people_of(msg, "To"), _people_of(msg, "Cc")
     if not sender and row["from_addr"]:
         sender = [{"addr": row["from_addr"], "name": row["from_name"] or ""}]
     out_to, out_cc = [], []
     if kind in ("reply", "replyAll"):
         from_me = bool(sender) and own(sender[0])
-        out_to = to if from_me else (_people_of(msg, "Reply-To") or sender)   # answering your own sent mail goes to the people you wrote to
+        sent = row["folder"] in SENT and not any(msg.get(h) for h in DELIVERY_HEADERS)   # those lines are only on mail that was delivered to you
+        others = [p for p in to if not own(p)]
+        answer_to = [p for p in _people_of(msg, "Reply-To") if not own(p)]
+        # Answering your own sent mail goes to the people you wrote to. An unknown sender in Sent is an alias you have not listed,
+        # unless the mail went only to you: then somebody else's mail was put in that folder.
+        if from_me:
+            to_them = sent or (not answer_to and (bool(others) or not to))   # not sent: a contact form in your name, or a mail to yourself
+        else:
+            to_them = sent and bool(others)
+        out_to = to if to_them else (answer_to or sender)
         if kind == "replyAll":
             have = {p["addr"].lower() for p in out_to}
             out_to = out_to + [p for p in to if not own(p) and p["addr"].lower() not in have]
@@ -348,11 +359,13 @@ def _part(f, inline=False):
     return p
 
 
-def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=False, priority="", receipt=False, in_reply_to="", references=""):
-    """-> {"raw": bytes, "id": Message-ID, "text": plain text}. sender = {addr, name}; to, cc, bcc = lists of those."""
+def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=False, priority="", receipt=False, in_reply_to="", references="", answer=b""):
+    """-> {"raw": bytes, "id": Message-ID, "text": plain text}. sender = {addr, name}; to, cc, bcc = lists of those.
+    answer = the answer to a meeting invitation (invites.py), which calendar programs read from a part of its own."""
     safe, images = clean(markup)
     text = text_of(safe)
     body = MIMEText(text + "\n", "plain", _UTF8)
+    page = None
     if not plain:
         page = MIMEText('<!DOCTYPE html>\n<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body>\n' + safe + "\n</body></html>\n", "html", _UTF8)
         if images:
@@ -361,9 +374,16 @@ def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=Fal
             for i in images:
                 rel.attach(_part(i, inline=True))
             page = rel
+    if page or answer:
         both = MIMEMultipart("alternative")
         both.attach(body)
-        both.attach(page)
+        if page:
+            both.attach(page)
+        if answer:
+            part = MIMEBase("text", "calendar", charset="UTF-8", method="REPLY")
+            part.set_payload(answer)
+            encode_base64(part)
+            both.attach(part)
         body = both
     msg = body
     if files:
@@ -400,5 +420,6 @@ def build(sender, to, cc, bcc, subject, markup, files=(), reply_to="", plain=Fal
 def options_of(b):
     """The options of a draft, as stored."""
     o = {"reply_to": _one_line(b.get("reply_to"))[:200], "plain": bool(b.get("plain")), "receipt": bool(b.get("receipt")), "dsn": bool(b.get("dsn")),
-         "priority": b.get("priority") if b.get("priority") in ("highest", "high", "low", "lowest") else ""}
+         "priority": b.get("priority") if b.get("priority") in ("highest", "high", "low", "lowest") else "",
+         "answer": b.get("answer") if b.get("answer") in ("accepted", "tentative", "declined") else ""}   # to the invitation in the email being answered
     return json.dumps(o)

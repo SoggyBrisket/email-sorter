@@ -2,6 +2,24 @@
 
 Versions are calendar style: year.month.day.build. This repository starts at this version; earlier development history is not included.
 
+## 2026.12.27.2
+**Install add-on 1.17.0 in Betterbird and restart Betterbird** (Settings > Betterbird > Save the add-on to Downloads). No mail syncs or is sent with an older one. The pairing code stays the same.
+- **HTTPS between Betterbird and the app.** The add-on's connection is now encrypted, always. The app makes a new certificate at each start and never saves its key; the pairing proves that the certificate is the app's. An older add-on, or an older app with the new add-on, gets a clear message and never plain HTTP.
+- **No question about the certificate.** "Trust Email Sorter's own certificate without asking" is in the add-on's options, on by default. It covers only the app's own certificate on 127.0.0.1. Every other warning in Betterbird stays.
+- **Fixed: Reply and Reply all could go to the wrong people.** The app works out which addresses are your aliases, and sometimes takes somebody else's for yours. A reply to that person then started with your own address in To, and Reply all could leave people out. Replies now rely only on addresses that are certainly yours: listed on a profile, added by you, or ones Betterbird can send from. The guesses are still used for sorting and the alias list.
+- If one of your own aliases now appears in a Reply all, add it once with **Add alias** (Import and profiles > Aliases).
+- A reply to a contact form that writes in your name goes to the visitor (its Reply-To), not to you.
+- **Fixed: mail to several people showed "To ?" or "(no recipient)".** The message and the Sent list now show all of them, also for mail you already have. The Sent list includes Cc.
+- **An Advanced tab, and a shorter bar.** The bar now has the everyday things: Inbox, Sent, Drafts, Calendar, and the other folders under More. Import and profiles, Rules, Reports, Links, Tools, Not sorted, Linked to another profile and Addresses are together under **Advanced**, each with a line on what it is for.
+- Import and profiles stays in the bar until the first mail is imported.
+- **A menu you arranged yourself stays as it was.** Settings > Menu can put any item under Advanced, and has a button that moves all of the deeper features there in one go.
+- **Meeting invitations.** An email with an invitation shows what, when and where, and can be accepted, answered with maybe or declined. The answer goes through the write window and "Send this?". A button adds the meeting to the calendar; later changes and cancellations are recognised and are one click too. Nothing is added, changed or answered by itself. Tested with made-up invitations only.
+- Test lab: the fake Betterbird can receive an invitation, a change to it and its cancellation.
+- **Changes in your mailbox, off by default.** Switch it on in Settings > Betterbird and the app can mark as read, archive, move to a folder and delete email in your real mailbox, through Betterbird. It says first what that means and what Undo cannot bring back. Delete is always a move to Trash and asks first. Undo is offered after each change and in Tools > Mailbox changes. While it is off, the app only reads your mailbox, as before.
+- **Sign-in codes and links pop up.** When a one-time code, a "confirm your account" link or a "yes, sign me in" link arrives, a small window shows it over whatever you are doing: press Copy for the code, or open the link. It leaves the keyboard with the program you are typing in.
+- Only unread mail that your mail server received in the last 30 minutes counts, less when the mail says its code ends sooner. Old mail in a first or late sync opens nothing.
+- It always shows the sender's real address and the site the link goes to, and warns about signs of a fake. Nothing opens without your click. Settings > App has the switch and an example.
+
 ## 2026.12.26.1
 The add-on is unchanged (1.15.0).
 - **Fixed: the freeze when you click through emails quickly.** The app opens the last one you clicked and skips the ones in between. An older email can no longer replace the one you selected. This covers Mail, Urgent and Data breach notices.

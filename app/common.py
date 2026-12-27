@@ -33,7 +33,9 @@ DEFAULT_SETTINGS = {
     "security": {"auto_lock_minutes": 15},
     "window": {"app_mode": True, "quit_on_close": True, "show_console": False, "engine": "auto", "ui_scale": 0},           # open in its own window (Edge/Chrome/Chromium/Brave app mode) instead of a browser tab
     "betterbird": {"token": "", "auto_sync": True, "sync_minutes": 1, "auto_create_profiles": True, "app_name": "betterbird", "exe_path": "",
-                   "hide_mode": "hidden", "auto_open": False, "banner": True},
+                   "hide_mode": "hidden", "auto_open": False, "banner": True,
+                   "mailbox_changes": False},   # changes in your real mailbox (changes.py). Only Settings > Betterbird switches it on, after its notice
+    "signin": {"window": True},             # a small window with the code or link of a sign-in mail that just arrived
     "db_path": "data/sorter.db",
     "output_dir": "output",
     "ai": {
@@ -59,8 +61,9 @@ DEFAULT_SETTINGS = {
     "performance": {"first_import_workers": 0, "workers": 0},
     # while the app is open: import + sort (no AI, no network) every N minutes, and ask Betterbird to sync
     "schedule": {"enabled": False, "minutes": 60},
-    # the top menu: placement = {item id: "bar" | "more" | "off"} (Urgent and Categories live in the side bar: "side" | "off"),
-    # order = item ids in the order they should appear (empty = built-in order), hidden_cats = categories (or "Category > Sub") left out of the side bar
+    # the top menu: placement = {item id: "bar" | "more" | "advanced" | "off"} (Urgent and Categories live in the side bar: "side" | "off"),
+    # order = item ids in the order they should appear (empty = built-in order), hidden_cats = categories (or "Category > Sub") left out of the side bar,
+    # layout = 2 once saved by a version with the Advanced tab (menuPlace in web/app.js explains why)
     "menu": {"placement": {}, "order": [], "hidden_cats": []},
     "reply": {"my_name": "", "signature": "", "signatures": {}, "tone": "friendly", "language": "English", "model": "",
               "allow_remote_model": False},
@@ -407,10 +410,14 @@ CREATE TABLE IF NOT EXISTS drafts (
 );
 CREATE TABLE IF NOT EXISTS calendar (
     id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE NOT NULL, kind TEXT, title TEXT, notes TEXT, start TEXT, ends TEXT, all_day INTEGER DEFAULT 0,
-    repeat TEXT DEFAULT '', until TEXT DEFAULT '', remind INTEGER, since INTEGER DEFAULT 0
+    repeat TEXT DEFAULT '', until TEXT DEFAULT '', remind INTEGER, since INTEGER DEFAULT 0, dates TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS calendar_marks (
     uid TEXT, occ TEXT, done INTEGER DEFAULT 0, skip INTEGER DEFAULT 0, ack INTEGER DEFAULT 0, snooze INTEGER DEFAULT 0, PRIMARY KEY (uid, occ)
+);
+CREATE TABLE IF NOT EXISTS invites (
+    uid TEXT, rid TEXT, cal TEXT DEFAULT '', seq INTEGER DEFAULT 0, stamp TEXT DEFAULT '', sig TEXT DEFAULT '', wrote TEXT DEFAULT '', organizer TEXT DEFAULT '',
+    answer TEXT DEFAULT '', answer_sig TEXT DEFAULT '', PRIMARY KEY (uid, rid)
 );
 CREATE TABLE IF NOT EXISTS links (
     id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT, other TEXT, address TEXT, email_id INTEGER, found_in TEXT, ts INTEGER
@@ -428,6 +435,8 @@ def _migrate_db(conn):
             conn.execute(f"ALTER TABLE emails ADD COLUMN {col} TEXT")
     if "opts" not in {r[1] for r in conn.execute("PRAGMA table_info(drafts)")}:
         conn.execute("ALTER TABLE drafts ADD COLUMN opts TEXT")
+    if "dates" not in {r[1] for r in conn.execute("PRAGMA table_info(calendar)")}:
+        conn.execute("ALTER TABLE calendar ADD COLUMN dates TEXT DEFAULT ''")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_alias ON emails(account, alias)")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_msgid ON emails(msgid)")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_acct_thread ON emails(account, thread)")

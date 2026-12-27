@@ -1,4 +1,4 @@
-"""Receives mail from the Betterbird add-on. The add-on runs inside Betterbird, talks only to 127.0.0.1,
+"""Receives mail from the Betterbird add-on. The add-on runs inside Betterbird, talks only to 127.0.0.1 over HTTPS (addonlink.py),
 and proves itself with the token shown in Settings > Betterbird.
 
 Flow: ping (is the app up, does it want a sync?) -> have (which message ids are new?) -> push (raw messages) -> done.
@@ -13,8 +13,11 @@ import re
 import secrets
 import time
 
+import addonlink
+import changes
 import common
 import security
+import signin
 from common import connect, ingest_dir, kv_get, kv_set, load_settings, profile_ids, save_settings
 
 STATE = {"want_sync": True, "syncing": False, "last_seen": 0, "recent": {}, "heavy_at": {}}  # True at start: sync when the app runs
@@ -24,13 +27,15 @@ MAX_BYTES = 40_000_000
 
 
 # ---- pairing: the pairing code (settings.betterbird.token) never travels. Both sides prove they know it. ----
-# 1. add-on sends a random nonce cn          -> app answers with its nonce sn and HMAC(code, "srv|cn|sn")
+# All of it runs over HTTPS (addonlink.py). fp is the SHA-256 fingerprint of the app's certificate, as each side sees it on its own end of the
+# connection. It is part of every proof, so a program in between, which has to show another certificate, cannot pass the proofs on.
+# 1. add-on sends a random nonce cn          -> app answers with its nonce sn and HMAC(code, "srv2|cn|sn|fp")
 #    (the add-on checks this first, so it never sends mail to an impostor on the port)
-# 2. add-on sends HMAC(code, "cli|cn|sn")    -> app answers with a session id; both derive key = HMAC(code, "sk|cn|sn")
+# 2. add-on sends HMAC(code, "cli2|cn|sn|fp")    -> app answers with a session id; both derive key = HMAC(code, "sk2|cn|sn|fp")
 # 3. every request carries a counter and HMAC(key, "seq|METHOD|path|sha256(body)"); the counter must go up,
 #    so a captured request cannot be replayed.
 # 4. every answer to those carries HMAC(key, "res|seq|status|sha256(body)"); the add-on uses nothing from an answer without it.
-NONCES = {}      # sn -> (cn, time)
+NONCES = {}      # sn -> (cn, time, fp)
 _SEQ_LOCK = threading.Lock()
 ISESSIONS = {}   # sid -> {key, seq, t0}
 FAILS = {"n": 0, "until": 0.0}
@@ -57,8 +62,10 @@ def _fail():
         FAILS["until"] = time.time() + min(120, 2 ** (FAILS["n"] - 4))
 
 
-def challenge(cn):
+def challenge(cn, fp):
     _throttle()
+    if not fp:
+        raise PermissionError("no HTTPS")
     if not isinstance(cn, str) or not (8 <= len(cn) <= 128):
         raise ValueError("bad nonce")
     secret = common.betterbird_token()   # raises Locked when the app is locked
@@ -68,15 +75,15 @@ def challenge(cn):
     if len(NONCES) > 200:
         raise PermissionError("Busy")
     sn = secrets.token_hex(16)
-    NONCES[sn] = (cn, now)
-    return {"sn": sn, "proof": _mac(secret, f"srv|{cn}|{sn}")}
+    NONCES[sn] = (cn, now, fp)
+    return {"sn": sn, "proof": _mac(secret, f"srv2|{cn}|{sn}|{fp}")}
 
 
-def open_session(cn, sn, proof):
+def open_session(cn, sn, proof, fp):
     _throttle()
     entry = NONCES.pop(sn, None)
     secret = common.betterbird_token()
-    if not entry or entry[0] != cn or time.time() - entry[1] > 30 or not hmac.compare_digest(str(proof), _mac(secret, f"cli|{cn}|{sn}")):
+    if not fp or not entry or entry[0] != cn or entry[2] != fp or time.time() - entry[1] > 30 or not hmac.compare_digest(str(proof), _mac(secret, f"cli2|{cn}|{sn}|{fp}")):
         _fail()
         raise PermissionError("Pairing code does not match. Copy it again from Settings > Betterbird.")
     FAILS["n"] = 0
@@ -84,7 +91,7 @@ def open_session(cn, sn, proof):
     for k in [k for k, v in list(ISESSIONS.items()) if now - v["t0"] > SESSION_TTL]:
         ISESSIONS.pop(k, None)
     sid = secrets.token_urlsafe(18)
-    ISESSIONS[sid] = {"key": _mac(secret, f"sk|{cn}|{sn}"), "seq": 0, "t0": now}
+    ISESSIONS[sid] = {"key": _mac(secret, f"sk2|{cn}|{sn}|{fp}"), "seq": 0, "t0": now}
     return {"sid": sid, "ttl": SESSION_TTL}
 
 
@@ -176,10 +183,18 @@ def _stored_name(conn, pid, msgid, ftype):
     (Sent and Inbox): if the Sent copy is already stored, the Inbox copy gets its own name so it shows up as received mail."""
     base = file_id(msgid) + ".eml"
     if str(ftype or "").lower() == "inbox":
-        r = conn.execute("SELECT folder FROM emails WHERE uid=?", (f"{pid}:{base}",)).fetchone()
-        if r and r[0] != "inbox":
+        r = conn.execute("SELECT folder, extra FROM emails WHERE uid=?", (f"{pid}:{base}",)).fetchone()
+        if r and r[0] != "inbox" and not _was_inbox(r[1]):
             return file_id(msgid + "#in") + ".eml"
     return base
+
+
+def _was_inbox(extra):
+    """An Inbox email that this app moved (changes.py). Seen in the Inbox again, it is the same email and not a second copy."""
+    try:
+        return bool(extra) and json.loads(extra).get("was") == "inbox"
+    except (ValueError, AttributeError):
+        return False
 
 
 def missing(pid, ids, kinds=None):
@@ -198,7 +213,7 @@ def push(pid, messages):
     d.mkdir(parents=True, exist_ok=True)
     conn = connect()
     new = bad = 0
-    fresh = []
+    fresh, arrived = [], []
     for m in messages:
         try:
             raw = base64.b64decode(m["raw"])
@@ -219,11 +234,13 @@ def push(pid, messages):
             new += cur.rowcount
             if cur.rowcount:
                 fresh.append(f"{pid}:{name}")
+                arrived.append((raw, row, bool(m.get("read", True))))
         except Exception:
             bad += 1
     conn.commit()
     conn.close()
     STATE["recent"].setdefault(pid, []).extend(fresh)
+    signin.offer(arrived)   # a one-time code or a "confirm" link gets its own small window
     return {"new": new, "failed": bad}
 
 
@@ -292,6 +309,7 @@ PICKUP = 60         # seconds to be claimed in. After that it is not sent any mo
 ANSWER = 180        # seconds Betterbird gets to answer before the page says to look in Sent
 PART = 3_000_000
 SEND_CAP = "send-v1"
+HTTPS_ADDON = "1.17.0"      # older ones know only plain HTTP and are turned away (server.Handler._link_binding)
 ADDON_NEEDED = "1.15.0"   # older ones could open a write window at most; some very old ones could pick the wrong recipient. They are told nothing
 MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL = 30, 14_500_000, 14_500_000   # attachments on one message (see outgoing.MAX_MESSAGE)
 MAX_PER_10_MIN = 30
@@ -316,9 +334,12 @@ def _settle(v, now):
         v.update(state="unknown", raw=b"", message="Betterbird has not said whether this was sent. It may be waiting for you (a password, for example): show its window, and look in Sent before you send it again.")
 
 
-def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0):
-    """Queue one finished email. Called only from the Send button's request (server.py)."""
+def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0, then=None):
+    """Queue one finished email. Called only from the Send button's request (server.py). then: called once Betterbird says it was sent."""
     now = time.time()
+    if now - STATE["last_seen"] > 90 and turned_away():
+        raise ConnectionError(f"The Email Sorter add-on in Betterbird is too old for this app (it does not use HTTPS), so nothing was sent. "
+                              f"Install add-on {HTTPS_ADDON}: Settings > Betterbird > Save the add-on, then restart Betterbird.")
     if now - STATE["last_seen"] > 90:
         raise ConnectionError("Betterbird is not connected, so nothing was sent. Open Betterbird (with the Email Sorter add-on) and try again.")
     if not send_ready():
@@ -336,7 +357,7 @@ def request_send(raw, msgid, sender, to, cc, bcc, dsn=False, draft=0):
             raise ConnectionError(f"{MAX_PER_10_MIN} emails were sent in the last 10 minutes. As a safety limit, wait a little before the next one.")
         _sent_at.append(now)
         cid = secrets.token_urlsafe(9)
-        OUT[cid] = {"state": "queued", "message": "", "t": now, "raw": raw, "draft": draft,
+        OUT[cid] = {"state": "queued", "message": "", "t": now, "raw": raw, "draft": draft, "then": then,
                     "head": {"id": cid, "from": sender, "to": to, "cc": cc, "bcc": bcc, "dsn": bool(dsn), "msgid": msgid, "size": len(raw),
                              "parts": (len(raw) + PART - 1) // PART, "sha256": hashlib.sha256(raw).hexdigest()}}
     wake()
@@ -391,7 +412,13 @@ def send_result(cid, ok, message):
         if not v or v["state"] not in ("delivered", "claimed", "unknown") or (ok and v["state"] == "delivered"):
             return 0
         v.update(state="done" if ok else "failed", raw=b"", message=" ".join(str(message or "").split())[:400])
-        return v["draft"] if ok else 0
+        then = v.get("then") if ok else None
+    if then:
+        try:
+            then()
+        except Exception as e:   # it was sent, whatever happens here
+            print("after sending:", e, flush=True)
+    return v["draft"] if ok else 0
 
 
 def send_status(cid):
@@ -408,10 +435,20 @@ def request_sync():
     wake()
 
 
-def _has_queued():
+def _has_queued(sends, mailbox):
+    if mailbox and changes.waiting():
+        return True
+    if not sends:
+        return False
     now = time.time()
     with _ctl:
         return any(_needs_offer(v, now) for v in OUT.values())
+
+
+def turned_away():
+    """An add-on without HTTPS tried to connect a moment ago, and no newer one is connected."""
+    now = time.time()
+    return now - STATE.get("no_https_at", 0) < 120 and now - STATE["last_seen"] > 90
 
 
 def send_ready():
@@ -437,13 +474,15 @@ def identities():
 def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
     """Long poll: answer at once if something is waiting, else hold the request up to `seconds` until something is."""
     seconds = max(0, min(float(seconds or 0), 25))
-    capable = isinstance(caps, list) and SEND_CAP in caps
+    capable, mailbox = (isinstance(caps, list) and c in caps for c in (SEND_CAP, changes.CAP))
     STATE["last_seen"] = time.time()
     STATE["wait_at"] = time.time()
     if ver:
         STATE["addon"] = str(ver)[:20]
     if capable:
         STATE["caps_at"] = time.time()
+    if mailbox:
+        STATE["mailbox_caps_at"] = time.time()
     if isinstance(ids, list) and _identities(ids) != identities():
         STATE["identities"] = _identities(ids)
         common.notify()
@@ -452,7 +491,7 @@ def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
     with WAKE:
         start = _gen["n"]
         end = time.time() + seconds
-        while not (capable and _has_queued()) and _gen["n"] == start:
+        while not _has_queued(capable, mailbox) and _gen["n"] == start:
             left = end - time.time()
             if left <= 0:
                 break
@@ -460,7 +499,9 @@ def wait_ping(seconds, ver=None, ev=None, caps=None, ids=None):
             STATE["last_seen"] = time.time()
             if capable:
                 STATE["caps_at"] = time.time()
-    return ping(capable)
+            if mailbox:
+                STATE["mailbox_caps_at"] = time.time()
+    return dict(ping(capable), **({"mailbox": changes.offer()} if mailbox else {}))
 
 
 def ping(capable=False):
@@ -474,4 +515,6 @@ def ping(capable=False):
 def status():
     return {"connected": time.time() - STATE["last_seen"] < 90, "last_seen": STATE["last_seen"], "want_sync": STATE["want_sync"],
             "last_sync": kv_get("betterbird:last", None), "token": common.betterbird_token(), "addon": STATE.get("addon", ""), "addon_ev": STATE.get("addon_ev", {}),
-            "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities()}
+            "send_ready": send_ready(), "addon_needed": ADDON_NEEDED, "identities": identities(),
+            "mailbox_ready": changes.ready(), "mailbox_addon_needed": changes.ADDON_NEEDED,
+            "https": addonlink.info(), "https_addon_needed": HTTPS_ADDON, "no_https": turned_away()}

@@ -12,6 +12,7 @@ import time
 
 import common
 import security
+import signin
 import vault
 
 LAUNCH = secrets.token_urlsafe(24)
@@ -21,7 +22,7 @@ FAIL = {"n": 0, "until": 0.0}
 PIN_LOCK = threading.Lock()   # one PIN is checked at a time (see try_pin)
 ACTIVITY = {"t": time.time()}
 SESSION_MAX = 12 * 3600
-NO_ACTIVITY = {"app/alive", "state", "auth/status", "events", "ingest/ping", "ingest/hello"}   # background polling must not keep the app unlocked
+NO_ACTIVITY = {"app/alive", "state", "auth/status", "events", "ingest/ping", "ingest/hello", "signin/cards"}   # background polling must not keep the app unlocked
 PUBLIC = {"app/alive", "auth/status", "auth/unlock", "auth/launch", "auth/show-window", "ingest/hello", "ingest/challenge", "ingest/session"}
 
 
@@ -131,6 +132,7 @@ def _try_pin(pin):
 def lock_now():
     security.lock()
     drop_all()
+    signin.close()
     try:
         import ingest
         ingest.drop_sessions()

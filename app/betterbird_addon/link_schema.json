@@ -1,0 +1,29 @@
+[
+  {
+    "namespace": "sorterLink",
+    "description": "Finds the Email Sorter app on 127.0.0.1 and makes Betterbird accept the certificate the app made for itself. Only for 127.0.0.1, only for one port, only until Betterbird closes.",
+    "functions": [
+      {
+        "name": "look",
+        "type": "function",
+        "async": true,
+        "description": "What answers on this port: {fp} = Email Sorter over HTTPS, with the SHA-256 fingerprint of its certificate; {old: true} = an Email Sorter that is too old for HTTPS; null = something else, or nothing. Changes nothing.",
+        "parameters": [{ "name": "port", "type": "integer", "minimum": 1024, "maximum": 65535 }]
+      },
+      {
+        "name": "accept",
+        "type": "function",
+        "async": true,
+        "description": "Accept exactly the certificate that look() saw on this port. False when that was another one.",
+        "parameters": [{ "name": "port", "type": "integer", "minimum": 1024, "maximum": 65535 }, { "name": "fp", "type": "string" }]
+      },
+      {
+        "name": "forget",
+        "type": "function",
+        "async": true,
+        "description": "Take that back.",
+        "parameters": [{ "name": "port", "type": "integer", "minimum": 1024, "maximum": 65535 }]
+      }
+    ]
+  }
+]

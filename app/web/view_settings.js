@@ -31,17 +31,18 @@ function checkField(label, value, onSave) {
   return h('label', { class: 'chk' }, i, label);
 }
 
-/* Menu: what the top bar shows. Each item is in the bar, under "More", or hidden. Settings, New message and the profile picker stay put. */
+/* Menu: what the top bar shows. Each item is in the bar, under "More", on the Advanced page, or hidden. Settings, New message and the profile picker stay put. */
 async function menuPage(page) {
   const items = () => navAll().filter(it => it.id !== 'addresses' || true);
-  const set = async (patch, msg) => { await api('settings', { body: { menu: patch } }); await refresh(false); drawNav(true); await VIEWS.settings(); if (msg) toast(msg); };
+  // every save writes all places, so a later change of the standard menu does not move anything the user has seen here (layout: see menuPlace in app.js)
+  const set = async (patch, msg) => { await api('settings', { body: { menu: { placement: placementNow(), layout: 2, ...patch } } }); await refresh(false); drawNav(true); await VIEWS.settings(); if (msg) toast(msg); };
   const placementNow = () => Object.fromEntries(NAV.map(it => [it.id, navPlace(it)]));
   const move = (id, dir) => { const ids = items().map(i => i.id), i = ids.indexOf(id), j = i + dir; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; return set({ order: ids }, 'Moved'); };
-  const names = { bar: 'Shown in the bar', more: 'Under More', side: 'Shown in the side bar', off: 'Hidden' };
+  const names = { bar: 'Shown in the bar', more: 'Under More', advanced: 'Under Advanced', side: 'Shown in the side bar', off: 'Hidden' };
   const rows = items().map((it, k, all) => h('div', { class: 'menu-row' },
     h('div', { class: 'menu-name' }, h('b', {}, it.label), it.help ? h('div', { class: 'small muted' }, it.help) : null),
     h('select', { 'aria-label': it.label + ': where it is shown', onchange: guard(e => set({ placement: { ...placementNow(), [it.id]: e.target.value } }, 'Saved')) },
-      (it.side ? ['side', 'off'] : ['bar', 'more', 'off']).map(v => h('option', { value: v, selected: navPlace(it) === v }, names[v]))),
+      (it.side ? ['side', 'off'] : ['bar', 'more', 'advanced', 'off']).map(v => h('option', { value: v, selected: navPlace(it) === v }, names[v]))),
     h('span', { class: 'menu-move' },
       h('button', { class: 'small', title: 'Move up', 'aria-label': 'Move ' + it.label + ' up', disabled: k === 0, onclick: guard(() => move(it.id, -1)) }, '▲'),
       h('button', { class: 'small', title: 'Move down', 'aria-label': 'Move ' + it.label + ' down', disabled: k === all.length - 1, onclick: guard(() => move(it.id, 1)) }, '▼'))));
@@ -56,11 +57,14 @@ async function menuPage(page) {
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !catHidden(c.category), onchange: guard(e => toggle(c.category, e.target.checked)) }), c.category),
       ...(c.subs || []).map(x => h('label', { class: 'chk sub' }, h('input', { type: 'checkbox', checked: !catHidden(c.category, x.sub), disabled: catHidden(c.category), onchange: guard(e => toggle(c.category + ' > ' + x.sub, e.target.checked)) }), x.sub))])) : h('div', { class: 'small muted' }, 'No categories yet. They appear after the first sort.'),
     cats.length ? h('div', { class: 'row' }, h('button', { class: 'small', onclick: guard(() => setHid([], 'All categories shown')) }, 'Show all'), h('button', { class: 'small', onclick: guard(() => setHid(cats.map(c => c.category), 'All categories hidden')) }, 'Hide all')) : null);
+  const deep = NAV.filter(it => it.def === 'advanced' && navPlace(it) !== 'off');
   page.append(h('div', { class: 'card col' }, h('h3', {}, 'The menu'),
-    h('div', { class: 'lead', style: 'margin:0' }, 'Choose what sits in the bar, what is tucked under "More" to save space, and what you never want to see. Urgent and the categories live in the side bar on the left; hide both and the side bar goes away. The bar also moves items under "More" by itself when the window is too narrow. The order here is the order in the bar.'),
+    h('div', { class: 'lead', style: 'margin:0' }, 'Choose what sits in the bar, what is tucked under "More" to save space, what is on the "Advanced" page, and what you never want to see. Urgent and the categories live in the side bar on the left; hide both and the side bar goes away. The bar also moves items under "More" by itself when the window is too narrow. The order here is the order in the bar.'),
+    deep.length && !NAV.some(it => navPlace(it) === 'advanced') ? h('div', { class: 'row' }, h('div', { class: 'small', style: 'flex:1;min-width:220px' }, 'Your menu has no Advanced tab. It can hold the deeper features (' + deep.map(it => it.label).join(', ') + ') so the bar stays short. Everything else stays as you arranged it.'),
+      h('button', { onclick: guard(() => set({ placement: { ...placementNow(), ...Object.fromEntries(deep.map(it => [it.id, 'advanced'])) } }, 'Moved under Advanced')) }, 'Move them under Advanced')) : null,
     h('div', { class: 'menu-list' }, rows),
     catCard,
-    h('div', { class: 'small muted' }, 'The profile picker, New message, More and Settings are always there. Hidden items are only hidden from the menu; nothing is deleted, and you can show them again here.'),
+    h('div', { class: 'small muted' }, 'The profile picker, New message and Settings are always there; More and Advanced are there while something is in them. Import and profiles is in the bar until the first mail is imported, unless you hide it. Hidden items are only hidden from the menu; nothing is deleted, and you can show them again here.'),
     h('div', { class: 'row' }, h('button', { onclick: guard(() => set({ placement: Object.fromEntries(NAV.map(it => [it.id, it.def])), order: [], hidden_cats: [] }, 'Menu reset')) }, 'Back to the standard menu'))));
 }
 
@@ -70,7 +74,7 @@ async function general(page) {
     h('div', { class: 'card col' }, h('h3', {}, 'Where things are kept'),
       textField('Database file', s.db_path, v => saveSettings({ db_path: v }), 'Relative paths are inside the app folder. Must not be inside an export folder.'),
       textField('Reports folder', s.output_dir, v => saveSettings({ output_dir: v })),
-      h('div', { class: 'small muted' }, 'Your export folders are set under Import and profiles (More menu). They are only ever read.')),
+      h('div', { class: 'small muted' }, 'Your export folders are set under Import and profiles. They are only ever read.')),
     h('div', { class: 'card col' }, h('h3', {}, 'Filter suggestions'),
       h('div', { class: 'grid2' },
         numField('Smallest sender worth a filter (emails)', s.filters.min_emails, v => saveSettings({ filters: { min_emails: v } })),
@@ -121,6 +125,10 @@ async function appPage(page) {
         textField('Full path to the program (leave empty to find it automatically)', cfg.exe_path || '', v => saveSettings({ betterbird: { exe_path: v.trim() } }))),
       h('div', { class: 'small muted' }, bb.found ? `Found: ${bb.exe}` : `Not found yet. Enter its full path above (for example C:\\Users\\you\\AppData\\Local\\Programs\\Betterbird\\betterbird.exe).`),
       h('div', { class: 'small muted' }, `${name} has no true "start hidden" switch, so on Windows the app hides its window right after it opens. "Show its window" (or the button here) brings it back. The mail still downloads while it is hidden; it only has to be running.`)),
+    h('div', { class: 'card col' }, h('h3', {}, 'Sign-in codes and links'),
+      checkField('Show a small window when a one-time code, a "confirm your account" link or a "yes, sign me in" link arrives', s.signin?.window !== false, v => saveSettings({ signin: { window: v } }, 'Saved')),
+      h('div', { class: 'small muted' }, `It comes up over other programs, only for unread mail that arrived in the last 30 minutes. This app and ${name} have to be running (minimized is fine), and with a PIN the app has to be unlocked.`),
+      h('div', { class: 'row' }, h('button', { onclick: guard(async () => { const r = await api('signin/example', { body: {} }); toast(r.ok ? 'The example opens at the bottom right.' : 'This copy of the app opens no windows.', !r.ok); }) }, 'Show an example'))),
     h('div', { class: 'card col' }, h('h3', {}, 'Install and shortcuts'),
       h('div', { class: 'small muted' }, `This copy lives in: ${a.root || S.st.root}`),
       h('div', { class: 'small muted' }, a.installed ? 'It is the installed copy.' : 'This is not the installed copy. To put the app on your C: drive with a desktop shortcut, run Install.bat (Windows), Install.command (Mac) or Install.sh (Linux) from the download. It carries your data and settings over.'),
@@ -196,7 +204,9 @@ async function betterbird(page) {
     h('div', { class: 'card col' }, h('div', { class: 'row' }, h('h3', {}, 'Betterbird sync'), h('div', { class: 'spacer' }),
       h('span', { class: 'pill ' + (b.connected ? 'finished' : '') }, b.connected ? 'add-on connected' : 'add-on not seen yet')),
       b.connected && !b.send_ready ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'The add-on does not match. '), addonProblem(b)) : null,
-      h('p', { class: 'lead', style: 'margin:0' }, 'A small add-on inside Betterbird (or Thunderbird) sends your mail to this app on 127.0.0.1. It works for any account Betterbird has: Gmail, Outlook, Proton Bridge, IMAP. Each Betterbird account becomes a profile here, matched by its email address.'),
+      b.no_https ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'The add-on is too old. '), noHttps(b)) : null,
+      b.https?.error ? h('div', { class: 'alert lv2', style: 'border-radius:6px' }, h('b', {}, 'HTTPS does not work, so the add-on cannot connect. '), b.https.error) : null,
+      h('p', { class: 'lead', style: 'margin:0' }, 'A small add-on inside Betterbird (or Thunderbird) sends your mail to this app on 127.0.0.1, over an encrypted connection (HTTPS). It works for any account Betterbird has: Gmail, Outlook, Proton Bridge, IMAP. Each Betterbird account becomes a profile here, matched by its email address.'),
       h('div', { class: 'small muted' }, `Add-on last heard from: ${ago(b.last_seen)} · Last sync: ${b.last_sync ? `${b.last_sync.at} (${pname(b.last_sync.profile)})` : 'never'}`),
       (() => { const e = b.addon_ev || {}, t = v => v ? ago(v / 1000) : 'never';
         return h('div', { class: 'small muted' }, `Add-on ${b.addon || 'unknown'} · Betterbird new-mail event: ${e.events ? `fired ${e.events} time(s), last ${t(e.last_event)}` : 'has not fired since the add-on started'} · Other signals (folder count / moved / sent / count watcher): ${e.folder_ev || 0} / ${e.moved_ev || 0} / ${e.sent_ev || 0} / ${e.watch_ev || 0} (watching ${e.watch_n || 0} folders), last ${t(e.last_signal)} · Last check: ${t(e.last_check)} · Last new mail found by a check: ${t(e.last_new)}`); })(),
@@ -209,13 +219,17 @@ async function betterbird(page) {
       h('div', {}, h('b', {}, '2. Paste this pairing code into the add-on\'s options. '), h('div', { class: 'row', style: 'flex-wrap:nowrap;margin-top:6px' }, tokenBox,
         h('button', { onclick: () => navigator.clipboard.writeText(b.token).then(() => toast('Copied')) }, 'Copy'),
         h('button', { class: 'danger', onclick: guard(async () => { await api('betterbird/token/reset', { body: {} }); await refresh(false); VIEWS.settings(); toast('New pairing code. Paste it into the add-on again.'); }) }, 'New code')),
-        h('div', { class: 'small muted' }, 'The code is never sent over the connection: the add-on and this app each prove they know it, every request is signed and cannot be replayed, and the add-on refuses to send mail to anything that cannot prove it. Add-ons options: Tools > Add-ons and Themes > Email Sorter sync > Options. Press Test connection there.')),
+        h('div', { class: 'small muted' }, 'The code is never sent over the connection: the add-on and this app each prove they know it, every request is signed and cannot be replayed, and the add-on refuses to send mail to anything that cannot prove it. Add-ons options: Tools > Add-ons and Themes > Email Sorter sync > Options. Press Test connection there.'),
+        h('details', { class: 'small muted' }, h('summary', {}, 'The certificate of the encrypted connection'),
+          h('p', {}, 'The app makes a new certificate each time it starts. The add-on accepts this one by itself, after the app has proved with the pairing code that it is its own. If you would rather be asked each time, switch off "Trust Email Sorter\'s own certificate without asking" in the add-on\'s options, and compare the fingerprint it shows with this one:'),
+          h('code', { style: 'word-break:break-all' }, b.https?.fp ? b.https.fp.toUpperCase().match(/../g).join(':') : 'not made yet'))),
       h('div', {}, h('b', {}, '3. Sync. '), 'Press the "Sync Sorter" toolbar button in Betterbird, press Sync now here, or just leave both running: the add-on syncs when the app starts and on the schedule below.')),
+    mailboxCard(),
     h('div', { class: 'card col' }, h('h3', {}, 'Sync options'),
       checkField('Sync automatically (new mail is sent as Betterbird receives it, and checked on the schedule below)', cfg.auto_sync, v => saveSettings({ betterbird: { auto_sync: v } })),
       numField('Minutes between automatic checks (1 is quick and light, 0 = never)', cfg.sync_minutes, v => saveSettings({ betterbird: { sync_minutes: v } })),
       checkField('Create a profile for each Betterbird account that does not have one yet', cfg.auto_create_profiles, v => saveSettings({ betterbird: { auto_create_profiles: v } })),
-      h('div', { class: 'small muted' }, 'The add-on only reads mail. It never changes, moves or deletes anything in Betterbird. A message is sent once. The add-on sends new mail when Betterbird reports it (add-on 1.5 or newer), and also checks on your schedule in case that event is missed: the check only looks at recent mail, so it is light. A full check runs when Betterbird starts and every 6 hours. Mail can only be seen once Betterbird itself has downloaded it, so also keep the check inside Betterbird (Account Settings > Server Settings > Check for new messages every N minutes) short. Sorting here does not move mail inside Betterbird: use the filter reports for that.')));
+      h('div', { class: 'small muted' }, (mailboxOn() ? 'Syncing only reads mail. ' : 'The add-on only reads mail. It never changes, moves or deletes anything in Betterbird. ') + 'A message is sent once. The add-on sends new mail when Betterbird reports it (add-on 1.5 or newer), and also checks on your schedule in case that event is missed: the check only looks at recent mail, so it is light. A full check runs when Betterbird starts and every 6 hours. Mail can only be seen once Betterbird itself has downloaded it, so also keep the check inside Betterbird (Account Settings > Server Settings > Check for new messages every N minutes) short. Sorting here never moves mail inside Betterbird: use the filter reports for that.')));
 }
 
 

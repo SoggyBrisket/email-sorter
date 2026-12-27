@@ -97,6 +97,32 @@ const total = async acct => (await J(`/api/messages?account=${acct}&limit=1`)).t
     await sleep(4000);
     const back = (await J("/api/messages?account=test-one-lab&folder=sent&limit=10")).rows;
     check(back.some(x => x.subject === "Hello from the lab ä"), "the sent message comes back into the app's Sent");
+    // changes in the mailbox: the real add-on and the real app, on the made-up mailbox
+    const settled = async r => { let s = r; for (let i = 0; r.id && i < 60; i++) { s = await J("/api/mailbox/status?id=" + r.id); if (!["queued", "claimed"].includes(s.state)) break; await sleep(200); } return s; };
+    const change = async o => settled(await J("/api/mailbox/change", o)), undo = async id => settled(await J("/api/mailbox/undo", { id }));
+    const inboxOf = async () => (await J("/api/messages?account=test-one-lab&folder=inbox&limit=50")).rows, n = name => state().counts[0].folders.find(f => f.name === name).n;
+    const mail = await inboxOf(), had = [n("Inbox"), n("Trash"), n("Archives"), n("Receipts")], now = () => [n("Inbox"), n("Trash"), n("Archives"), n("Receipts")].map((x, i) => x - had[i]).join();
+    check(/switched off/.test((await change({ action: "trash", ids: [mail[0].id], confirmed: true })).error || "") && now() === "0,0,0,0", "changes in the mailbox are refused while they are off");
+    await J("/api/mailbox/option", { on: true, confirmed: true });
+    const t = await change({ action: "trash", ids: [mail[0].id, mail[1].id], confirmed: true });
+    check(t.state === "done" && now() === "-2,2,0,0" && !(await inboxOf()).some(x => x.id === mail[0].id), `delete moves to Trash in the mailbox and in the app (${t.state} ${t.message}, ${now()})`);
+    const tu = await undo(t.id); check(tu.state === "done" && now() === "0,0,0,0" && (await inboxOf()).some(x => x.id === mail[0].id), `undo brings them back (${tu.state} ${tu.message})`);
+    const ar = await change({ action: "archive", ids: [mail[2].id] }); check(ar.state === "done" && now() === "-1,0,1,0", `archive (${ar.state} ${ar.message})`);
+    const fs2 = (await J("/api/mailbox/folders", { account: "test-one-lab" })).folders, mv = await change({ action: "move", ids: [mail[3].id], target: fs2.find(f => /Receipts/.test(f.p)) });
+    check(mv.state === "done" && now() === "-2,0,1,1", `move to a folder (${mv.state} ${mv.message})`);
+    await undo(ar.id); await undo(mv.id); check(now() === "0,0,0,0", "undo of both");
+    const un = mail[4].unread, rd = await change({ action: un ? "read" : "unread", ids: [mail[4].id] }); check(rd.state === "done" && (await inboxOf()).find(x => x.id === mail[4].id).unread === (un ? 0 : 1), "mark as read or unread");
+    // an invitation: answered, added to the calendar and then moved to Trash and back. The calendar and the answer stay as they are
+    const im = await J("/api/testlab/new", { count: 1, invite: "new" });
+    await send({ cmd: "arrive", messages: im.messages }); await sleep(5000);
+    const inv = (await inboxOf()).find(x => !mail.some(y => y.id === x.id)) || {}, card = async () => ((await J("/api/invite?id=" + inv.id)).items || [])[0] || {};
+    const c0 = await card(); check(c0.can_add && c0.can_answer && c0.me === "test.one@lab.example", "a new invitation can be added and answered, for the address that was invited");
+    const ia = await go({ kind: "reply", ref_id: inv.id, to: [c0.organizer], subject: "Accepted", html: "<p>Yes</p>", answer: "accepted" }), isent = state().sent[state().sent.length - 1] || {};
+    check(ia.state === "done" && isent.to === c0.organizer.addr && /text\/calendar/.test(isent.raw), `the answer goes to the organizer (${ia.state} ${ia.message || ia.error})`);
+    await J("/api/invite/add", { id: inv.id, n: 0 });
+    const it = await change({ action: "trash", ids: [inv.id], confirmed: true }), c1 = await card(), iu = await undo(it.id), c2 = await card();
+    check([c1, c2].every(x => x.in_calendar && x.answer === "accepted") && it.state === "done" && iu.state === "done", `moving the invitation to Trash and back leaves the meeting and the answer alone (${it.state}, ${iu.state})`);
+    await J("/api/mailbox/option", { on: false });
     const c = await J("/api/testlab/clear", {});
     check(c.removed.length === 2, "clean-up removed both fake profiles");
   }

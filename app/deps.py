@@ -8,6 +8,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+import threading
 
 from common import ROOT
 
@@ -25,7 +26,15 @@ def missing_packages():
     return [n for n in required_packages() if importlib.util.find_spec(n.replace("-", "_")) is None]
 
 
+_lock = threading.Lock()   # two parts of the app may ask at once; pip must run once
+
+
 def ensure_requirements(log=print):
+    with _lock:
+        _ensure(log)
+
+
+def _ensure(log):
     missing = missing_packages()
     if not missing:
         return

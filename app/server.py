@@ -11,6 +11,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import ssl
 import subprocess
 import sys
 import threading
@@ -20,9 +21,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+import addonlink
 import agenda
 import aliases
 import appctl
+import changes
 import common
 import services
 import updater
@@ -31,9 +34,11 @@ from common import CONFIG_DIR, ROOT, connect, get_profile, load_settings, profil
 import auth
 import threads
 import ingest
+import invites
 import jobs
 import links
 import security
+import signin
 import sorting
 import vault
 
@@ -213,7 +218,7 @@ def list_messages(q):
     offset = max(int(q.get("offset", 0)), 0)
     w = " AND ".join(where)
     cols = ("id, account, from_name, from_addr, group_key, subject, ts, category, subcategory, source, rule_id, "
-            "confidence, risk_level, risk_types, unread, has_attach, folder, snippet, alias, thread, to_addr")
+            "confidence, risk_level, risk_types, unread, has_attach, folder, snippet, alias, thread, to_addr, rcpts")
     grouped = q.get("threads") == "1" and sqlite3.sqlite_version_info >= (3, 25, 0)
     if grouped:
         # One row per conversation: its newest message that is in this view, with how many messages the whole conversation has.
@@ -237,6 +242,9 @@ def list_messages(q):
     for r in rows:
         d = dict(r)
         d["snippet"] = (d["snippet"] or "")[:110]
+        everyone = (d.pop("rcpts") or "").split()
+        if d["folder"] in aliases.SENT and everyone:
+            d["to_addr"] = shown([t.lstrip("*") for t in everyone])
         d["risk_types"] = json.loads(d["risk_types"]) if d["risk_types"] else []
         if grouped:
             d["tcount"] = max(1, sizes.get((d["account"], d["thread"]), 1)) if d.get("thread") else 1
@@ -316,13 +324,14 @@ def recipients_of(b):
     return to, cc, bcc
 
 
-def own_addresses(conn, account):
-    """Every address of yours the app knows: this profile's, the others', and what Betterbird can send from."""
+def own_addresses(account):
+    """The addresses that are certainly yours: listed on a profile, added by hand, or one Betterbird can send from.
+    Not the aliases the app worked out from the mail (aliases.mine_set): those can be other people, and replies depend on this."""
     out = {i["email"] for i in ingest.identities()}
     for p in load_settings()["profiles"]:
         out |= {str(a).lower() for a in p.get("addresses", [])}
     if account:
-        out |= set(aliases.sender_options(conn, account, None))
+        out |= set(aliases.conf(account)["add"])
     return out
 
 
@@ -359,7 +368,7 @@ def write_start(q):
             return dict(senders_for(conn, acct if acct in profile_ids() else "", [q.get("alias") or ""], answering=False), to=[], cc=[], subject="", quote="", files=[])
         row = _row(int(q.get("id") or 0))
         try:
-            out = outgoing.begin(row, read_raw(row), kind, own_addresses(conn, row["account"]))
+            out = outgoing.begin(row, read_raw(row), kind, own_addresses(row["account"]))
         except outgoing.TooLarge:
             raise ApiError("This email is too long to quote. Reply to it in Betterbird.", 400)
         return dict(out, **senders_for(conn, row["account"], [row["alias"] or ""]))
@@ -403,15 +412,57 @@ def send_mail(b):
         if kind == "forward":
             irt = ""
     rt = people_of(b.get("reply_to") or "", "Reply-To")
+    answer = None
+    if b.get("answer"):
+        if kind != "reply" or not b.get("ref_id"):
+            raise ApiError("The invitation this answers is no longer here, so nothing was sent.", 400)
+        conn = connect(check=False)
+        try:
+            answer = invites.reply(read_raw(row), str(b["answer"]), sender, who["name"], own_addresses(row["account"]), [row["alias"], row["to_addr"]])
+        except ValueError as e:
+            raise ApiError(str(e), 400)
+        finally:
+            conn.close()
+        if answer["to"].lower() not in [p["addr"].lower() for p in to]:
+            raise ApiError(f"The answer to an invitation has to go to its organizer: add {answer['to']} to To.", 400)
     try:
         m = outgoing.build({"addr": sender, "name": who["name"]}, to, cc, bcc, str(b.get("subject") or "")[:900], b.get("html"), all_files(b), reply_to=rt[0]["addr"] if rt else "",
-                           plain=bool(b.get("plain")), priority=str(b.get("priority") or ""), receipt=bool(b.get("receipt")), in_reply_to=irt, references=refs)
+                           plain=bool(b.get("plain")), priority=str(b.get("priority") or ""), receipt=bool(b.get("receipt")), in_reply_to=irt, references=refs, answer=answer["ics"] if answer else b"")
         only = lambda ps: [p["addr"] for p in ps]
-        return {"id": ingest.request_send(m["raw"], m["id"], sender, only(to), only(cc), only(bcc), dsn=bool(b.get("dsn")), draft=int(b.get("draft") or 0))}
+        return {"id": ingest.request_send(m["raw"], m["id"], sender, only(to), only(cc), only(bcc), dsn=bool(b.get("dsn")), draft=int(b.get("draft") or 0),
+                                          then=(lambda: _with_db(invites.answered, answer["done"])) if answer else None)}
     except ConnectionError as e:
         raise ApiError(str(e), 409)
     except ValueError as e:
         raise ApiError(str(e), 400)
+
+
+def _with_db(fn, *args):
+    """Runs fn(conn, ...) and keeps what it changed, all of it or nothing."""
+    conn = connect(check=False)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return fn(conn, *args)
+    finally:
+        conn.close()
+
+
+def invite_show(mid):
+    """The meeting invitation in an email, and what your calendar has of it."""
+    row = _row(mid)
+    conn = connect(check=False)
+    try:
+        return invites.show(conn, row, read_raw(row), own_addresses(row["account"]), read_raw)
+    finally:
+        conn.close()
+
+
+def invite_change(b, fn):
+    """The buttons on an invitation: add to the calendar (or change what is there), take out of it."""
+    r = _with_db(fn, read_raw(_row(int(b.get("id") or 0))), int(b.get("n") or 0))
+    agenda.kick()
+    return r
 
 
 def contacts_for(q):
@@ -563,6 +614,20 @@ def read_raw(row):
         return f.read()
 
 
+def shown(addrs, most=10):
+    """Addresses for a line on the screen."""
+    return ", ".join(addrs[:most]) + (f" and {len(addrs) - most} more" if len(addrs) > most else "")
+
+
+def to_line(row, raw):
+    """Who a message was addressed to. to_addr holds one address and is empty when there are several, so those are read from the message."""
+    if row["to_addr"] and len((row["rcpts"] or "").split()) < 2:
+        return row["to_addr"]
+    import outgoing
+    from mailparse import parse_bytes
+    return shown([p["addr"] for p in outgoing._people_of(parse_bytes(raw[:aliases.HEAD_BYTES], headers_only=True), "To")]) or row["to_addr"]
+
+
 def message_detail(mid, remote):
     import mailview
     conn = connect(check=False)
@@ -579,13 +644,14 @@ def message_detail(mid, remote):
     conn.close()
     return {"mentions": mentions, "profile_name": (get_profile(row["account"]) or {}).get("name", row["account"]), "id": row["id"], "account": row["account"], "from_name": row["from_name"], "from_addr": row["from_addr"],
             "reply_to": row["reply_to"], "can_reply_all": len((row["rcpts"] or "").split()) > 1,
-            "group_key": row["group_key"], "to": row["to_addr"], "alias": row["alias"], "rcpts": [t.lstrip("*") for t in (row["rcpts"] or "").split()], "subject": row["subject"], "ts": row["ts"], "labels": labels,
+            "group_key": row["group_key"], "to": to_line(row, raw), "alias": row["alias"], "rcpts": [t.lstrip("*") for t in (row["rcpts"] or "").split()], "subject": row["subject"], "ts": row["ts"], "labels": labels,
             "folder": row["folder"], "category": row["category"], "subcategory": row["subcategory"], "source": row["source"],
             "rule_id": row["rule_id"], "confidence": row["confidence"], "risk_level": row["risk_level"],
             "risk_types": json.loads(row["risk_types"] or "[]"), "risk_reasons": row["risk_reasons"], "risk_ack": row["risk_ack"],
             "auth": row["auth"], "has_unsub": row["has_unsub"], "list_id": row["list_id"],
+            "has_cal": bool(row["has_cal"]) or any(a["name"].lower().endswith(".ics") for a in view["attachments"]),
             "frame": mailview.frame_document(view["body_html"], allow), "blocked_images": view["blocked_images"],
-            "attachments": view["attachments"], "headers": view["headers"],
+            "attachments": view["attachments"], "headers": view["headers"], "unread": row["unread"], "mailbox": changes.for_message(row),
             "proton_meta": json.loads(row["extra"]) if row["extra"] else None}
 
 
@@ -745,6 +811,8 @@ def save_config(name, text):
         validate_config(name, data)
     except ValueError as exc:
         raise ApiError(str(exc))
+    if name == "settings.json" and isinstance(data, dict) and (data.get("betterbird") or {}).get("mailbox_changes") and not changes.on():
+        raise ApiError("Switch on changes in your mailbox under Settings > Betterbird, where it says what that means.")
     path = CONFIG_DIR / name
     old = common.read_text(path)
     common.write_text(path, text if text.endswith("\n") else text + "\n")
@@ -796,7 +864,7 @@ def addon_package():
     try:   # never hand out a broken add-on: every file must be present and the manifest must parse
         man = json.loads((folder / "manifest.json").read_text("utf-8"))
         assert man.get("version") and man.get("manifest_version") == 2
-        for name in ("background.js", "sign.js", "send_api.js", "send_schema.json", "options.js", "options.html", "icon.svg"):
+        for name in ("background.js", "sign.js", "changes.js", "send_api.js", "send_schema.json", "link_api.js", "link_schema.json", "options.js", "options.html", "icon.svg"):
             assert (folder / name).stat().st_size > 0, name
     except Exception as e:
         raise ApiError("The add-on files in this install are damaged (" + str(e)[:80] + "). Install the newest version again.")
@@ -858,6 +926,7 @@ def profile_delete(pid):
     conn.execute("DELETE FROM emails WHERE account=?", (pid,))
     conn.execute("DELETE FROM links WHERE profile=? OR other=?", (pid, pid))
     conn.execute("DELETE FROM jobs WHERE key LIKE ?", (pid + ":%",))
+    changes.forget(conn, pid)
     conn.commit(); conn.close()
     common.save_settings({"profiles": [x for x in old if x["id"] != pid]})
     if load_settings()["profile"] == pid:
@@ -937,6 +1006,23 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 
 
+class Server(ThreadingHTTPServer):
+    """One port for both: plain HTTP for the app's own window, HTTPS for the Betterbird add-on (addonlink.py). A TLS connection starts with byte 0x16."""
+    daemon_threads = True
+
+    def finish_request(self, request, client_address):   # runs in the connection's own thread
+        request.settimeout(Handler.timeout)
+        if request.recv(1, socket.MSG_PEEK) != b"\x16":
+            return super().finish_request(request, client_address)
+        ctx = addonlink.context()
+        if ctx:
+            with ctx.wrap_socket(request, server_side=True) as tls:
+                super().finish_request(tls, client_address)
+
+    def handle_error(self, request, client_address):
+        pass   # a browser or the add-on closing a connection half-way is not an error
+
+
 class Handler(BaseHTTPRequestHandler):
     _cookies = ()
     _signer = None       # (session key, counter) of the signed add-on request being answered
@@ -977,7 +1063,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.end_headers()
             self.wfile.write(body)
-        except ConnectionError:   # the window or the add-on went away before it got its answer
+        except (ConnectionError, ssl.SSLError):   # the window or the add-on went away before it got its answer
             self.close_connection = True
 
     def _host_ok(self):
@@ -992,6 +1078,16 @@ class Handler(BaseHTTPRequestHandler):
         jar = SimpleCookie(self.headers.get("Cookie") or "")
         m = jar.get(auth.cookie_name(self._port()))
         return auth.valid(m.value if m else None)
+
+    def _link_binding(self):
+        """What ties the pairing to this connection: the fingerprint of the certificate it uses. None = not HTTPS, so no add-on may use it.
+        The test edition's fake Betterbird is a page in a browser, which cannot accept the certificate. It is let in without HTTPS, but only from
+        a window that is signed in to the app like the app's own."""
+        if isinstance(self.connection, ssl.SSLSocket):
+            return addonlink.fingerprint()
+        if (ROOT / "testlab.py").exists() and self._session_ok():
+            return "test-lab"
+        return None
 
     def _origin_ok(self, ingest_path):
         """Writes must come from this very page (or, for the Betterbird add-on, from the add-on)."""
@@ -1018,11 +1114,18 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if not url.path.startswith("/api/"):
+            if isinstance(self.connection, ssl.SSLSocket):
+                return self._send(404, {"error": "only the add-on uses this"})
             return self._static(url.path) if method == "GET" else self._send(405, {"error": "no"})
         api = url.path[5:]
         is_ingest = api.startswith("ingest/")
         if not self._origin_ok(is_ingest):
             return self._send(403, {"error": "cross-site request refused"})
+        if is_ingest and api != "ingest/hello" and not self._link_binding():
+            ingest.STATE["no_https_at"] = time.time()
+            return self._send(426, {"error": "This add-on is too old: it does not use HTTPS. Install the one from Settings > Betterbird in the app."}, extra={"Upgrade": "TLS/1.2"})
+        if not is_ingest and isinstance(self.connection, ssl.SSLSocket):
+            return self._send(404, {"error": "only the add-on uses this"})
         # Who is asking is settled before a body is read, so a program that is not signed in cannot make the app hold a large upload.
         public = api in auth.PUBLIC
         if is_ingest:
@@ -1098,7 +1201,7 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r"[A-Za-z0-9_\-]+(?:[./][A-Za-z0-9_\-]+)*", name):   # no backslash, colon or "..": on Windows those could name another drive or computer
             return self._send(404, b"not found", "text/plain")
         f = (WEB / name).resolve()
-        if name in ("addon-files/sign.js", "addon-files/background.js"):   # the test lab runs the real add-on code unchanged
+        if name in ("addon-files/sign.js", "addon-files/changes.js", "addon-files/background.js"):   # the test lab runs the real add-on code unchanged
             f = (ROOT / "betterbird_addon" / name.split("/")[1]).resolve()
         elif not inside(f, WEB) or not f.is_file():
             return self._send(404, b"not found", "text/plain")
@@ -1174,6 +1277,8 @@ def route(method, path, q, b, req=None):
         return {"stopped": jobs.stop(b.get("account"))}
     if method == "POST" and path == "settings":
         old = load_settings()
+        if isinstance(b.get("betterbird"), dict):   # changes in the mailbox are switched on in one place only, with the notice: mailbox/option
+            b = dict(b, betterbird={k: v for k, v in b["betterbird"].items() if k != "mailbox_changes"})
         if "profile" in b:   # choosing a mailbox means all of it, unless one of its addresses is named too
             b = dict(b, alias=str(b.get("alias") or "").strip().lower()[:200] if b["profile"] else "")
         common.save_settings(b)
@@ -1209,7 +1314,7 @@ def route(method, path, q, b, req=None):
         return {"opened": window.open_lab(url), "url": url}
     if method == "POST" and path == "testlab/new":
         import testlab
-        return testlab.arrive(b.get("count", 1), bool(b.get("silent")))
+        return testlab.arrive(b.get("count", 1), bool(b.get("silent")), b.get("invite"))
     if method == "POST" and path == "testlab/clear":
         return testlab_clear()
     if method == "POST" and path == "messages/category":
@@ -1288,6 +1393,21 @@ def route(method, path, q, b, req=None):
         return send_mail(b)
     if g and path == "send/status":
         return ingest.send_status(str(q.get("id", "")))
+    # ----- changes in the mailbox, through Betterbird (off unless you switched it on) -----
+    if g and path == "mailbox":
+        return changes.listing()
+    if g and path == "mailbox/status":
+        return changes.status(str(q.get("id", "")))
+    if method == "POST" and path == "mailbox/option":
+        return changes.set_on(b.get("on") is True, b.get("confirmed"))
+    if method == "POST" and path == "mailbox/folders":
+        return changes.folders(_pid(b.get("account")))
+    if method == "POST" and path == "mailbox/preview":
+        return changes.preview(_pid(b.get("account")), str(b.get("sender") or ""))
+    if method == "POST" and path == "mailbox/change":
+        return changes.request(b)
+    if method == "POST" and path == "mailbox/undo":
+        return changes.undo(str(b.get("id") or ""))
     # ----- calendar -----
     if g and path == "calendar":
         return agenda.listing(q.get("from", ""), q.get("to", ""))
@@ -1295,6 +1415,10 @@ def route(method, path, q, b, req=None):
         return agenda.save(b)
     if method == "POST" and path == "calendar/mark":
         return agenda.mark(b.get("id"), b.get("occ"), str(b.get("action") or ""), b.get("minutes"))
+    if g and path == "invite":
+        return invite_show(int(q.get("id") or 0))
+    if method == "POST" and path in ("invite/add", "invite/remove"):
+        return invite_change(b, invites.add if path == "invite/add" else invites.remove)
     if method == "DELETE" and path.startswith("calendar/"):
         return agenda.delete(path[9:])
     if method == "POST" and path == "calendar/test":
@@ -1302,6 +1426,13 @@ def route(method, path, q, b, req=None):
         if not toasts.available():
             raise ApiError("On this system reminders are shown inside the app only.")
         return toasts.show("This is a test", "Reminders from the Email Sorter calendar look like this.")
+    # ----- the small window with a sign-in code or link -----
+    if g and path == "signin/cards":
+        return signin.listing()
+    if method == "POST" and path == "signin/dismiss":
+        return signin.dismiss(int(b["id"]) if b.get("id") else None)
+    if method == "POST" and path == "signin/example":
+        return signin.sample()
     # ----- drafts and address suggestions -----
     if g and path == "contacts":
         return contacts_for(q)
@@ -1441,11 +1572,11 @@ def route(method, path, q, b, req=None):
             appctl.event_open(-1)
         return {"gen": n, "changed": n != int(since)}
     if g and path == "ingest/hello":
-        return {"app": "email-sorter", "version": 2, "locked": vault.enabled() and not vault.unlocked()}
+        return {"app": "email-sorter", "version": 3, "https": True, "locked": vault.enabled() and not vault.unlocked()}
     if method == "POST" and path == "ingest/challenge":
-        return ingest.challenge(b.get("cn"))
+        return ingest.challenge(b.get("cn"), req._link_binding())
     if method == "POST" and path == "ingest/session":
-        return ingest.open_session(b.get("cn"), b.get("sn"), b.get("proof"))
+        return ingest.open_session(b.get("cn"), b.get("sn"), b.get("proof"), req._link_binding())
     if g and path == "ingest/ping":
         return ingest.ping()
     if method == "POST" and path == "ingest/wait":
@@ -1459,6 +1590,14 @@ def route(method, path, q, b, req=None):
         if did:
             draft_delete(did)
         return {"ok": True}
+    if method == "POST" and path == "ingest/mailbox-claim":
+        return changes.look(b.get("id")) if b.get("look") is True else changes.claim(b.get("id"))
+    if method == "POST" and path == "ingest/mailbox-plan":
+        return changes.plan(b)
+    if method == "POST" and path == "ingest/mailbox-result":
+        return changes.result(b)
+    if method == "POST" and path == "ingest/mailbox-folders":
+        return changes.set_folders(b)
     if method == "POST" and path == "ingest/ack":
         ingest.STATE["want_sync"] = False
         return {"ok": True}
@@ -1632,6 +1771,7 @@ def shutdown(code=0):
                 print("calendar:", e, flush=True)
             if vault.enabled():
                 security.lock()
+            signin.close()
             window.close_own()   # an open window would only show a page that no longer works, and would keep an update waiting
         finally:
             os._exit(code)
@@ -1667,15 +1807,15 @@ def main(open_browser=True):
     if not vault.enabled():
         _after_unlock()
     port = int(os.environ.get("SORTER_PORT") or free_port())
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.daemon_threads = True
-    srv.handle_error = lambda request, addr: None   # a browser closing a connection mid-reply is not an error
+    srv = Server(("127.0.0.1", port), Handler)
+    addonlink.prepare()
     url = f"http://127.0.0.1:{port}/?k={auth.LAUNCH}"
     print(f"Email Sorter is running. Open this address (it works for this run only):\n  {url}\n"
           "Close this window, or use Quit in the app, to stop it.", flush=True)
     if open_browser and not os.environ.get("SORTER_NO_BROWSER"):
         window.WINDOW["url"] = lambda: f"http://127.0.0.1:{port}/" + ("" if vault.enabled() else f"?k={auth.new_extra_key()}")
         window.write_instance(port, url)
+        signin.STATE["base"] = f"http://127.0.0.1:{port}"
 
         def _open():
             if window.show() != "tab":

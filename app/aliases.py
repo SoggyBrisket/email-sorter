@@ -48,6 +48,14 @@ def fold(a, fm):
             l2, _, d2 = fm[base].partition("@")
             return f"{l2}{tag}@{d2}"
     return a
+
+
+def mailbox(a):
+    """What two spellings of one mailbox have in common: no +tag, one Proton domain. For comparing only, never for writing to."""
+    local, _, dom = (a or "").strip().lower().partition("@")
+    return f"{local.split('+')[0] or local}@{'proton.me' if dom in PROTON_DOMAINS else dom}"
+
+
 MIN_SOLE = 3
 HEAD_BYTES = 65536
 

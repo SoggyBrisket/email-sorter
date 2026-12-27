@@ -31,6 +31,84 @@ def raises(fn, text=None):
     return False
 
 
+def reply_checks(work):
+    """Who a reply goes to, through the app's own import and alias guessing. A wrong guess must never decide it."""
+    import aliases
+    import common
+    import ingest
+    import parse_folder
+    import parse_proton
+    import server
+    before = common.load_settings()["profiles"]
+    common.save_settings({"profiles": [{"id": "who", "name": "Who", "kind": "imap", "source": str(work / "who"), "addresses": ["me@fam.test", "me@pm.me"]}]})
+    (work / "who").mkdir()
+    conn = common.connect(check=False)
+    ids = {}
+
+    def mail(key, frm, to, folder="inbox", **more):
+        raw = "".join(f"{k.replace('_', '-')}: {v}\r\n" for k, v in dict({"From": frm, "To": to, "Message-ID": f"<{key}@t.test>", "Subject": key}, **more).items() if v).encode() + b"\r\nx"
+        p = work / "who" / f"{key}.eml"
+        p.write_bytes(raw)
+        cur = conn.execute(parse_proton.INSERT, parse_folder.row_from(raw, "who:" + key, "who", str(p), None, len(raw), p.name, folder))
+        conn.commit()
+        ids[key] = cur.lastrowid
+
+    def goes(key, kind="reply"):
+        s = server.write_start({"id": ids[key], "kind": kind})
+        return [p["addr"] for p in s["to"]], [p["addr"] for p in s["cc"]]
+    me = "me@fam.test"
+    for i in range(3):   # these make the app take carl, ben and anna for aliases of yours
+        mail(f"self{i}", "carl@club.test", "carl@club.test")
+    mail("ben", "ben@fam.test", f"anna@fam.test, {me}")
+    mail("listed", "zed@else.test", "list@else.test", Delivered_To="team@else.test")
+    mail("carl", "Carl <carl@club.test>", me)
+    mail("carlall", "carl@club.test", f"{me}, dave@x.test", Cc="erin@x.test")
+    mail("anna", "anna@fam.test", me)
+    mail("dora", "dora@x.test", f"{me}, anna@fam.test")
+    mail("team", "team@else.test", me)
+    mail("sent", me, "bob@x.test, zoe@x.test", "sent", Cc="kim@x.test")
+    mail("sentalias", "shop@fam.test", "bob@x.test", "sent")
+    mail("sentself", me, "me@pm.me", "sent")
+    mail("misfiled", "friend@x.test", me, "sent")
+    mail("misfiled2", "friend@x.test", f"{me}, bob@x.test", "sent", Delivered_To=me)
+    mail("form", me, me, Reply_To="visitor@x.test")
+    mail("form2", me, f"{me}, bob@x.test", Reply_To="visitor@x.test")
+    mail("toself", "me@pm.me", me)
+    mail("replytome", "friend@x.test", me, Reply_To=me)
+    mail("spelling", "friend@x.test", "me@proton.me, me+shop@fam.test, bob@x.test")
+    mail("blind", "friend@x.test", "undisclosed-recipients:;", Delivered_To=me)
+    mail("many", me, ", ".join(f"u{i}@x.test" for i in range(12)), "sent")
+    aliases.compute("who")
+    guessed = {r[0] for r in conn.execute("SELECT DISTINCT alias FROM emails WHERE account='who'")}
+    check({"carl@club.test", "anna@fam.test", "team@else.test"} <= guessed, "reply: (the app does guess these addresses are yours, or the next checks prove nothing)")
+    check(goes("carl") == (["carl@club.test"], []), "reply: to the sender, also when he writes to himself with everybody in Bcc")
+    check(goes("carlall", "replyAll") == (["carl@club.test", "dave@x.test"], ["erin@x.test"]), "reply all: the sender is on it, you are not")
+    check(goes("anna") == (["anna@fam.test"], []) and goes("team") == (["team@else.test"], []), "reply: to somebody on your own domain, or known from a delivery line")
+    check(goes("dora", "replyAll") == (["dora@x.test", "anna@fam.test"], []), "reply all: nobody is left out because of a guess")
+    check(goes("sent") == (["bob@x.test", "zoe@x.test"], []) and goes("sent", "replyAll") == (["bob@x.test", "zoe@x.test"], ["kim@x.test"]), "reply: your own sent mail goes to the people you wrote to")
+    check(goes("sentalias") == (["bob@x.test"], []) and goes("sentself") == (["me@pm.me"], []), "reply: also when it was sent from an alias you have not listed, or to yourself")
+    check(goes("misfiled") == (["friend@x.test"], []) and goes("misfiled2") == (["friend@x.test"], []), "reply: somebody else's mail in Sent still goes to its sender")
+    check(goes("form") == (["visitor@x.test"], []) and goes("form2") == (["visitor@x.test"], []), "reply: a contact form that writes in your name goes to the visitor")
+    check(goes("toself") == (["me@pm.me"], []) and goes("replytome") == (["friend@x.test"], []), "reply: from your other address to that one; a Reply-To with your own address is not followed")
+    check(goes("spelling", "replyAll") == (["friend@x.test", "bob@x.test"], []), "reply all: your address in another spelling (+tag, Proton domain) is still you")
+    check(goes("blind", "replyAll") == (["friend@x.test"], []), "reply: a mail you got in Bcc goes to its sender")
+    aliases.save_conf("who", add=["anna@fam.test"])
+    check(goes("dora", "replyAll") == (["dora@x.test"], []), "reply all: an alias you added yourself is you")
+    was = ingest.STATE.get("identities")
+    ingest.STATE["identities"] = [{"email": "bob@x.test", "name": ""}]
+    check(goes("spelling", "replyAll") == (["friend@x.test"], []), "reply all: an address Betterbird can send from is you")
+    ingest.STATE["identities"] = was
+    rows = {r["id"]: r for r in server.list_messages({"account": "who", "limit": 200})["rows"]}
+    check(rows[ids["sent"]]["to_addr"] == "bob@x.test, zoe@x.test, kim@x.test" and rows[ids["many"]]["to_addr"].endswith("u9@x.test and 2 more") and "rcpts" not in rows[ids["sent"]], "list: Sent shows everybody a mail went to")
+    see = lambda key: server.message_detail(ids[key], False)["to"]
+    check(see("sent") == "bob@x.test, zoe@x.test" and see("dora") == f"{me}, anna@fam.test" and see("carl") == me, "reader: To shows all of them, without the Cc")
+    conn.execute("DELETE FROM emails WHERE account='who'")
+    conn.commit()
+    conn.close()
+    common.kv_set("who:aliasconf", {})
+    common.save_settings({"profiles": before})
+
+
 def calendar_checks():
     """Events and reminders: dates, what is due, what Windows is given, and (on Windows) that Windows really takes it."""
     import sqlite3
@@ -116,19 +194,155 @@ def calendar_checks():
         check(toasts.turned_off(winapi.APP_ID) == "", "calendar: notifications that were never turned off count as on")
 
 
+def mailbox_checks():
+    """Changes in the mailbox: off by default, once or not at all, what is remembered for undo, and what an interruption leaves behind. The add-on is played by this test."""
+    import time
+    import changes
+    import common
+    import ingest
+    import server
+    post = lambda path, **b: server.route("POST", path, {}, b)
+    clock, real = [time.time()], time.time
+    raw = lambda n: (f"From: Friend <friend@example.org>\r\nTo: me@example.com\r\nSubject: Mail {n}\r\nMessage-ID: <m{n}@example.org>\r\n\r\nx\r\n").encode()
+    give = lambda n, t="inbox", p="/INBOX": ingest.push("me", [{"id": f"m{n}@example.org", "raw": base64.b64encode(raw(n)).decode(), "read": False, "folder_type": t, "folder_path": p}])
+    common.save_settings({"profiles": [{"id": "me", "name": "Me", "kind": "imap", "source": "", "addresses": ["example@pm.me"]}]})
+    for n in range(1, 7):
+        give(n)
+
+    def q(sql, *p):
+        conn = common.connect(check=False)
+        try:
+            return conn.execute(sql, p).fetchall()
+        finally:
+            conn.close()
+    ids = {int(r["subject"][5:]): r["id"] for r in q("SELECT id, subject FROM emails WHERE account='me'")}
+    folder = lambda n: q("SELECT folder FROM emails WHERE id=?", ids[n])[0][0]
+    I, T = {"a": "a1", "p": "/INBOX", "t": "inbox"}, {"a": "a1", "p": "/Trash", "t": "trash"}
+    hello = lambda caps=("send-v1", "mailbox-v1"): ingest.wait_ping(0, "1.16.0", None, list(caps), None)
+
+    hello()
+    off = lambda: raises(lambda: post("mailbox/change", action="trash", ids=[ids[1]], confirmed=True), "switched off")
+    check(off() and server.message_detail(ids[1], False)["mailbox"] is None and hello()["mailbox"] == {"changes": [], "folders": False}, "mailbox: off by default, refused, and the add-on is told nothing")
+    check(not q("SELECT 1 FROM sqlite_master WHERE name='mailbox_changes'"), "mailbox: while it is off nothing is kept about it")
+    post("settings", betterbird={"mailbox_changes": True, "banner": True})
+    check(off() and raises(lambda: post("mailbox/option", on=True), "notice"), "mailbox: it cannot be switched on past the notice")
+    check(raises(lambda: server.save_config("settings.json", '{"betterbird": {"mailbox_changes": true}}'), "Settings > Betterbird"), "mailbox: nor in the settings file")
+    post("mailbox/option", on=True, confirmed=True)
+    check(server.message_detail(ids[1], False)["mailbox"]["can"], "mailbox: after the notice it is on")
+    ingest.STATE["mailbox_caps_at"] = 0
+    check("mailbox" not in hello(("send-v1",)) and raises(lambda: post("mailbox/change", action="read", ids=[ids[1]]), "1.16.0"), "mailbox: an older add-on is told nothing, and the app says which one is needed")
+    ingest.STATE["last_seen"] = 0
+    check(raises(lambda: post("mailbox/change", action="read", ids=[ids[1]]), "not connected") and folder(1) == "inbox", "mailbox: Betterbird closed: nothing happens")
+    hello()
+    check(raises(lambda: post("mailbox/change", action="trash", ids=[ids[1]]), "confirmation") and raises(lambda: post("mailbox/change", action="delete", ids=[ids[1]]), "Unknown")
+          and raises(lambda: post("mailbox/change", action="back", ids=[ids[1]]), "Unknown"), "mailbox: delete needs its yes, and there is no other kind of delete")
+    conn = common.connect(check=False)
+    conn.execute("INSERT INTO emails(uid, account, msgid, folder, subject) VALUES ('me:export1', 'me', 'exp@example.org', 'inbox', 'From an export')")
+    conn.commit(); conn.close()
+    exp = q("SELECT * FROM emails WHERE uid='me:export1'")[0]
+    check(raises(lambda: post("mailbox/change", action="read", ids=[exp["id"]]), "export") and changes.for_message(exp)["can"] is False, "mailbox: an email from an export has no live mailbox")
+
+    def play(cid, plans, results=None):
+        """the add-on: claim, plan, result"""
+        o = post("ingest/mailbox-claim", id=cid)
+        go = post("ingest/mailbox-plan", id=cid, items=plans)
+        if results is not None:
+            post("ingest/mailbox-result", id=cid, items=results)
+        return o, go
+    c = post("mailbox/change", action="trash", ids=[ids[1]], confirmed=True)["id"]
+    check(hello()["mailbox"]["changes"] == [{"id": c, "look": False}] and hello()["mailbox"]["changes"] == [], "mailbox: the add-on is told once, not in a circle")
+    o, go = play(c, [{"i": 0, "from": I, "to": T, "read": False}], [{"i": 0, "here": False, "there": T, "acted": True}])
+    check(o["do"] == "trash" and o["items"][0]["mid"] == "m1@example.org" and "example@proton.me" in o["addresses"] and go["go"] == [0], "mailbox: the order names the email, the folder and the account")
+    check(folder(1) == "trash" and changes.status(c)["state"] == "done" and post("ingest/mailbox-claim", id=c) == {"ok": False}, "mailbox: done, the app's list follows, and it is not given out twice")
+    check(ingest.missing("me", ["m1@example.org"], {"m1@example.org": "trash"}) == [], "mailbox: the moved email is not taken for a new one")
+    check(raises(lambda: post("mailbox/change", action="trash", ids=[ids[1]], confirmed=True), "never deletes for good"), "mailbox: delete in Trash is refused")
+    u = post("mailbox/undo", id=c)["id"]
+    check(raises(lambda: post("mailbox/undo", id=c), "already"), "mailbox: one undo at a time")
+    o, _ = play(u, [{"i": 0, "from": T, "to": I, "read": False}], [{"i": 0, "here": False, "there": I, "acted": True}])
+    row = q("SELECT folder, labels, extra FROM emails WHERE id=?", ids[1])[0]
+    check(o["do"] == "back" and o["items"][0]["at"] == T and o["items"][0]["home"] == I and tuple(row) == ("inbox", '["/INBOX"]', '{"betterbird_folder": "/INBOX"}'), "mailbox: undo puts it back exactly as it was")
+    check(raises(lambda: post("mailbox/undo", id=c), "nothing to undo") and raises(lambda: post("mailbox/undo", id=u), "not in the list"), "mailbox: and only once")
+    check(ingest.missing("me", ["m1@example.org"], {"m1@example.org": "inbox"}) == [], "mailbox: back in the Inbox it is still the same email")
+    c = post("mailbox/change", action="archive", ids=[ids[1]])["id"]
+    play(c, [{"i": 0, "from": I, "to": None}], [{"i": 0, "here": False, "there": {"a": "a1", "p": "/Archives/2026", "t": ""}, "acted": True}])
+    check(folder(1) == "archive" and ingest.missing("me", ["m1@example.org"], {"m1@example.org": "inbox"}) == [], "mailbox: archived here and put back by hand in Betterbird: no second copy")
+
+    c = post("mailbox/change", action="read", ids=[ids[2], ids[3]])["id"]
+    play(c, [{"i": 0, "from": I, "read": False}, {"i": 1, "from": I, "read": True, "same": True}], [{"i": 0, "here": True, "read": True, "acted": True}])
+    check([r[0] for r in q("SELECT unread FROM emails WHERE id IN (?,?)", ids[2], ids[3])] == [0, 0] and changes.status(c)["can_undo"] == 1, "mailbox: undo of mark as read leaves alone what was read before")
+
+    # half failed, and closed in the middle
+    c = post("mailbox/change", action="trash", ids=[ids[4], ids[5]], confirmed=True)["id"]
+    play(c, [{"i": 0, "from": I, "to": T}, {"i": 1, "err": "gone"}], [{"i": 0, "here": True, "there": None, "acted": True, "err": "server says no"}])
+    s = changes.status(c)
+    check(s["state"] == "failed" and "server says no" in s["message"] and not s["can_undo"] and folder(4) == "inbox", f"mailbox: a refusal is said, and the app's list stays right ({s['message']})")
+    time.time = lambda: clock[0]
+    try:
+        def wait(s):
+            clock[0] += s
+            hello()
+        clock[0] = real()
+        c = post("mailbox/change", action="trash", ids=[ids[4]], confirmed=True)["id"]
+        wait(61)
+        check(changes.status(c)["state"] == "failed" and post("ingest/mailbox-claim", id=c) == {"ok": False} and folder(4) == "inbox", "mailbox: not picked up within a minute: it is not done later by surprise")
+        c = post("mailbox/change", action="trash", ids=[ids[4], ids[5], ids[6]], confirmed=True)["id"]
+        o, go = play(c, [{"i": 0, "from": I, "to": T}, {"i": 1, "from": I, "to": T}])
+        clock[0] += 181
+        s, first = changes.status(c), hello()["mailbox"]["changes"]
+        check(s["state"] == "unknown" and not s["can_undo"] and first == [{"id": c, "look": True}], "mailbox: Betterbird closed in the middle: the app says it does not know, and asks only to look")
+        check(post("ingest/mailbox-plan", id=c, items=[{"i": 2, "from": I, "to": T}]) == {"ok": False}, "mailbox: nothing more is allowed after that")
+        o = post("ingest/mailbox-claim", id=c, look=True)
+        post("ingest/mailbox-result", id=c, items=[{"i": 0, "here": False, "there": T}, {"i": 1, "here": True, "there": None}])
+        check([x["i"] for x in o["items"]] == [0, 1] and changes.status(c)["state"] == "unknown" and folder(4) == "trash" and folder(5) == "inbox", "mailbox: what was moved is known; the rest may still be on its way")
+        clock[0] += 900
+        post("ingest/mailbox-result", id=c, items=[{"i": 1, "here": True, "there": None}])
+        s = changes.status(c)
+        check(s["state"] == "partly" and s["ok"] == 1 and s["can_undo"] == 1 and folder(5) == folder(6) == "inbox", f"mailbox: in the end 1 of 3 moved, and that one can be undone ({s['message']})")
+        clock[0] += 5
+        hello()
+        c = post("mailbox/change", action="trash", ids=[ids[6]], confirmed=True)["id"]
+        post("ingest/mailbox-claim", id=c)
+        post("mailbox/option", on=False)
+        check(post("ingest/mailbox-plan", id=c, items=[{"i": 0, "from": I, "to": T}]) == {"ok": False} and hello()["mailbox"]["changes"] == [], "mailbox: switching it off stops a change that has not started")
+        post("mailbox/option", on=True, confirmed=True)
+    finally:
+        time.time = real
+    hello()
+    n = post("mailbox/preview", account="me", sender="friend@example.org")["count"] or post("mailbox/preview", account="me", sender="example.org")["count"]
+    check(n == 5 and raises(lambda: post("mailbox/change", action="trash", account="me", sender=q("SELECT group_key FROM emails WHERE id=?", ids[2])[0][0], expect=2, confirmed=True), "number changed"), f"mailbox: a whole sender only with the number you saw ({n})")
+    post("ingest/mailbox-folders", accounts=[{"identities": ["example@proton.me"], "folders": [I, T, {"a": "a1", "p": "/Drafts", "t": "drafts"}]}, {"identities": ["other@example.com"], "folders": [{"a": "a2", "p": "/INBOX", "t": "inbox"}]}])
+    check(changes.folders_of("me") == [I, T] and raises(lambda: post("mailbox/change", action="move", ids=[ids[2]], target={"a": "a2", "p": "/INBOX"}), "Pick another"), "mailbox: move only to folders of the same account")
+    import shutil as sh
+    import sqlite3
+    import tools
+    tmp, db = tools._db_copy("full")
+    con = sqlite3.connect(db)
+    check(not con.execute("SELECT 1 FROM sqlite_master WHERE name='mailbox_changes'").fetchone(), "mailbox: the list of changes is not in a backup")
+    con.close()
+    sh.rmtree(tmp, ignore_errors=True)
+    server.profile_delete("me")
+    check(not q("SELECT 1 FROM mailbox_changes"), "mailbox: deleting a profile deletes its list")
+    post("mailbox/option", on=False)
+    common.save_settings({"profiles": common.DEFAULT_SETTINGS["profiles"]})
+    ingest.STATE.update(last_seen=0, caps_at=0, mailbox_caps_at=0)
+
+
 def main():
     work = Path(tempfile.mkdtemp(prefix="es-units-"))
     app = work / "app"
     shutil.copytree(REPO / "app", app, ignore=SKIP)
     (app / "config" / "rules_user.json").write_text('{"rules": []}')
-    sys.path.insert(0, str(app))
+    sys.path[:0] = [str(app), str(REPO / "scripts")]
     os.chdir(app)
     import common
     import mailparse
     import server
     import threads
 
+    from test_invites import invite_checks
+    invite_checks(check, raises)
     calendar_checks()   # first: checks below replace subprocess and time.sleep
+    mailbox_checks()
 
     # ----- conversation keys -----
     def key(headers, msgid=""):
@@ -194,16 +408,18 @@ def main():
     check(plain.get_content_type() == "text/plain" and plain.get_content().split() == ["a", "b"] and [a.addr_spec for a in plain["bcc"].addresses] == ["b@x.org"] and "thief" in plain["subject"], "email: plain text only; a line break in the subject cannot add a recipient")
 
     # ----- what a reply starts with -----
-    row = {"from_addr": "ann@x.org", "from_name": "Ann", "subject": "Re: Hi", "ts": 1766300000}
+    row = {"from_addr": "ann@x.org", "from_name": "Ann", "subject": "Re: Hi", "ts": 1766300000, "folder": "inbox"}
     src = (b"From: Ann <ann@x.org>\r\nTo: Me <me@x.org>, =?utf-8?q?Doe=2C_evil=40e=2Eexample?= <jo@x.org>\r\nCc: kim@x.org, me2@x.org\r\nReply-To: list@x.org\r\nMessage-ID: <m1@x.org>\r\nReferences: <m0@x.org>\r\n"
            b"Subject: Re: Hi\r\nContent-Type: text/html\r\n\r\n<p>Body</p><img src=http://t.example/a.png>")
     b = outgoing.begin(row, src, "replyAll", {"me@x.org", "me2@x.org"})
     check([x["addr"] for x in b["to"]] == ["list@x.org", "jo@x.org"] and [x["addr"] for x in b["cc"]] == ["kim@x.org"], "reply all: Reply-To first, the others where they were, never you; a name cannot invent a recipient")
     check([x["addr"] for x in outgoing.begin(row, src, "reply", {"me@x.org"})["to"]] == ["list@x.org"] and b["subject"] == "Re: Hi", "reply: to Reply-To, one Re:")
-    check([x["addr"] for x in outgoing.begin(row, src, "reply", {"ann@x.org"})["to"]] == ["me@x.org", "jo@x.org"], "reply: answering your own sent mail goes to the people you wrote to")
+    check([x["addr"] for x in outgoing.begin(row, src, "reply", {"ann@x.org"})["to"]] == ["list@x.org"] and [x["addr"] for x in outgoing.begin(dict(row, folder="sent"), src, "reply", {"ann@x.org"})["to"]] == ["me@x.org", "jo@x.org"], "reply: answering your own sent mail goes to the people you wrote to")
     fw = outgoing.begin(row, src, "forward", {"me@x.org"})
     check(fw["to"] == [] and fw["subject"] == "Fwd: Hi" and "Forwarded Message" in fw["quote"], "forward: to nobody yet, with the original")
     check(outgoing.thread_headers(src, "m1@x.org") == ("<m1@x.org>", "<m0@x.org> <m1@x.org>"), "reply: stays in the conversation")
+
+    reply_checks(work)
 
     # ----- handing it to Betterbird: sent once or not at all -----
     import hashlib
