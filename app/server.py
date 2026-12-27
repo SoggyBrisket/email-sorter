@@ -415,7 +415,7 @@ def send_mail(b):
             raise ApiError("The invitation this answers is no longer here, so nothing was sent.", 400)
         conn = connect(check=False)
         try:
-            answer = invites.reply(read_raw(row), str(b["answer"]), sender, who["name"], own_addresses(conn, row["account"]), [row["alias"], row["to_addr"]])
+            answer = invites.reply(read_raw(row), str(b["answer"]), sender, who["name"], own_addresses(row["account"]), [row["alias"], row["to_addr"]])
         except ValueError as e:
             raise ApiError(str(e), 400)
         finally:
@@ -450,7 +450,7 @@ def invite_show(mid):
     row = _row(mid)
     conn = connect(check=False)
     try:
-        return invites.show(conn, row, read_raw(row), own_addresses(conn, row["account"]), read_raw)
+        return invites.show(conn, row, read_raw(row), own_addresses(row["account"]), read_raw)
     finally:
         conn.close()
 
